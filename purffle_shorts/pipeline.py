@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analytics, crosspost, ffmpeg, notify, sfx, topics, tts, youtube
+from . import analytics, crosspost, ffmpeg, notify, seo, sfx, topics, tts, youtube
 from .config import Settings
 from .creative_director import apply_to_script
 from .creative_director import direct as direct_scenes
@@ -347,14 +347,26 @@ class Studio:
         log.info("Topic [%s]: %s", pick.source, pick.subject)
         try:
             self._step("script", pick.subject)
-            # Optional Analytics and YouTube autocomplete calls add network latency
-            # without being required to create the video.
-            insights = ""
+            # Reuse the channel report saved by Analytics refresh; never fetch Analytics here.
+            from .learning import read_learning
+            learning = read_learning(self.history)
+            insights = learning.get("prompt_notes", "")
             style = style or pick.style or None
+            if (not style and s.learn_from_stats and s.style in ("", "auto")
+                    and pick.source not in ("trending", "wikipedia", "reddit", "rss", "url", "document")):
+                style = analytics.choose_style(self.history, sorted(set(AUTO_STYLES)))
+            keywords = list(pick.keywords or [])
+            if s.seo_keywords and self.llm is not None and not s.offline and not keywords:
+                try:
+                    keywords = seo.search_phrases(pick.subject, s.language, s.trends_geo)
+                    if keywords:
+                        log.info("YouTube search phrases: %s", "; ".join(keywords[:4]))
+                except Exception as e:
+                    log.warning("SEO suggestions unavailable; continuing without them: %s", redact(e))
             script = write_script(self.llm, pick.subject, s, source=pick.source, avoid=self.history.recent_titles(),
                                   context=pick.context, style=style, insights=insights,
-                                  keywords=seo.keywords_block(pick.keywords), creative_brief=creative_brief)
-            if standalone and self.llm is not None and s.script_review != "off":
+                                  keywords=seo.keywords_block(keywords), creative_brief=creative_brief)
+            if self.llm is not None and s.script_review != "off":
                 self._step("review", "Script Doctor")
                 script = review_script(self.llm, script, s, insights=insights)
         except BaseException:
@@ -377,7 +389,7 @@ class Studio:
         state: dict = {}
         pick: Topic | None = None
         writes = script is None and not script_file
-        reviews = False  # Script Doctor remains available for standalone Draft, not Auto Creator generation.
+        reviews = writes and self.llm is not None and not s.offline and s.script_review != "off"
         self._begin((["topic", "script"] if writes else []) + (["review"] if reviews else [])
                     + ["voice", "footage", "captions", "render", "check"] + (["upload"] if upload else [])
                     + ["translate"] * len([x for x in dict.fromkeys(languages or []) if x != s.language]) + ["done"])
