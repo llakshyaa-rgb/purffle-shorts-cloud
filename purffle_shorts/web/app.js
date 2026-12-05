@@ -212,66 +212,8 @@ function initStudioMotion() {
   scan();
 }
 // Route changes are deliberately independent from decorative transitions.
-function playGlassShatter(origin) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const w=window.innerWidth, h=window.innerHeight;
-  const cx=Math.max(0,Math.min(w,origin?.x??w*.5));
-  const cy=Math.max(0,Math.min(h,origin?.y??h*.42));
-  const cols=Math.max(6,Math.min(9,Math.round(w/105)));
-  const rows=Math.max(5,Math.min(8,Math.round(h/115)));
-  const nodes=[];
-  for(let y=0;y<=rows;y++){
-    nodes[y]=[];
-    for(let x=0;x<=cols;x++){
-      const edge=x===0||x===cols||y===0||y===rows;
-      const j=edge?0:1;
-      nodes[y][x]=[
-        x*w/cols+(Math.sin(x*17+y*31)*13*j),
-        y*h/rows+(Math.cos(x*29-y*19)*13*j)
-      ];
-    }
-  }
-  const layer=document.createElement("div");
-  layer.className="purffle-shatter-layer";
-  layer.setAttribute("aria-hidden","true");
-  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svg.setAttribute("viewBox",`0 0 ${w} ${h}`);
-  svg.setAttribute("preserveAspectRatio","none");
-  const defs=document.createElementNS("http://www.w3.org/2000/svg","defs");
-  const grad=document.createElementNS("http://www.w3.org/2000/svg","linearGradient");
-  grad.id="glass-edge"; grad.setAttribute("x1","0");grad.setAttribute("y1","0");grad.setAttribute("x2","1");grad.setAttribute("y2","1");
-  for(const [offset,opacity] of [["0","0.08"],[".48",".28"],["1",".05"]]){
-    const stop=document.createElementNS("http://www.w3.org/2000/svg","stop");
-    stop.setAttribute("offset",offset);stop.setAttribute("stop-color","#fff");stop.setAttribute("stop-opacity",opacity);grad.appendChild(stop);
-  }
-  defs.appendChild(grad);svg.appendChild(defs);
-  let index=0;
-  for(let y=0;y<rows;y++) for(let x=0;x<cols;x++){
-    const a=nodes[y][x],b=nodes[y][x+1],c=nodes[y+1][x],d=nodes[y+1][x+1];
-    const tris=[[a,b,c],[b,d,c]];
-    for(const tri of tris){
-      const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");
-      poly.setAttribute("points",tri.map(p=>p.join(",")).join(" "));
-      poly.setAttribute("fill","url(#glass-edge)");
-      const mx=(tri[0][0]+tri[1][0]+tri[2][0])/3;
-      const my=(tri[0][1]+tri[1][1]+tri[2][1])/3;
-      let dx=mx-cx,dy=my-cy,dist=Math.hypot(dx,dy)||1;
-      const force=38+(index%5)*13;
-      poly.style.setProperty("--sx",(dx/dist*force+(index%3-1)*15)+"px");
-      poly.style.setProperty("--sy",(dy/dist*force+32+(index%4)*10)+"px");
-      poly.style.setProperty("--sr",(((index*37)%31)-15)+"deg");
-      poly.style.setProperty("--sd",(index%7)*9+"ms");
-      poly.style.setProperty("--so",String(.55+(index%4)*.09));
-      poly.classList.add("glass-fragment");
-      svg.appendChild(poly);index++;
-    }
-  }
-  layer.appendChild(svg);
-  document.body.appendChild(layer);
-  requestAnimationFrame(()=>layer.classList.add("is-breaking"));
-  window.setTimeout(()=>layer.remove(),720);
-}
-function route(nextView, origin) {
+
+function route(nextView) {
   const main = $("#main");
   const raw = nextView || (location.hash || "#create").slice(1).split("/")[0];
   const view = VIEWS[raw] ? raw : "create";
@@ -288,8 +230,6 @@ function route(nextView, origin) {
   }
   main.focus({ preventScroll: true });
   window.scrollTo(window.scrollX, 0);
-  // Navigation is already complete. The lightweight SVG glass is only decoration.
-  playGlassShatter(origin);
 }
 
 document.addEventListener("click", event => {
@@ -301,7 +241,7 @@ document.addEventListener("click", event => {
   const origin = { x: event.clientX || link.getBoundingClientRect().left + link.offsetWidth/2,
                    y: event.clientY || link.getBoundingClientRect().top + link.offsetHeight/2 };
   if (location.hash !== "#" + view) history.pushState(null,"","#"+view);
-  route(view, origin);
+  route(view);
 }, true);
 window.addEventListener("hashchange", () => route());
 window.addEventListener("popstate", () => route());
