@@ -824,3 +824,9 @@ html, body {
   overscroll-behavior-x: contain;
 }
 .table-scroll table { min-width: 520px; }
+
+
+/* Emergency-safe navigation: disable the experimental shatter layer until
+   it can be reintroduced without affecting route rendering. */
+.purffle-shatter-layer { display: none !important; }
+#main { opacity: 1 !important; visibility: visible !important; }
