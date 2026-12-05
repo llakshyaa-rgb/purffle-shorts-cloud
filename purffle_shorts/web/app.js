@@ -172,6 +172,7 @@ async function boot() {
   });
   $("#drawer").addEventListener("click", e => { if (e.target.closest("[data-close]")) closeDrawer(); });
   route();
+  initStudioMotion();
   tick();
   connectEvents();
   setInterval(() => { if (!S.live) tick(); }, 1500);  // polling only while the live stream is down
@@ -189,12 +190,38 @@ function status() {
 }
 
 const VIEWS = { create: viewCreate, library: viewLibrary, queue: viewQueue, ideas: viewIdeas, clip: viewClip, channel: viewChannel, learning: viewLearning, system: viewSystem };
+function initStudioMotion() {
+  const main = $("#main");
+  if (!main || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const seen = new WeakSet();
+  const reveal = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add("motion-in");
+      reveal.unobserve(entry.target);
+    }
+  }, { root: null, rootMargin: "0px 0px -7% 0px", threshold: 0.04 });
+  const scan = () => {
+    main.querySelectorAll(".page-head, .card, .banner, .empty, .job, .kpi").forEach(el => {
+      if (seen.has(el)) return;
+      seen.add(el);
+      el.classList.add("motion-reveal");
+      reveal.observe(el);
+    });
+  };
+  new MutationObserver(() => requestAnimationFrame(scan)).observe(main, { childList: true, subtree: true });
+  scan();
+}
 function route() {
   const v = (location.hash || "#create").slice(1).split("/")[0];
   S.view = VIEWS[v] ? v : "create";
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
   $("#main").innerHTML = "";
   VIEWS[S.view]();
+  const main = $("#main");
+  main.classList.remove("route-glass");
+  void main.offsetWidth;
+  main.classList.add("route-glass");
   $("#main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
