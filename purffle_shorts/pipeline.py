@@ -354,11 +354,13 @@ class Studio:
             # The saved report already contains analytics.insights(). Add only a compact,
             # local creative read so new uploads can inform the next script without repeating
             # the same performance report or making another network request.
-            saved_notes = str(learning.get("prompt_notes") or "").strip()
-            creative_notes = analytics.creative_insights(self.history, limit=3).strip()
+            manual_notes = str(learning.get("manual_notes") or "").strip()
+            saved_report = str(learning.get("notes") or "").strip()
+            creative_notes = analytics.creative_insights(self.history, limit=2).strip()
             insights = "\n\n".join(part for part in (
-                saved_notes[:5000],
-                creative_notes[:4500],
+                ("CREATOR NOTES:\n" + manual_notes[:1200]) if manual_notes else "",
+                ("SAVED CHANNEL REPORT:\n" + saved_report[:2200]) if saved_report else "",
+                ("RECENT CREATIVE PATTERNS:\n" + creative_notes[:2200]) if creative_notes else "",
             ) if part)
             style = style or pick.style or None
             if (not style and s.learn_from_stats and s.style in ("", "auto")
