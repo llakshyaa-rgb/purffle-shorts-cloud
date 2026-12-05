@@ -48,7 +48,7 @@ const G = {
 
 const FORMATS = [
   ["auto", "Auto · Hybrid", "Combines the story, facts, myth-check, countdown, quiz and explainer techniques that fit this topic."],
-  ["fantasy", "Fantasy story film", "Turn the user’s exact premise into a coherent cinematic mini-movie: characters speak for themselves (no narrator), actions connect shot-to-shot, character designs stay consistent, and the ending pays off the setup. AI directs story, visuals, pacing and dialogue from the requested idea.", true],
+  ["fantasy", "Character Film", "A dialogue-led cinematic story with a closed speaking cast, consistent character designs, scene-by-scene actions and reactions, and no silent random extras. Requires a configured AI image provider; still-image scenes are used until a compatible animation/lip-sync provider is connected.", true],
 ];
 const MULTI = new Set(["dialogue", "chat", "fantasy"]);
 const STAGES = [["topic", "Topic"], ["script", "Script"], ["review", "Review"], ["voice", "Voice"], ["footage", "Footage"],
@@ -460,7 +460,7 @@ function drawForm() {
     </div>
     <div class="field"><label>Scene visuals mode</label>${sel("visual_mode", [["match", "Match each scene (recommended)"], ["ai", "AI-generated scenes (AI sources first)"], ["local", "My media first"], ["mixed", "Mixed: stock first, AI fallback"]], f.visual_mode || "match")}</div>
 <div class="field"><label>Footage & images</label><div class="checks-inline">${o.visuals.filter(v => v !== "cloudflare").map(v => `<label><input type="checkbox" data-visual="${v}"${(f.visuals || []).includes(v) ? " checked" : ""}>${{ pexels: "Pexels", pixabay: "Pixabay", commons: "Wikimedia Commons", local: "My media folder", pollinations: "AI images (Pollinations, key advised)", "openai-images": "OpenAI images" }[v] || v}</label>`).join("")}</div></div>
-    ${f.style === "fantasy" ? '<p class="hint">Fantasy mode requires original AI character images. For reliable runs, configure POLLINATIONS_API_KEY or OPENAI_API_KEY on the server. Anonymous Pollinations is skipped to avoid long stalls; random stock people will not be substituted.</p>' : ""}
+    ${f.style === "fantasy" ? '<p class="hint">Character Film requires a configured AI image provider (OpenAI Images, keyed Pollinations, or Cloudflare Workers AI). It will stop rather than substitute random stock characters. Character animation and true lip-sync are not yet available.</p>' : ""}
     <div class="field"><label>Background video</label>${(o.backgrounds || []).length
       ? sel("background", [["", "None: footage for every scene"], ...o.backgrounds.map(b => [b.path, b.name])], f.background)
       : `<p class="hint">Put gameplay or other videos you may reuse in <span class="mono">media/backgrounds/</span> (or set BACKGROUND_VIDEO) to play one under stories.</p>`}</div>
