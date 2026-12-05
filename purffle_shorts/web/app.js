@@ -170,7 +170,7 @@ async function boot() {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && S.view === "create") startMake();
   });
   $("#drawer").addEventListener("click", e => { if (e.target.closest("[data-close]")) closeDrawer(); });
-  route("create");
+  route();
   initStudioMotion();
   tick();
   connectEvents();
@@ -230,7 +230,7 @@ function playGlassShatter(origin) {
   svg.setAttribute("viewBox",`0 0 ${w} ${h}`);
   svg.setAttribute("preserveAspectRatio","none");
   for (let i=0;i<8;i++) {
-    const p1=points[i*2], p2=points[i*2+2];
+    const p1=points[i*2], p2=points[(i*2+2)%points.length];
     const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");
     poly.setAttribute("points",`${cx},${cy} ${p1[0]},${p1[1]} ${p2[0]},${p2[1]}`);
     const dx=(p1[0]+p2[0])*.5-cx, dy=(p1[1]+p2[1])*.5-cy;
