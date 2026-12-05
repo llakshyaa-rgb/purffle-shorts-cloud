@@ -351,12 +351,14 @@ class Studio:
             # Reuse the channel report saved by Analytics refresh; never fetch Analytics here.
             from .learning import read_learning
             learning = read_learning(self.history)
-            # Blend the last explicitly refreshed report with a cheap, local read of
-            # the current history so new uploads since the refresh still influence this script.
+            # The saved report already contains analytics.insights(). Add only a compact,
+            # local creative read so new uploads can inform the next script without repeating
+            # the same performance report or making another network request.
+            saved_notes = str(learning.get("prompt_notes") or "").strip()
+            creative_notes = analytics.creative_insights(self.history, limit=3).strip()
             insights = "\n\n".join(part for part in (
-                learning.get("prompt_notes", ""),
-                analytics.insights(self.history),
-                analytics.creative_insights(self.history),
+                saved_notes[:5000],
+                creative_notes[:4500],
             ) if part)
             style = style or pick.style or None
             if (not style and s.learn_from_stats and s.style in ("", "auto")
