@@ -402,8 +402,8 @@ class StudioServer:
                         p["style"] = "auto"
                         p["upload"] = bool(self.settings.upload)
                         p["privacy"] = s.privacy
-                        notes = str(learning.get("prompt_notes") or "")
-                        p["creative_brief"] = (str(p.get("creative_brief") or "") + "\n\nCHANNEL LEARNING NOTES:\n" + notes).strip()[:5000]
+                        # Studio.draft loads saved channel notes and current local creative
+                        # evidence once. Do not copy the same report into creative_brief too.
                         job.label = "Auto Creator · " + str(learning.get("tracked_videos", 0)) + " videos analysed"
                         self._persist_jobs()
                         self.changed()
