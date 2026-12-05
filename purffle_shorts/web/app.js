@@ -47,7 +47,7 @@ const G = {
 };
 
 const FORMATS = [
-  ["auto", "Auto · Hybrid", "Combines the story, facts, myth-check, countdown, quiz and explainer techniques that fit this topic."],
+  ["auto", "Auto · Hybrid", "Surprises you with a varied topic and format: stories, mysteries, comedy, conversations, adventures, what-ifs and occasional facts. Facts are not the default."],
   ["fantasy", "Character Film", "A dialogue-led film with a closed speaking cast, consistent character designs, fresh AI keyframes for each camera shot, animated camera movement and cinematic editing. Phoneme-level lip-sync still needs a dedicated model.", true],
 ];
 const MULTI = new Set(["dialogue", "chat", "fantasy"]);
@@ -406,7 +406,7 @@ function drawForm() {
   <section class="card">
     ${sh("01", "What is it about?")}
     <div class="src-tabs">${seg("mode", [["topic", "Topic"], ["url", "Web page"], ["queue", "Idea queue"], ["auto", "Surprise me"]], f.mode)}</div>
-    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle learn from past uploads, choose a fresh topic, and make the next Short.</p></div><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
+    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
     ${f.mode === "topic" ? `<div class="field big"><div class="clearable-input"><input type="text" data-f="topic" value="${esc(f.topic)}" placeholder="Why octopuses have three hearts" aria-label="Topic"><button class="clear-field" type="button" data-clear-field="topic" aria-label="Clear topic" title="Clear topic">×</button></div><p class="hint">Broad or specific: the AI finds the surprising angle, using what people actually search for.</p></div>`
     : f.mode === "url" ? `<div class="field big"><input type="url" data-f="url" value="${esc(f.url)}" placeholder="https://… an article, a blog post or a Reddit post" aria-label="Web page"><p class="hint">The page's text becomes the script's source material.</p></div>`
     : f.mode === "queue" ? `<p class="hint">Uses the oldest idea in your queue (${i_ideas()} waiting). Plan more on the <a href="#ideas">Ideas</a> page.</p>`
