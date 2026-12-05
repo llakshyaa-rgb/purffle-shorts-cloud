@@ -219,29 +219,29 @@ function shatterCurrentScreen(main) {
   const rect = main.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return;
 
+  // Keep the visual capture deliberately small: six clipped copies, no canvas,
+  // computed-style traversal, promises, or work deferred until after navigation.
   const layer = document.createElement("div");
-  layer.className = "purffle-shatter-layer";
+  layer.className = "purffle-shatter-layer is-shattering";
   layer.setAttribute("aria-hidden", "true");
   layer.inert = true;
-
   const width = rect.width;
   const height = rect.height;
   const point = routePoint || { x: window.innerWidth * .5, y: window.innerHeight * .42 };
   const cx = Math.max(0, Math.min(width, point.x - rect.left));
   const cy = Math.max(0, Math.min(height, point.y - rect.top));
-  const perimeter = [];
-  const edgeSteps = 12;
-  for (let i = 0; i <= edgeSteps; i++) perimeter.push({ x: width * i / edgeSteps, y: 0 });
-  for (let i = 1; i <= edgeSteps; i++) perimeter.push({ x: width, y: height * i / edgeSteps });
-  for (let i = 1; i <= edgeSteps; i++) perimeter.push({ x: width * (1 - i / edgeSteps), y: height });
-  for (let i = 1; i < edgeSteps; i++) perimeter.push({ x: 0, y: height * (1 - i / edgeSteps) });
-
-  const count = 12;
-  const stride = Math.floor(perimeter.length / count);
+  const perimeter = [
+    {x:0,y:0},{x:width*.25,y:0},{x:width*.5,y:0},{x:width*.75,y:0},{x:width,y:0},
+    {x:width,y:height*.25},{x:width,y:height*.5},{x:width,y:height*.75},{x:width,y:height},
+    {x:width*.75,y:height},{x:width*.5,y:height},{x:width*.25,y:height},{x:0,y:height},
+    {x:0,y:height*.75},{x:0,y:height*.5},{x:0,y:height*.25}
+  ];
+  const count = 6;
+  const stride = perimeter.length / count;
   for (let i = 0; i < count; i++) {
     const p1 = perimeter[i * stride];
-    const p2 = perimeter[(i * stride + stride / 2) % perimeter.length];
-    const p3 = perimeter[(i * stride + stride) % perimeter.length];
+    const p2 = perimeter[i * stride + stride / 2];
+    const p3 = perimeter[(i + 1) * stride];
     const shard = main.cloneNode(true);
     shard.removeAttribute("id");
     shard.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
@@ -249,42 +249,35 @@ function shatterCurrentScreen(main) {
       node.removeAttribute("tabindex");
       node.setAttribute("tabindex", "-1");
     });
-    shard.classList.remove("route-glass");
+    shard.querySelectorAll(".motion-reveal, .motion-in").forEach(node => {
+      node.classList.remove("motion-reveal", "motion-in");
+    });
+    shard.classList.remove("route-glass", "route-instant");
     shard.classList.add("shatter-snapshot");
-    shard.style.left = rect.left + "px";
-    shard.style.top = rect.top + "px";
-    shard.style.width = width + "px";
-    shard.style.height = height + "px";
-    // Slightly overlap the radial edges to prevent anti-aliased hairline gaps.
-    const overlap = 0.8;
-    const points = [
-      [cx, cy],
-      [p1.x, p1.y],
-      [p2.x, p2.y],
-      [p3.x, p3.y]
-    ];
-    const polygon = points.map(([x, y], n) => {
-      if (n === 0) return `${x}px ${y}px`;
-      const dx = cx - x, dy = cy - y, d = Math.hypot(dx, dy) || 1;
-      return `${(x + dx / d * overlap).toFixed(2)}px ${(y + dy / d * overlap).toFixed(2)}px`;
-    }).join(", ");
-    shard.style.clipPath = `polygon(${polygon})`;
-    const dx = (p2.x - cx), dy = (p2.y - cy);
-    const distance = Math.hypot(dx, dy) || 1;
-    const push = 65 + (i % 4) * 22;
-    shard.style.setProperty("--shard-x", (dx / distance * push).toFixed(1) + "px");
-    shard.style.setProperty("--shard-y", (dy / distance * push + 105 + (i % 3) * 24).toFixed(1) + "px");
-    shard.style.setProperty("--shard-rotate", ((i % 2 ? 1 : -1) * (9 + (i % 5) * 4)).toFixed(1) + "deg");
-    shard.style.animationDelay = (i % 4) * 8 + "ms";
+    Object.assign(shard.style, {
+      left: rect.left + "px", top: rect.top + "px",
+      width: width + "px", height: height + "px"
+    });
+    const overlap = 1;
+    const points = [[cx,cy],[p1.x,p1.y],[p2.x,p2.y],[p3.x,p3.y]];
+    shard.style.clipPath = "polygon(" + points.map(([x,y],n) => {
+      if (!n) return x + "px " + y + "px";
+      const dx=cx-x, dy=cy-y, d=Math.hypot(dx,dy)||1;
+      return (x+dx/d*overlap).toFixed(2)+"px "+(y+dy/d*overlap).toFixed(2)+"px";
+    }).join(",") + ")";
+    const dx=p2.x-cx, dy=p2.y-cy, distance=Math.hypot(dx,dy)||1;
+    const push=75+(i%3)*24;
+    shard.style.setProperty("--shard-x",(dx/distance*push).toFixed(1)+"px");
+    shard.style.setProperty("--shard-y",(dy/distance*push+125+i*9).toFixed(1)+"px");
+    shard.style.setProperty("--shard-rotate",((i%2?1:-1)*(12+i*3))+"deg");
+    shard.style.animationDelay=(i*7)+"ms";
     layer.appendChild(shard);
   }
-
   document.body.appendChild(layer);
-  requestAnimationFrame(() => layer.classList.add("is-shattering"));
-  window.setTimeout(() => layer.remove(), 650);
+  window.setTimeout(() => layer.remove(), 720);
 }
 
-document.addEventListener("click", event => {
+document.addEventListener("pointerdown", event => {
   const link = event.target.closest("#nav a[data-view], [data-nav] a[data-view]");
   if (link) routePoint = { x: event.clientX, y: event.clientY };
 }, true);
@@ -296,14 +289,15 @@ function route() {
   const v = (location.hash || "#create").slice(1).split("/")[0];
   S.view = VIEWS[v] ? v : "create";
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
+  // Replace the live outgoing DOM synchronously. Only its isolated fragments
+  // remain above the new, fully opaque page.
+  main.classList.remove("route-glass");
   main.innerHTML = "";
   VIEWS[S.view]();
-  main.classList.remove("route-glass");
-  void main.offsetWidth;
-  main.classList.add("route-glass");
+  main.classList.add("route-instant");
   main.focus({ preventScroll: true });
-  // Reset vertical reading position without changing the user's horizontal scroll offset.
   window.scrollTo(window.scrollX, 0);
+  window.setTimeout(() => main.classList.remove("route-instant"), 750);
 }
 
 // ------------------------------------------------------------------ jobs: live stream, polling as fallback
@@ -1422,8 +1416,8 @@ async function viewChannel() {
     <section class="card">${sh("04", "Best performer")}${(() => { const v = ch.videos[0]; return `<h3>${esc(v.title)}</h3><p class="muted">${fmtNum(v.views)} views · ${fmtNum(v.likes)} likes · ${esc(v.style || "")}</p><button class="btn sm" type="button" data-open="${v.id}">${I.play}Open</button>`; })()}</section>
   </div>
   ${(ch.calibration?.topics || []).length ? `<section class="card">${sh("05", "Topics with repeat evidence")}<p class="hint">Only topics with at least two mature videos are shown. This is a signal, not proof a topic caused the views.</p><div class="grid2">${ch.calibration.topics.map(t => `<div class="metric-row"><b>${esc(t.topic)}</b><span>${fmtNum(t.median_views)} median views</span><small>${t.videos} videos${t.median_engagement_percent == null ? "" : ` · ${t.median_engagement_percent.toFixed(2)}% likes + comments per view`}</small></div>`).join("")}</div></section>` : ""}
-  <section class="card">${sh("06", "Videos")}<table><thead><tr><th>Title</th><th>Format</th><th class="num">Score</th><th class="num">Views</th><th class="num">Likes</th></tr></thead>
-    <tbody>${ch.videos.map(v => `<tr><td><a href="#library" data-open="${v.id}">${esc(v.title)}</a></td><td>${esc(v.style || "")}</td><td class="num">${v.score ?? "–"}</td><td class="num">${fmtNum(v.views)}</td><td class="num">${fmtNum(v.likes)}</td></tr>`).join("")}</tbody></table></section>`
+  <section class="card">${sh("06", "Videos")}<div class="table-scroll"><table><thead><tr><th>Title</th><th>Format</th><th class="num">Score</th><th class="num">Views</th><th class="num">Likes</th></tr></thead>
+    <tbody>${ch.videos.map(v => `<tr><td><a href="#library" data-open="${v.id}">${esc(v.title)}</a></td><td>${esc(v.style || "")}</td><td class="num">${v.score ?? "–"}</td><td class="num">${fmtNum(v.views)}</td><td class="num">${fmtNum(v.likes)}</td></tr>`).join("")}</tbody></table></div></section>`
     : empty("NO DATA YET", "No stats yet", "Publish some videos, then refresh. View counts need a day or two to mean something.")}`;
   paint(main);
   $("#sync").onclick = async () => { try { await post("/api/stats"); toast("Refreshing stats…", "info"); tick(); } catch (e) { toast(esc(e.message), "bad"); } };
