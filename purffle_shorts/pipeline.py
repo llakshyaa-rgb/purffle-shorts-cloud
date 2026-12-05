@@ -348,21 +348,10 @@ class Studio:
         log.info("Topic [%s]: %s", pick.source, pick.subject)
         try:
             self._step("script", pick.subject)
-            insights = analytics.insights(self.history) if s.learn_from_stats else ""
-            if s.learn_from_stats:
-                creative_evidence = analytics.creative_insights(self.history)
-                if creative_evidence:
-                    insights = "\n\n".join(part for part in (insights, creative_evidence) if part)
+            # Optional Analytics and YouTube autocomplete calls add network latency
+            # without being required to create the video.
+            insights = ""
             style = style or pick.style or None
-            if (not style and s.learn_from_stats and s.style in ("", "auto")
-                    and pick.source not in ("trending", "wikipedia", "reddit", "rss", "url", "document")):
-                style = analytics.choose_style(self.history, sorted(set(AUTO_STYLES)))
-                if style:
-                    log.info("Format from the channel's results: %s", style)
-            if s.seo_keywords and self.llm is not None and not s.offline and not pick.keywords:
-                pick.keywords = seo.search_phrases(pick.subject, s.language, s.trends_geo)
-                if pick.keywords:
-                    log.info("YouTube searches: %s", "; ".join(pick.keywords[:4]))
             script = write_script(self.llm, pick.subject, s, source=pick.source, avoid=self.history.recent_titles(),
                                   context=pick.context, style=style, insights=insights,
                                   keywords=seo.keywords_block(pick.keywords), creative_brief=creative_brief)
@@ -463,12 +452,10 @@ class Studio:
 
             # Run the Scene-Level Creative Director silently during production. Its visual prompts
             # are consumed by media selection, while camera/sound choices are applied downstream.
-            try:
-                director_llm = self.llm
-            except Exception as director_error:
-                log.warning("Creative Director using local fallback: %s", redact(director_error))
-                director_llm = None
-            director_plan = direct_scenes(script, director_llm)
+            # Reuse local scene-direction rules; do not make a second LLM request
+            # after the script has already been generated and reviewed.
+            director_llm = None
+            director_plan = direct_scenes(script, None)
             apply_to_script(script, director_plan)
             director_payload = {
                 "version": 1,
