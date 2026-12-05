@@ -393,12 +393,10 @@ class StudioServer:
                 else:
                     s = self.overrides(p)
                     if job.kind == "make" and p.get("auto_creator"):
-                        from .learning import read_learning, refresh_learning
-                        # Reuse saved channel notes; a full Analytics sync belongs on the
-                        # Learning page, not in every video-generation run.
+                        from .learning import read_learning
+                        # Use saved notes only. Refreshing even local analytics is unnecessary
+                        # work inside the critical path of every generated video.
                         learning = read_learning(self.studio.history)
-                        if not learning.get("notes") and not learning.get("manual_notes"):
-                            learning = refresh_learning(s, self.studio.history, sync=False)
                         p["topic"] = None
                         p["source"] = None
                         p["style"] = "auto"
