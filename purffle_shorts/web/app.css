@@ -829,29 +829,7 @@ html, body {
 
 
 
-/* Cinematic fracture: irregular tessellated glass, not radial light rays. */
-.purffle-shatter-layer {
-  position:fixed!important; inset:0!important; z-index:99999!important;
-  width:100vw!important; height:100vh!important; overflow:hidden!important;
-  pointer-events:none!important; contain:strict; isolation:isolate;
-}
-.purffle-shatter-layer svg {display:block;width:100%;height:100%;overflow:visible}
-.purffle-shatter-layer .glass-fragment {
-  fill:rgba(219,231,241,.105);
-  stroke:rgba(255,255,255,.48);
-  stroke-width:1.05;
-  vector-effect:non-scaling-stroke;
-  transform-box:fill-box;transform-origin:center;
-  opacity:var(--so);
-  filter:drop-shadow(0 1px 2px rgba(10,15,24,.16));
-}
-:root[data-theme="dark"] .purffle-shatter-layer .glass-fragment {
-  fill:rgba(175,198,220,.13);stroke:rgba(255,255,255,.38);
-}
-.purffle-shatter-layer.is-breaking .glass-fragment {
-  transform:translate3d(var(--sx),var(--sy),0) rotate(var(--sr)) scale(.92);
-  opacity:0;
-  transition:transform 490ms cubic-bezier(.2,.72,.18,1) var(--sd),
-             opacity 420ms ease var(--sd);
-}
-@media(prefers-reduced-motion:reduce){.purffle-shatter-layer{display:none!important}}
+
+/* Glass transition removed: keep routing immediate and the viewport clean. */
+.purffle-shatter-layer { display:none!important; }
+#main { opacity:1!important; visibility:visible!important; }
