@@ -973,7 +973,7 @@ class Visuals:
         # Search first for the script's chosen subject, then for the director's concrete visible
         # action. Broad topic-only searches come last so they cannot dominate scene-specific results.
         directed_query = _director_search_query(image_prompt)
-        for q in (directed_query, query, simplify_query(query), simplify_query(topic), topic):
+        for q in (directed_query, query, simplify_query(topic), topic, simplify_query(query)):
             q = (q or "").strip()
             if q and q.lower() not in [x.lower() for x in queries]:
                 queries.append(q)
@@ -1019,7 +1019,7 @@ class Visuals:
                         search_queries.append(candidate_query)
                 combined = {}
                 item = None
-                for search_query in search_queries[:2]:
+                for search_query in search_queries[:3]:
                     check_cancel()
                     try:
                         for candidate in self._search(source, search_query):
@@ -1041,7 +1041,7 @@ class Visuals:
                 # At most two targeted searches per provider; later providers run only if needed.
                 combined = {}
                 item = None
-                for search_query in queries[:2]:
+                for search_query in queries[:3]:
                     check_cancel()
                     try:
                         for candidate in self._search(source, search_query):
