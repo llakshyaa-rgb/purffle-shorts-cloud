@@ -1246,7 +1246,7 @@ function viewClip() {
     if (!b || !["crop", "edit_style"].includes(b.dataset.seg)) return;
     const key = b.dataset.seg;
     c[key] = b.dataset.v;
-    $("[data-seg]").filter(x => x.dataset.seg === key).forEach(x =>
+    $(`[data-seg="${key}"]`).forEach(x =>
       x.setAttribute("aria-pressed", String(x.dataset.v === c[key])));
     save();
   });
