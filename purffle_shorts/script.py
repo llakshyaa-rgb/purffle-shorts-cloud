@@ -1001,7 +1001,13 @@ def review_script(llm, script: Script, settings: Settings, insights: str = "") -
     if llm is None or mode == "off":
         return script
     if mode == "score":
-        script, score, rubric, issues = _enforce_story_payoff(llm, script, settings, insights)
+        # One scoring call only. The rewrite mode already checks payoff in its review prompt;
+        # avoid a second dedicated model pass just for narrative formats.
+        try:
+            score, rubric, issues = _grade(llm, script, settings, insights)
+        except Exception as e:
+            log.warning("Script Doctor scoring skipped: %s", e)
+            return script
         if score is None and not rubric:
             return script
         script.score, script.rubric, script.review = score, rubric, _with_checks(issues, script, settings)
@@ -1056,11 +1062,8 @@ def review_script(llm, script: Script, settings: Settings, insights: str = "") -
         )
         if best_score is not None and best_score >= settings.script_target_score and not remaining_logic_gaps:
             break
-    # Preserve the best verified result before the optional narrative-payoff pass. If that
-    # extra provider call fails, the already-graded rewrite and its score must remain intact.
-    best.score, best.rubric, best.review = best_score, best_rubric, best_issues
-    if best.style in {"story", "reddit", "chat"}:
-        best, best_score, best_rubric, best_issues = _enforce_story_payoff(llm, best, settings, insights)
+    # The rewrite prompt already includes the payoff and continuity requirements.
+    # Keep the verified result without an additional narrative-only model round-trip.
     best.score, best.rubric = best_score, best_rubric
     best.review = _with_checks(best_issues, best, settings)
     changed = "rewritten" if best is not script else "kept"
