@@ -378,7 +378,7 @@ class Studio:
         state: dict = {}
         pick: Topic | None = None
         writes = script is None and not script_file
-        reviews = writes and not s.offline and s.script_review != "off"
+        reviews = False  # Script Doctor remains available for standalone Draft, not Auto Creator generation.
         self._begin((["topic", "script"] if writes else []) + (["review"] if reviews else [])
                     + ["voice", "footage", "captions", "render", "check"] + (["upload"] if upload else [])
                     + ["translate"] * len([x for x in dict.fromkeys(languages or []) if x != s.language]) + ["done"])
