@@ -276,7 +276,8 @@ def character_rendering_prompt(prompt: str, has_reference: bool = False) -> str:
         "One person unless the prompt explicitly names multiple cast members. Clearly separate foreground "
         "characters; no merged bodies, duplicated heads, extra limbs, fused fingers, floating props, "
         "distorted anatomy, accidental text, collage panels or character-sheet layout in the final scene. "
-        "Compose a readable cinematic frame with the face and important action unobstructed."
+        "Compose a readable cinematic frame with the face and important action unobstructed. " 
+        "Do not add any unlisted person, creature, extra, crowd, silhouette or background face."
     )
 
 
@@ -976,6 +977,19 @@ class Visuals:
             if q and q.lower() not in [x.lower() for x in queries]:
                 queries.append(q)
         source_order = list(self.sources)
+        if character_mode:
+            # Character films must never silently fall back to stock photos or unrelated
+            # library art: those sources invent new faces and break the closed cast.
+            ai_sources = [name for name in self.sources
+                          if name in ("openai-images", "ai", "dalle", "gpt-image", "pollinations", "cloudflare")]
+            if not ai_sources:
+                raise RuntimeError(
+                    "Character Film needs a configured AI image provider "
+                    "(OpenAI Images, keyed Pollinations, or Cloudflare Workers AI). "
+                    "No stock-photo or random-character fallback will be used."
+                )
+            source_order = ai_sources
+            use_library = False
         fantasy_prompt = (
             "MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% "
             "of the vertical frame. NOT a landscape-only shot. Show the creature/person's face, eyes, "
@@ -1091,6 +1105,12 @@ class Visuals:
             raise RuntimeError(
                 f"Fantasy scene {idx + 1} could not generate a character image. "
                 "Fantasy scenes are configured to use Cloudflare Workers AI only. Check CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, account permissions, and Workers AI availability."
+            )
+        if character_mode:
+            raise RuntimeError(
+                f"Character Film scene {idx + 1} could not generate its named speaking character. "
+                "The scene was stopped rather than inserting an unrelated stock person or random character. "
+                "Check the configured AI image provider and its quota/credentials."
             )
         # Last resort: meaningful offline artwork beats a generic gradient, especially on
         # low-cost deployments with no usable external footage or image API.
