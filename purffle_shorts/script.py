@@ -529,23 +529,31 @@ def normalize(data: dict, subject: str, style: str, language: str) -> Script:
         cast = []
 
     if style == "fantasy":
-        # Keep the cast closed and ensure every on-screen speaking identity has a name.
+        # Retain only characters who actually speak, preserving their original A-F identities.
         used_speakers = sorted({scene.speaker for scene in scenes}, key=lambda value: ord(value) - ord("A"))
-        max_index = max((ord(value) - ord("A") for value in used_speakers), default=0)
-        while len(cast) <= max_index:
-            cast.append(f"Character {chr(ord('A') + len(cast))}")
-        cast = cast[:max_index + 1]
+        old_cast = list(cast)
+        speaking_cast = []
+        speaker_remap = {}
+        for old_speaker in used_speakers:
+            old_index = ord(old_speaker) - ord("A")
+            name = old_cast[old_index] if old_index < len(old_cast) else f"Character {old_speaker}"
+            speaker_remap[old_speaker] = chr(ord("A") + len(speaking_cast))
+            speaking_cast.append(name)
+        cast = speaking_cast or ["Narrator"]
+        cast_names = ", ".join(cast)
         for scene in scenes:
+            scene.speaker = speaker_remap.get(scene.speaker, "A")
             speaker_index = ord(scene.speaker) - ord("A")
             speaker_name = cast[speaker_index]
             lock = (
-                f"\n\nCLOSED CAST / SHOT LOCK: This scene's ONLY visible character is {speaker_name}, "
-                f"the current speaker. Show this exact named character speaking the supplied line, with "
-                "their face and mouth clearly visible. Do not show any other person, creature, extra, "
-                "crowd, guard, villager, silhouette, background face, or invented character. "
-                "All character identities across the whole film are restricted to the named speaking cast; "
-                "never introduce a silent character. Preserve this character's exact established face, "
-                "hair, body, costume, colors and props from their reusable identity description."
+                f"\n\nCLOSED CAST / SHOT LOCK: The only characters permitted anywhere in this film are "
+                f"these named speaking cast members: {cast_names}. This shot's active speaker is "
+                f"{speaker_name}; make this exact character the clear foreground subject with their "
+                "face and mouth visible while their supplied line plays. A listener may appear only if "
+                "they are another named speaking cast member. No unnamed extras, crowds, guards, villagers, "
+                "passers-by, silhouettes, background faces, newly invented people or creatures, or silent "
+                "recurring characters. Preserve each cast member's established face, hair, body, costume, "
+                "colors and signature props across every appearance."
             )
             if "CLOSED CAST / SHOT LOCK:" not in scene.image_prompt:
                 scene.image_prompt = scene.image_prompt.rstrip() + lock
