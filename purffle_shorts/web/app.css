@@ -654,3 +654,64 @@ body {
   .motion-reveal { opacity: 1; transform: none; filter: none; }
   #main.route-glass::after { animation: none; display: none; }
 }
+
+
+/* Signature navigation: the outgoing page fractures while the next view is already live. */
+.purffle-shatter-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  perspective: 900px;
+}
+.purffle-shatter-layer .shatter-snapshot {
+  position: absolute;
+  margin: 0 !important;
+  overflow: hidden;
+  pointer-events: none !important;
+  transform: translateZ(0);
+  transform-origin: center;
+  background: var(--paper);
+}
+.purffle-shatter-layer .shatter-snapshot * {
+  animation: none !important;
+  caret-color: transparent !important;
+}
+.purffle-shatter-layer .shatter-glass {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.purffle-shatter-layer .shatter-glass polygon {
+  fill: rgba(225, 232, 238, .105);
+  stroke: rgba(255, 255, 255, .82);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: .96;
+  transition: transform 340ms cubic-bezier(.18,.72,.24,1), opacity 300ms ease;
+}
+:root[data-theme="dark"] .purffle-shatter-layer .shatter-glass polygon {
+  fill: rgba(180, 197, 215, .12);
+  stroke: rgba(255, 255, 255, .66);
+}
+.purffle-shatter-layer.is-shattering .shatter-snapshot {
+  animation: shatter-screen-away 340ms cubic-bezier(.2,.72,.2,1) both;
+}
+.purffle-shatter-layer.is-shattering .shatter-glass polygon {
+  transform: translate3d(var(--shard-x), var(--shard-y), 0) rotate(var(--shard-rotate)) scale(.94);
+  opacity: 0;
+}
+@keyframes shatter-screen-away {
+  0% { opacity: 1; filter: none; }
+  24% { opacity: .94; }
+  100% { opacity: 0; filter: blur(1px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .purffle-shatter-layer { display: none !important; }
+}
