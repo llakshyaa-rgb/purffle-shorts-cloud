@@ -299,7 +299,6 @@ function route() {
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
   $("#main").innerHTML = "";
   VIEWS[S.view]();
-  const main = $("#main");
   main.classList.remove("route-glass");
   void main.offsetWidth;
   main.classList.add("route-glass");
