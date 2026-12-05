@@ -129,6 +129,21 @@ def test_doctor_score_only_and_off():
     assert off.calls == []
 
 
+def test_score_mode_uses_one_model_call_for_story_scripts():
+    draft = normalize({
+        "title": "A strange discovery",
+        "scenes": [
+            {"narration": "A strange sound came from the locked room.", "search_query": "locked room",
+             "image_prompt": "A locked room in an old house, cinematic wide shot."},
+            {"narration": "The old pipes were expanding in the cold.", "search_query": "old heating pipes",
+             "image_prompt": "Old metal heating pipes expanding, close-up."},
+        ],
+    }, "mystery", "story", "en")
+    llm = FakeLLM({"rubric": RUBRIC_LOW, "issues": ["Weak payoff"]})
+    out = review_script(llm, draft, Settings(script_review="score"))
+    assert out.score == rubric_score(RUBRIC_LOW)
+    assert len(llm.calls) == 1
+
 def test_translation_keeps_footage_and_speakers():
     src = normalize({"title": "Hi", "cast": ["A1", "B1"], "scenes": _scenes(4, speakers="AB")}, "x", "dialogue", "en")
 
