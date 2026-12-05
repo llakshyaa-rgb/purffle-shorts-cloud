@@ -212,92 +212,25 @@ function initStudioMotion() {
   new MutationObserver(() => requestAnimationFrame(scan)).observe(main, { childList: true, subtree: true });
   scan();
 }
-let routePoint = null;
-
-function shatterCurrentScreen(main) {
-  if (!main || !main.childElementCount || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const rect = main.getBoundingClientRect();
-  if (rect.width < 2 || rect.height < 2) return;
-
-  // Keep the visual capture deliberately small: six clipped copies, no canvas,
-  // computed-style traversal, promises, or work deferred until after navigation.
-  const layer = document.createElement("div");
-  layer.className = "purffle-shatter-layer is-shattering";
-  layer.setAttribute("aria-hidden", "true");
-  layer.inert = true;
-  const width = rect.width;
-  const height = rect.height;
-  const point = routePoint || { x: window.innerWidth * .5, y: window.innerHeight * .42 };
-  const cx = Math.max(0, Math.min(width, point.x - rect.left));
-  const cy = Math.max(0, Math.min(height, point.y - rect.top));
-  const perimeter = [
-    {x:0,y:0},{x:width*.25,y:0},{x:width*.5,y:0},{x:width*.75,y:0},{x:width,y:0},
-    {x:width,y:height*.25},{x:width,y:height*.5},{x:width,y:height*.75},{x:width,y:height},
-    {x:width*.75,y:height},{x:width*.5,y:height},{x:width*.25,y:height},{x:0,y:height},
-    {x:0,y:height*.75},{x:0,y:height*.5},{x:0,y:height*.25}
-  ];
-  const count = 6;
-  const stride = perimeter.length / count;
-  for (let i = 0; i < count; i++) {
-    const p1 = perimeter[i * stride];
-    const p2 = perimeter[i * stride + stride / 2];
-    const p3 = perimeter[(i + 1) * stride];
-    const shard = main.cloneNode(true);
-    shard.removeAttribute("id");
-    shard.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
-    shard.querySelectorAll("button, input, select, textarea, a, [tabindex]").forEach(node => {
-      node.removeAttribute("tabindex");
-      node.setAttribute("tabindex", "-1");
-    });
-    shard.querySelectorAll(".motion-reveal, .motion-in").forEach(node => {
-      node.classList.remove("motion-reveal", "motion-in");
-    });
-    shard.classList.remove("route-glass", "route-instant");
-    shard.classList.add("shatter-snapshot");
-    Object.assign(shard.style, {
-      left: rect.left + "px", top: rect.top + "px",
-      width: width + "px", height: height + "px"
-    });
-    const overlap = 1;
-    const points = [[cx,cy],[p1.x,p1.y],[p2.x,p2.y],[p3.x,p3.y]];
-    shard.style.clipPath = "polygon(" + points.map(([x,y],n) => {
-      if (!n) return x + "px " + y + "px";
-      const dx=cx-x, dy=cy-y, d=Math.hypot(dx,dy)||1;
-      return (x+dx/d*overlap).toFixed(2)+"px "+(y+dy/d*overlap).toFixed(2)+"px";
-    }).join(",") + ")";
-    const dx=p2.x-cx, dy=p2.y-cy, distance=Math.hypot(dx,dy)||1;
-    const push=75+(i%3)*24;
-    shard.style.setProperty("--shard-x",(dx/distance*push).toFixed(1)+"px");
-    shard.style.setProperty("--shard-y",(dy/distance*push+125+i*9).toFixed(1)+"px");
-    shard.style.setProperty("--shard-rotate",((i%2?1:-1)*(12+i*3))+"deg");
-    shard.style.animationDelay=(i*7)+"ms";
-    layer.appendChild(shard);
-  }
-  document.body.appendChild(layer);
-  window.setTimeout(() => layer.remove(), 720);
-}
-
-document.addEventListener("pointerdown", event => {
-  const link = event.target.closest("#nav a[data-view], [data-nav] a[data-view]");
-  if (link) routePoint = { x: event.clientX, y: event.clientY };
-}, true);
-
+// Route changes are deliberately independent from decorative transitions.
 function route() {
   const main = $("#main");
-  shatterCurrentScreen(main);
-  routePoint = null;
   const v = (location.hash || "#create").slice(1).split("/")[0];
   S.view = VIEWS[v] ? v : "create";
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
-  // Replace the live outgoing DOM synchronously. Only its isolated fragments
-  // remain above the new, fully opaque page.
-  main.classList.remove("route-glass");
+
+  // Remove any leftover animation layer before painting the requested view.
+  document.querySelectorAll(".purffle-shatter-layer").forEach(layer => layer.remove());
+  main.classList.remove("route-glass", "route-instant");
   main.innerHTML = "";
-  VIEWS[S.view]();
-  main.classList.add("route-instant");
+  try {
+    VIEWS[S.view]();
+  } catch (error) {
+    console.error("Purffle route render failed:", error);
+    main.innerHTML = empty("VIEW ERROR", "This section couldn't be displayed", esc(error?.message || error));
+  }
   main.focus({ preventScroll: true });
   window.scrollTo(window.scrollX, 0);
-  window.setTimeout(() => main.classList.remove("route-instant"), 750);
 }
 
 // ------------------------------------------------------------------ jobs: live stream, polling as fallback
