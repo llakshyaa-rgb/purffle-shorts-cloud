@@ -351,7 +351,13 @@ class Studio:
             # Reuse the channel report saved by Analytics refresh; never fetch Analytics here.
             from .learning import read_learning
             learning = read_learning(self.history)
-            insights = learning.get("prompt_notes", "")
+            # Blend the last explicitly refreshed report with a cheap, local read of
+            # the current history so new uploads since the refresh still influence this script.
+            insights = "\n\n".join(part for part in (
+                learning.get("prompt_notes", ""),
+                analytics.insights(self.history),
+                analytics.creative_insights(self.history),
+            ) if part)
             style = style or pick.style or None
             if (not style and s.learn_from_stats and s.style in ("", "auto")
                     and pick.source not in ("trending", "wikipedia", "reddit", "rss", "url", "document")):
