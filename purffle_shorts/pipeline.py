@@ -10,6 +10,7 @@ import copy
 import json
 import logging
 import os
+import random
 import shutil
 import time
 from collections.abc import Callable
@@ -363,9 +364,21 @@ class Studio:
                 ("RECENT CREATIVE PATTERNS:\n" + creative_notes[:2200]) if creative_notes else "",
             ) if part)
             style = style or pick.style or None
-            if (not style and s.learn_from_stats and s.style in ("", "auto")
-                    and pick.source not in ("trending", "wikipedia", "reddit", "rss", "url", "document")):
-                style = analytics.choose_style(self.history, sorted(set(AUTO_STYLES)))
+            if not style and s.style in ("", "auto"):
+                # Preserve source-specific editorial intent, but make ordinary Auto Creator
+                # choose a genuinely varied format rather than defaulting to factual explainers.
+                if pick.source == "trending":
+                    style = "news"
+                elif pick.source in ("wikipedia", "reddit", "rss"):
+                    style = "story"
+                elif pick.source not in ("url", "document"):
+                    recent_styles = [str(row.get("style") or "") for row in self.history.recent(4)]
+                    # Avoid repeating either of the last two formats when alternatives exist.
+                    recent_two = set(x for x in recent_styles[:2] if x)
+                    candidates = [x for x in AUTO_STYLES if x not in recent_two] or list(AUTO_STYLES)
+                    learned = (analytics.choose_style(self.history, sorted(set(candidates)))
+                               if s.learn_from_stats else None)
+                    style = learned or random.choice(candidates)
             keywords = list(pick.keywords or [])
             if s.seo_keywords and self.llm is not None and not s.offline and not keywords:
                 try:
