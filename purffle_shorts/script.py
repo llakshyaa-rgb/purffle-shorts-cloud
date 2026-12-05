@@ -27,27 +27,31 @@ LANGUAGES = {
 }
 
 STYLES = {
-    "auto": "A smart hybrid story blending whichever techniques fit: curiosity hook, narrative tension, surprising facts, myth-check, countdown, analogy, explanation and payoff. Do not force every technique; combine naturally.",
+    "auto": "Choose one strong editorial approach for this video: a true story, fictional mini-story, mystery, comedy, conversation, imaginative what-if, adventure, quiz, or factual explainer. Facts are optional and must never be forced. Make each video feel distinct rather than blending facts into every subject.",
     "fantasy": "An original cinematic fantasy mini-movie told entirely through characters speaking to each other, with no narrator and no voice-over. Build a coherent emotional arc with a small recurring cast, distinct voices, concrete magical stakes, visible actions and reactions, and a satisfying payoff. Open on an ordinary, specific moment before the extraordinary truth emerges; let relationships and choices drive the plot. This is explicitly fictional: do not present invented lore as real-world fact. Do not imitate any named copyrighted franchise or existing character; create original worlds and designs.",
-    "facts": "Rapid-fire surprising facts about one specific subject, each one more surprising than the last.",
+    "facts": "A focused collection of genuinely surprising, verified facts about one subject. Use facts only when this format is selected.",
     "story": "A tight true story: a hook that opens a loop, rising tension, then a satisfying twist or payoff.",
-    "listicle": "A top-3 countdown (number 3, number 2, number 1) where number 1 is the most surprising.",
-    "myth": "Myth vs. fact: state a belief most people hold, then bust it with clear evidence.",
-    "quiz": "Open with a question the viewer will try to answer, build suspense, reveal the answer at the end.",
-    "motivational": "A punchy real-life micro-story or principle that ends with a memorable one-line takeaway.",
+    "listicle": "A concise top-three countdown with a clear theme and a satisfying final entry.",
+    "myth": "Investigate one widely held belief and explain what reliable evidence actually supports.",
+    "quiz": "Open with an intriguing question, let the viewer think, then reveal and explain the answer.",
+    "motivational": "A grounded real-life micro-story about a difficult choice, effort or comeback, ending with a memorable takeaway.",
     "news": "Explain a current story neutrally: what happened, why it matters, what happens next.",
-    "explainer": "Explain one idea so a 12-year-old gets it, using one vivid analogy.",
-    "dialogue": "A fast back-and-forth between two people, A and B. A is curious or skeptical and asks; B "
-                "answers with surprising, specific facts. The last line is a punchline.",
-    "chat": "A text-message conversation between A and B that tells a gripping story in real time, with "
-            "a twist near the end. Written exactly like real texts: short, casual, emotional.",
-    "reddit": "A first-person story told like a viral Reddit post (a confession, an 'am I wrong?' or a 'today I "
-              "messed up'). Scene 1 is the post's title, read aloud; the rest is the story in casual first "
-              "person, building to a twist or an update at the end.",
+    "explainer": "Explain one genuinely interesting idea clearly using a vivid analogy and concrete example.",
+    "dialogue": "A natural, entertaining back-and-forth between two distinct people. It may be funny, curious, tense or emotional; do not turn every conversation into a fact lecture.",
+    "chat": "A believable text-message story between A and B, unfolding in real time with natural messages, escalating stakes and a satisfying ending.",
+    "reddit": "A first-person fictional or clearly dramatized community-style story with a specific dilemma, escalating events and a satisfying update.",
+    "mystery": "A compelling mystery built around concrete clues, plausible suspects or explanations, and a fair, understandable reveal. Clearly distinguish real documented cases from invented fiction.",
+    "comedy": "An original funny short built around a relatable setup, escalating complications, specific character behavior and a strong natural punchline. Do not force factual trivia into the joke.",
+    "whatif": "Explore one imaginative hypothetical scenario step by step. Clearly label it as hypothetical, keep consequences internally consistent, and make the ending surprising but plausible within the premise.",
+    "adventure": "An original short adventure with a protagonist, a clear goal, obstacles, consequential choices, vivid action and a complete payoff. This is fiction unless the prompt explicitly asks for a true story.",
 }
 MULTI_SPEAKER = {"dialogue", "chat", "fantasy"}
-CARD_STYLES = {"reddit"}                  # single narrator, but the cast names the community and the poster
-AUTO_STYLES = ["facts", "facts", "story", "story", "listicle", "myth", "quiz", "explainer"]
+CARD_STYLES = {"reddit"}
+AUTO_STYLES = [
+    "story", "story", "reddit", "reddit", "chat", "chat", "dialogue",
+    "mystery", "mystery", "comedy", "comedy", "adventure", "adventure",
+    "whatif", "quiz", "explainer", "facts", "listicle", "myth", "motivational",
+]
 DEFAULT_CAST = {"dialogue": ["Alex", "Sam"], "chat": ["Unknown", "Me"], "reddit": ["r/stories", "u/throwaway"], "fantasy": ["Mira", "Kael"]}
 
 # YouTube video category ids
@@ -276,17 +280,15 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
     brief = (f"CREATOR CREATIVE DIRECTION (follow unless it conflicts with factual accuracy or safety):\n{creative_brief.strip()[:1000]}\n\n" if creative_brief.strip() else "")
     hybrid_rules = ""
     if style == "auto":
-        hybrid_rules = """HYBRID STORY + FACTS QUALITY BAR (mandatory):
-- Choose ONE clear central question or promise. Build one connected progression from hook to evidence/events to payoff; do not switch to unrelated facts just to vary the format.
-- Use factual details only when they strengthen the same thread. If the topic is a true story, distinguish confirmed facts from uncertainty. Never invent statistics, quotes, dates, study results, or citations.
-- Every scene must add a new beat: specific evidence, a concrete example, a consequence, a meaningful comparison, or the payoff. Remove repeated claims and generic bridge lines.
-- Each scene's search_query must name the visible subject plus its action/place/context. Each image_prompt must describe what the viewer should actually see in that beat, not merely repeat the topic or say "cinematic footage".
-- Prefer relevant moving footage for real-world subjects when a credible match exists. Use close-ups, wide shots, processes, comparisons, maps, or simple diagrams only when they clarify the spoken beat. Avoid repeated topic wallpaper, random people, unrelated stock clips, and decorative gradients. A still is a fallback when it is the best available match; subtle camera movement is not character animation.
-- Keep visuals aligned with the spoken line at every cut. A scene about a specific object, action, place, or experiment must show that subject/action; a general atmosphere shot is not enough. If the exact visual is unavailable, use the closest honest explanatory visual rather than implying unrelated footage is evidence.
-- End by resolving the opening question or delivering the promised reveal. No generic engagement-bait ending, fake cliffhanger, or extra fact that does not complete the thread.
-
-"""
-    user = f"""Write one YouTube Short.
+        hybrid_rules = """AUTO HYBRID — VARIETY FIRST:
+- Choose the single best format for this subject before writing: true story, fictional mini-story, mystery, comedy, conversation, adventure, hypothetical scenario, quiz, or factual explanation.
+- Do NOT default to facts, statistics, science explanations, countdowns, or myth-busting. Facts are optional and should appear only when they genuinely improve this particular video.
+- A video may be entirely fictional, funny, emotional, suspenseful, conversational, imaginative, or factual. Do not insert a lesson or fact just to make every video educational.
+- Keep one clear premise and a satisfying beginning, development and ending. Match the voice, visuals and pacing to the chosen format.
+- If the premise is fictional or hypothetical, make that clear where needed; never present invented events or evidence as real.
+- Never invent statistics, quotes, dates, studies or citations when making factual claims.
+- End with the strongest natural payoff for the chosen format, not a forced fact or generic engagement-bait line.
+"""Write one YouTube Short.
 
 Subject: {subject}
 If the subject is broad, choose ONE specific, surprising, lesser-known topic inside it.
