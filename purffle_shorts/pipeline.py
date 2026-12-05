@@ -355,7 +355,7 @@ class Studio:
             script = write_script(self.llm, pick.subject, s, source=pick.source, avoid=self.history.recent_titles(),
                                   context=pick.context, style=style, insights=insights,
                                   keywords=seo.keywords_block(pick.keywords), creative_brief=creative_brief)
-            if self.llm is not None and s.script_review != "off":
+            if standalone and self.llm is not None and s.script_review != "off":
                 self._step("review", "Script Doctor")
                 script = review_script(self.llm, script, s, insights=insights)
         except BaseException:
