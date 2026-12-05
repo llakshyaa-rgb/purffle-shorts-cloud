@@ -642,8 +642,13 @@ class Visuals:
         try:
             cache = json.loads(disk_cache.read_text(encoding="utf-8")) if disk_cache.exists() else {}
             record = cache.get(cache_key)
-            if record and time.time() - float(record.get("saved_at", 0)) < 86400:
-                restored = [MediaItem(**entry) for entry in record.get("items", [])]
+            if record:
+                cached_items = record.get("items", [])
+                # Keep successful results for a day, but retry empty searches after 15 minutes.
+                # A temporary provider outage or a thin query must not hide visuals all day.
+                ttl = 86400 if cached_items else 900
+                if time.time() - float(record.get("saved_at", 0)) < ttl:
+                    restored = [MediaItem(**entry) for entry in cached_items]
                 self._search_cache[ck] = restored
                 return restored
         except (OSError, ValueError, TypeError, KeyError) as e:
@@ -689,7 +694,10 @@ class Visuals:
                 } for item in items],
             }
             cutoff = time.time() - 86400
-            cache = {k: v for k, v in cache.items() if float(v.get("saved_at", 0)) >= cutoff}
+            retry_cutoff = time.time() - 900
+            cache = {k: v for k, v in cache.items()
+                     if float(v.get("saved_at", 0)) >= cutoff
+                     or (not v.get("items", []) and float(v.get("saved_at", 0)) >= retry_cutoff)}
             if len(cache) > 500:
                 cache = dict(sorted(cache.items(), key=lambda pair: pair[1].get("saved_at", 0), reverse=True)[:500])
             temp_cache = disk_cache.with_suffix(".tmp")
