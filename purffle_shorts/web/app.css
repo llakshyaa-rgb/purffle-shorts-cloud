@@ -828,41 +828,30 @@ html, body {
 
 
 
-/* Fast, lightweight glass fracture: SVG shards only, never cloned page DOM. */
+
+/* Cinematic fracture: irregular tessellated glass, not radial light rays. */
 .purffle-shatter-layer {
-  position: fixed !important;
-  inset: 0 !important;
-  z-index: 99999 !important;
-  width: 100vw !important;
-  height: 100vh !important;
-  overflow: hidden !important;
-  pointer-events: none !important;
-  contain: strict;
-  isolation: isolate;
+  position:fixed!important; inset:0!important; z-index:99999!important;
+  width:100vw!important; height:100vh!important; overflow:hidden!important;
+  pointer-events:none!important; contain:strict; isolation:isolate;
 }
-.purffle-shatter-layer svg { display:block; width:100%; height:100%; overflow:hidden; }
-.purffle-shatter-layer polygon {
-  fill: rgba(226,235,242,.16);
-  stroke: rgba(255,255,255,.34);
-  stroke-width: 1.1;
-  vector-effect: non-scaling-stroke;
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: .92;
+.purffle-shatter-layer svg {display:block;width:100%;height:100%;overflow:visible}
+.purffle-shatter-layer .glass-fragment {
+  fill:rgba(219,231,241,.105);
+  stroke:rgba(255,255,255,.48);
+  stroke-width:1.05;
+  vector-effect:non-scaling-stroke;
+  transform-box:fill-box;transform-origin:center;
+  opacity:var(--so);
+  filter:drop-shadow(0 1px 2px rgba(10,15,24,.16));
 }
-:root[data-theme="dark"] .purffle-shatter-layer polygon {
-  fill: rgba(190,207,224,.13);
-  stroke: rgba(255,255,255,.26);
+:root[data-theme="dark"] .purffle-shatter-layer .glass-fragment {
+  fill:rgba(175,198,220,.13);stroke:rgba(255,255,255,.38);
 }
-.purffle-shatter-layer.is-breaking polygon {
-  transform: translate3d(var(--glass-x),var(--glass-y),0) rotate(var(--glass-r));
-  opacity: 0;
-  transition: transform 430ms cubic-bezier(.55,.055,.675,.19), opacity 390ms ease;
+.purffle-shatter-layer.is-breaking .glass-fragment {
+  transform:translate3d(var(--sx),var(--sy),0) rotate(var(--sr)) scale(.92);
+  opacity:0;
+  transition:transform 490ms cubic-bezier(.2,.72,.18,1) var(--sd),
+             opacity 420ms ease var(--sd);
 }
-@media (prefers-reduced-motion: reduce) {
-  .purffle-shatter-layer { display:none !important; }
-}
-/* Warm amber signal for completed render moments and focus accents. */
-:root {
-  --finish-amber: #d58b32;
-}
+@media(prefers-reduced-motion:reduce){.purffle-shatter-layer{display:none!important}}
