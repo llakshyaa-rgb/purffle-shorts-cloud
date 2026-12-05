@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import analytics, crosspost, ffmpeg, notify, seo, sfx, topics, tts, youtube
+from . import analytics, crosspost, ffmpeg, notify, sfx, topics, tts, youtube
 from .config import Settings
 from .creative_director import apply_to_script
 from .creative_director import direct as direct_scenes
@@ -28,7 +28,6 @@ from .media import MediaItem, Visuals, background_item, relevance
 from .overlays import EMOJI_CREDIT, ChatMessage, build_overlays
 from .render import pick_cover, render_video, split_sizes
 from .script import (
-    AUTO_STYLES,
     CARD_STYLES,
     DEFAULT_CAST,
     LANGUAGES,
