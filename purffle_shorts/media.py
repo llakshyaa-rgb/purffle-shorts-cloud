@@ -327,7 +327,7 @@ def cloudflare_image(prompt: str, dest: Path, account_id: str, token: str) -> Pa
     response = http().post(
         endpoint,
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json={"prompt": prompt[:5000], "steps": 4},
+        json={"prompt": prompt[:2048], "steps": 4},
         # Fail stalled free-tier generation quickly so the pipeline can try the next
         # configured source instead of tying up a worker for four minutes per scene.
         timeout=60,
