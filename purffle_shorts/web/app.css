@@ -715,3 +715,59 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .purffle-shatter-layer { display: none !important; }
 }
+
+
+/* Mobile viewport guard and clipped glass-piece transition. */
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.app, .side, #main, #main > *, .card, .grid2 > *, .grid3 > * {
+  min-width: 0;
+  max-width: 100%;
+}
+#main { overflow-x: clip; }
+@supports not (overflow: clip) {
+  #main { overflow-x: hidden; }
+}
+.purffle-shatter-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  isolation: isolate;
+}
+.purffle-shatter-layer .shatter-snapshot {
+  position: fixed;
+  margin: 0 !important;
+  overflow: hidden;
+  pointer-events: none !important;
+  transform: translate3d(0,0,0);
+  transform-origin: center;
+  background: var(--paper);
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  box-shadow: 0 0 1px rgba(0,0,0,.18);
+}
+.purffle-shatter-layer .shatter-snapshot * {
+  animation: none !important;
+  caret-color: transparent !important;
+}
+.purffle-shatter-layer.is-shattering .shatter-snapshot {
+  animation: shatter-piece-fall 620ms cubic-bezier(.55,.055,.675,.19) both;
+}
+@keyframes shatter-piece-fall {
+  0% { transform: translate3d(0,0,0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--shard-x),var(--shard-y),0) rotate(var(--shard-rotate)); opacity: 0; }
+}
+@media (max-width: 700px) {
+  .app, #main { width: 100%; max-width: 100%; }
+  .grid2, .grid3 { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .purffle-shatter-layer { display: none !important; }
+}
