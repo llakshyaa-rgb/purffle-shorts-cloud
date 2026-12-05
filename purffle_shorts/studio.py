@@ -399,7 +399,7 @@ class StudioServer:
                         p["source"] = None
                         p["style"] = "auto"
                         p["upload"] = bool(self.settings.upload)
-                        p["privacy"] = self.settings.privacy
+                        p["privacy"] = s.privacy
                         notes = str(learning.get("prompt_notes") or "")
                         p["creative_brief"] = (str(p.get("creative_brief") or "") + "\n\nCHANNEL LEARNING NOTES:\n" + notes).strip()[:5000]
                         job.label = "Auto Creator · " + str(learning.get("tracked_videos", 0)) + " videos analysed"
@@ -921,7 +921,8 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 return self._json({"ok": True, "learning": saved})
             if path == "/api/make-next":
                 payload = {"auto_creator": True, "style": "auto", "upload": bool(app.settings.upload),
-                           "privacy": app.settings.privacy, "source": None, "topic": None}
+                           "privacy": _choice(body.get("privacy"), ("private", "public"), app.settings.privacy),
+                           "source": None, "topic": None}
                 return self._json({"job": app.submit("make", payload, "Auto Creator · choose topic from learning").id})
             if path == "/api/ideas":
                 subject = str(body.get("subject") or "").strip()
