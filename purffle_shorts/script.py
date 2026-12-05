@@ -222,7 +222,7 @@ def _format_rules(style: str, target_seconds: int = 40) -> str:
     if style == "fantasy":
         return (
             "- Invent a fresh cast for this exact prompt and episode. Add characters only when they improve plot, stakes, mystery, conflict, or payoff; never reuse a default cast or fill slots with generic roles. Use as many meaningful speaking characters as the story needs, normally 3–6 when appropriate, with speaker IDs A–F. Give each character a distinct name, appearance, goal, relationship, and reason to be present.\n"
-            "- Create a CHARACTER BIBLE before drafting. Define each main character's species, approximate age, face, eyes, hair/fur/scales, build, clothing/armor, signature prop, and color palette. Keep these details unchanged throughout the Short.\n"
+            "- Create a CHARACTER BIBLE before drafting. Define each main character's species, approximate age, face, eyes, hair/fur/scales, build, clothing/armor, signature prop, and color palette. Keep these details unchanged throughout the Short.\n- CLOSED CAST ONLY: every visible person or creature must be one of the named speaking characters in cast A–F, and every cast member must speak at least one line in this video. No unnamed extras, crowds, guards, villagers, passers-by, silhouettes, background faces, newly invented characters, or silent recurring characters. Never add a character merely to decorate a frame. If a beat needs a reaction, use a cast member who has a spoken line elsewhere in the story.\n"
             "- Every relevant image_prompt must begin with: REUSABLE CHARACTER: NAME — [fixed appearance, outfit, palette, signature prop] then a new line: SHOT: [the exact action and camera framing for this scene]. Repeat the identical identity description whenever that character reappears; change the shot to match the story beat. Never use random real-person photos or unrelated stock portraits as canonical characters.\n"
             "- ZERO NARRATION OR VOICE-OVER. Every spoken line is direct dialogue spoken by a visible character to another character, or a short natural self-directed line if alone. Never narrate events or describe what the viewer can already see. Show time passing visually and reveal backstory through believable dialogue. If a beat cannot be expressed naturally as dialogue, show it silently.\n"
             "- Each scene contains one concise, natural line spoken by the character in its speaker field. A is cast[0], B is cast[1], C is cast[2], D is cast[3], E is cast[4], and F is cast[5]. Every named speaker must have a cast entry, and dialogue must respond to what others just said or did.\n"
@@ -527,6 +527,28 @@ def normalize(data: dict, subject: str, style: str, language: str) -> Script:
             cast = [_handle(cast[0], "r/"), _handle(cast[1], "u/")]
     else:
         cast = []
+
+    if style == "fantasy":
+        # Keep the cast closed and ensure every on-screen speaking identity has a name.
+        used_speakers = sorted({scene.speaker for scene in scenes}, key=lambda value: ord(value) - ord("A"))
+        max_index = max((ord(value) - ord("A") for value in used_speakers), default=0)
+        while len(cast) <= max_index:
+            cast.append(f"Character {chr(ord('A') + len(cast))}")
+        cast = cast[:max_index + 1]
+        for scene in scenes:
+            speaker_index = ord(scene.speaker) - ord("A")
+            speaker_name = cast[speaker_index]
+            lock = (
+                f"\n\nCLOSED CAST / SHOT LOCK: This scene's ONLY visible character is {speaker_name}, "
+                f"the current speaker. Show this exact named character speaking the supplied line, with "
+                "their face and mouth clearly visible. Do not show any other person, creature, extra, "
+                "crowd, guard, villager, silhouette, background face, or invented character. "
+                "All character identities across the whole film are restricted to the named speaking cast; "
+                "never introduce a silent character. Preserve this character's exact established face, "
+                "hair, body, costume, colors and props from their reusable identity description."
+            )
+            if "CLOSED CAST / SHOT LOCK:" not in scene.image_prompt:
+                scene.image_prompt = scene.image_prompt.rstrip() + lock
 
     description = re.sub(r"(?<!\w)#\w+", "", strip_emoji(str(data.get("description") or ""))).strip()
     score = data.get("score")
