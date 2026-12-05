@@ -202,14 +202,15 @@ def scene_plan(style: str, target_seconds: int) -> tuple[int, int]:
         # Non-chat scenes are usually a few seconds long; keep enough distinct visuals
         # without asking a normal narration to fragment every clause into a cut.
         suggested = round(target_seconds / 3.5)
-    return words, max(3, min(16, suggested))
+    scene_cap = 60 if style == "fantasy" else (20 if style == "chat" else 16)
+    return words, max(3, min(scene_cap, suggested))
 
 
 def scene_count_bounds(style: str, target_seconds: int) -> tuple[int, int]:
     """Reasonable scene-count bounds: enough distinct shots to keep a Short visually moving."""
     _, target = scene_plan(style, target_seconds)
     minimum = max(3, target - 2)
-    maximum = min(16 if style != "chat" else 20, target + 3)
+    maximum = min(60 if style == "fantasy" else (20 if style == "chat" else 16), target + 3)
     return minimum, maximum
 
 
