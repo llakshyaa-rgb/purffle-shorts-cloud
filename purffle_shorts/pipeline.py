@@ -376,9 +376,9 @@ class Studio:
                     # Avoid repeating either of the last two formats when alternatives exist.
                     recent_two = set(x for x in recent_styles[:2] if x)
                     candidates = [x for x in AUTO_STYLES if x not in recent_two] or list(AUTO_STYLES)
-                    learned = (analytics.choose_style(self.history, sorted(set(candidates)))
-                               if s.learn_from_stats else None)
-                    style = learned or random.choice(candidates)
+                    # This is intentionally random rather than performance-locked: channel
+                    # analytics must not trap Auto Creator in one high-performing factual format.
+                    style = random.choice(candidates)
             keywords = list(pick.keywords or [])
             if s.seo_keywords and self.llm is not None and not s.offline and not keywords:
                 try:
