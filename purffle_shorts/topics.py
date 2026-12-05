@@ -330,4 +330,4 @@ def pick_topic(settings: Settings, history: History, explicit: str | None = None
             log.warning("Topic source '%s' failed (%s); falling back to a niche topic", name, e)
     elif name != "niche":
         log.warning("Unknown topic source '%s'; using niche", name)
-    return from_niche(settings)
+    return from_niche(settings, history)
