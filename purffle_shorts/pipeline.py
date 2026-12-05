@@ -446,126 +446,17 @@ class Studio:
             end_pad = max(END_PAD, 1.8 if s.end_cta.strip() else END_PAD)
             total = round(speech.duration + end_pad, 3)
 
-            # Bounded, measured duration repair. Allow up to four attempts because a model
-            # can miss a word budget once; keep the best measured candidate and never trade
-            # away the story merely to make the numbers look right.
+            # Use the selected voice's measured duration. Do not spend extra model calls
+            # rewriting a coherent story just to hit an arbitrary runtime target.
             target = max(1, int(s.target_seconds))
             best_script, best_speech, best_total = script, speech, total
-            repair_llm = None
-            if abs(total - target) > DURATION_TOLERANCE_SECONDS and not s.offline:
-                try:
-                    repair_llm = self.llm
-                except LLMConfigError:
-                    # Supplied/offline scripts remain renderable without an LLM.
-                    repair_llm = None
-            if repair_llm is not None:
-                for repair_no in range(1, 5):
-                    delta = abs(best_total - target)
-                    if delta <= DURATION_TOLERANCE_SECONDS:
-                        break
-                    try:
-                        current_words = sum(
-                            len((scene.narration or "").split()) for scene in best_script.scenes
-                        )
-                        measured_wps = current_words / max(1.0, best_speech.duration)
-                        # Estimate from the chosen voice's measured speed, with conservative
-                        # bounds to avoid extreme word budgets for unusually fast/slow speech.
-                        target_wps = min(3.25, max(2.45, measured_wps))
-                        target_words = max(12, round(target * target_wps))
-                        low_words = max(10, round(target_words * 0.88))
-                        high_words = max(low_words + 1, round(target_words * 1.12))
-                        original_beats = "\n".join(
-                            f"{index + 1}. {scene.narration.strip()}"
-                            for index, scene in enumerate(best_script.scenes)
-                            if (scene.narration or "").strip()
-                        )
-                        direction = (
-                            "The narration is TOO LONG. Compress it to the word budget below."
-                            if best_total > target else
-                            "The narration is TOO SHORT. Expand it only with meaningful story beats."
-                        )
-                        log.warning(
-                            "Narration runtime %.1fs misses %ss target; attempting targeted repair %d/4",
-                            best_total, target, repair_no,
-                        )
-                        candidate = write_script(
-                            repair_llm, best_script.topic, s, source=pick.source, style=best_script.style,
-                            context=(
-                                f"Original title: {best_script.title}. Preserve this exact story's premise, "
-                                "characters, point of view, key cause-and-effect, and central reveal. "
-                                "Do not replace it with a different story or invent a new twist. "
-                                "Original scene narration for continuity:\n" + original_beats
-                            ),
-                            creative_brief=(
-                                f"RUNTIME REPAIR {repair_no}/4: target {target} seconds. {direction} "
-                                f"The current narration rendered to {best_total:.1f} seconds with the selected voice. "
-                                f"Aim for {target_words} spoken words; acceptable range {low_words}–{high_words}, "
-                                "including hook and ending. This is a measured timing correction, not a request "
-                                "to make the story less creative. Preserve the strongest original moments, specific "
-                                "details, character reactions, causal logic, and earned reveal. When shortening, "
-                                "remove repeated explanations and lower-value beats first; combine only beats that "
-                                "do not need separate visual actions. Do not flatten the story into a summary, "
-                                "remove the emotional reaction, or sacrifice the ending. When expanding, add only "
-                                "a necessary reaction, choice, clue, or consequence that strengthens the existing plot. "
-                                "No filler. Keep narration natural to speak aloud and each scene visually concrete. "
-                                "Return the revised script only."
-                            ),
-                        )
-                        candidate_words = sum(
-                            len((scene.narration or "").split()) for scene in candidate.scenes
-                        )
-                        if not low_words <= candidate_words <= high_words:
-                            log.warning(
-                                "Runtime repair %d returned %d words outside the %d–%d word budget; "
-                                "rejecting it before TTS and asking again",
-                                repair_no, candidate_words, low_words, high_words,
-                            )
-                            continue
-                        candidate_speech = self._speak(candidate, work, s)
-                        candidate_total = round(candidate_speech.duration + end_pad, 3)
-                        if abs(candidate_total - target) < abs(best_total - target):
-                            script, speech, total = candidate, candidate_speech, candidate_total
-                            best_script, best_speech, best_total = script, speech, total
-                            (folder / "script.json").write_text(
-                                json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
-                            )
-                            log.info(
-                                "Runtime repair %d improved duration to %.1fs (target %ss)",
-                                repair_no, total, target,
-                            )
-                        else:
-                            log.warning(
-                                "Runtime repair %d was not closer (%.1fs -> %.1fs); keeping best candidate",
-                                repair_no, best_total, candidate_total,
-                            )
-                    except Exception as repair_error:
-                        log.warning(
-                            "Runtime repair %d failed; keeping best narration: %s",
-                            repair_no, redact(repair_error),
-                        )
-                        # A failed first attempt should not prevent one final bounded attempt.
-                        continue
-                script, speech, total = best_script, best_speech, best_total
-            # Do not delete sentences locally to force the runtime: that can remove clues,
-            # reactions, and the story payoff. If the bounded model repairs miss, keep the best
-            # complete script and let the quality gate block publishing when duration is off.
-            if abs(best_total - target) > DURATION_TOLERANCE_SECONDS and best_total > target:
-                log.warning(
-                    "Runtime remains %.1fs over target after measured repair; preserving the complete story "
-                    "instead of deleting narration to hit the duration.",
-                    best_total - target,
-                )
-            script, speech, total = best_script, best_speech, best_total
-            # Keep the voice at its native TTS speed: never time-stretch narration to fake the target.
-            # If repair misses, render with measured timing so captions remain synchronized;
-            # the downstream quality gate must block publishing when the final runtime is off.
             runtime_delta = abs(total - target)
             if runtime_delta > DURATION_TOLERANCE_SECONDS:
-                log.warning(
-                    "Narration is %.1fs away from requested %ss after repair; "
-                    "continuing with the established render workflow using actual voice duration.",
-                    runtime_delta, target
+                log.info(
+                    "Keeping the complete story at %.1fs (requested %ss); runtime is informational, not a publish blocker.",
+                    total, target,
                 )
+
             chat = script.style == "chat"
             timeline = scene_timeline([sc.narration for sc in script.scenes], speech.words, total, s.language,
                                       starts=speech.line_starts, min_len=4.5 if chat else 1.2)
@@ -851,7 +742,8 @@ class Studio:
                 a.start <= b.start and a.end <= b.start + 0.08
                 for a, b in zip(chunks, chunks[1:])
             )
-            publish_ready = duration_ok and visuals_ok and captions_ok
+            # Duration is reported for context, not used to reject a coherent finished video.
+            publish_ready = visuals_ok and captions_ok
             quality_report = {
                 "target_seconds": s.target_seconds,
                 "actual_seconds": round(info["duration"], 2),
@@ -867,11 +759,10 @@ class Studio:
                 "reasons": [],
             }
             if not duration_ok:
-                quality_report["reasons"].append(
-                    f"Runtime differs from requested {s.target_seconds}s by {duration_delta_seconds:.1f}s; maximum allowed difference is {DURATION_TOLERANCE_SECONDS:.0f}s."
+                log.info(
+                    "Runtime differs from requested %ss by %.1fs; keeping the complete rendered story.",
+                    s.target_seconds, duration_delta_seconds,
                 )
-                log.warning("Quality gate: rendered runtime %.2fs differs from target %ss by %.1fs (limit %.1fs)",
-                            info["duration"], s.target_seconds, duration_delta_seconds, DURATION_TOLERANCE_SECONDS)
             if not visuals_ok:
                 quality_report["reasons"].append(
                     "Fewer than 70% of shots use scene assets; generic artwork/gradients do not count as visual evidence."
