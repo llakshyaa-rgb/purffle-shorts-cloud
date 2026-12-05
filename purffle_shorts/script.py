@@ -288,7 +288,8 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
 - If the premise is fictional or hypothetical, make that clear where needed; never present invented events or evidence as real.
 - Never invent statistics, quotes, dates, studies or citations when making factual claims.
 - End with the strongest natural payoff for the chosen format, not a forced fact or generic engagement-bait line.
-"""Write one YouTube Short.
+"""
+    user = f"""Write one YouTube Short.
 
 Subject: {subject}
 If the subject is broad, choose ONE specific, surprising, lesser-known topic inside it.
