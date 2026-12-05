@@ -29,7 +29,7 @@ from pathlib import Path
 from . import ffmpeg
 from .config import Settings
 from .timing import Word, anchored_timings, estimate_timings, tokenize, transfer_timings
-from .utils import PermanentError, http, raise_for_status, with_retries
+from .utils import Cancelled, PermanentError, http, raise_for_status, with_retries
 
 log = logging.getLogger("purffle")
 
