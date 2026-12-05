@@ -1019,7 +1019,7 @@ class Visuals:
                         search_queries.append(candidate_query)
                 combined = {}
                 item = None
-                for search_query in search_queries[:3]:
+                for search_query in search_queries[:2]:
                     check_cancel()
                     try:
                         for candidate in self._search(source, search_query):
@@ -1041,7 +1041,7 @@ class Visuals:
                 # At most two targeted searches per provider; later providers run only if needed.
                 combined = {}
                 item = None
-                for search_query in queries[:3]:
+                for search_query in queries[:2]:
                     check_cancel()
                     try:
                         for candidate in self._search(source, search_query):
