@@ -165,13 +165,12 @@ async function boot() {
   S.form.privacy = "private";
   saveForm();
   status();
-  window.addEventListener("hashchange", route);
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") closeDrawer();
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && S.view === "create") startMake();
   });
   $("#drawer").addEventListener("click", e => { if (e.target.closest("[data-close]")) closeDrawer(); });
-  route();
+  route("create");
   initStudioMotion();
   tick();
   connectEvents();
@@ -213,14 +212,48 @@ function initStudioMotion() {
   scan();
 }
 // Route changes are deliberately independent from decorative transitions.
-function route() {
-  const main = $("#main");
-  const v = (location.hash || "#create").slice(1).split("/")[0];
-  S.view = VIEWS[v] ? v : "create";
-  $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
+function playGlassShatter(origin) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  const cx = Math.max(0, Math.min(w, origin?.x ?? w * .5));
+  const cy = Math.max(0, Math.min(h, origin?.y ?? h * .42));
+  const points = [
+    [0,0],[w*.25,0],[w*.5,0],[w*.75,0],[w,0],
+    [w,h*.25],[w,h*.5],[w,h*.75],[w,h],
+    [w*.75,h],[w*.5,h],[w*.25,h],[0,h],
+    [0,h*.75],[0,h*.5],[0,h*.25]
+  ];
+  const layer = document.createElement("div");
+  layer.className = "purffle-shatter-layer";
+  layer.setAttribute("aria-hidden","true");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox",`0 0 ${w} ${h}`);
+  svg.setAttribute("preserveAspectRatio","none");
+  for (let i=0;i<8;i++) {
+    const p1=points[i*2], p2=points[i*2+2];
+    const poly=document.createElementNS("http://www.w3.org/2000/svg","polygon");
+    poly.setAttribute("points",`${cx},${cy} ${p1[0]},${p1[1]} ${p2[0]},${p2[1]}`);
+    const dx=(p1[0]+p2[0])*.5-cx, dy=(p1[1]+p2[1])*.5-cy;
+    const d=Math.hypot(dx,dy)||1, push=55+(i%3)*24;
+    poly.style.setProperty("--glass-x",(dx/d*push).toFixed(1)+"px");
+    poly.style.setProperty("--glass-y",(dy/d*push+70+i*9).toFixed(1)+"px");
+    poly.style.setProperty("--glass-r",((i%2?1:-1)*(10+i*3))+"deg");
+    poly.style.transitionDelay=(i*9)+"ms";
+    svg.appendChild(poly);
+  }
+  layer.appendChild(svg);
+  document.body.appendChild(layer);
+  requestAnimationFrame(()=>layer.classList.add("is-breaking"));
+  window.setTimeout(()=>layer.remove(),560);
+}
 
-  // Remove any leftover animation layer before painting the requested view.
-  document.querySelectorAll(".purffle-shatter-layer").forEach(layer => layer.remove());
+function route(nextView, origin) {
+  const main = $("#main");
+  const raw = nextView || (location.hash || "#create").slice(1).split("/")[0];
+  const view = VIEWS[raw] ? raw : "create";
+  if (view === S.view && main.childElementCount) return;
+  S.view = view;
+  $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
   main.classList.remove("route-glass", "route-instant");
   main.innerHTML = "";
   try {
@@ -231,7 +264,23 @@ function route() {
   }
   main.focus({ preventScroll: true });
   window.scrollTo(window.scrollX, 0);
+  // Navigation is already complete. The lightweight SVG glass is only decoration.
+  playGlassShatter(origin);
 }
+
+document.addEventListener("click", event => {
+  const link = event.target.closest("#nav a[data-view]");
+  if (!link) return;
+  const view = link.dataset.view;
+  if (!VIEWS[view]) return;
+  event.preventDefault();
+  const origin = { x: event.clientX || link.getBoundingClientRect().left + link.offsetWidth/2,
+                   y: event.clientY || link.getBoundingClientRect().top + link.offsetHeight/2 };
+  if (location.hash !== "#" + view) history.pushState(null,"","#"+view);
+  route(view, origin);
+}, true);
+window.addEventListener("hashchange", () => route());
+window.addEventListener("popstate", () => route());
 
 // ------------------------------------------------------------------ jobs: live stream, polling as fallback
 // While the server is unreachable (stopped, restarting), retry less and less often, up to every 30 s.
