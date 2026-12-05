@@ -538,7 +538,7 @@ class Studio:
                     prompt = scene.image_prompt
                     if character_film:
                         angle = coverage[st.part % len(coverage)]
-                        prompt = (prompt.rstrip() + "\\n\\nSHOT COVERAGE: " + angle
+                        prompt = (prompt.rstrip() + "\n\nSHOT COVERAGE: " + angle
                                   + ". This is a new camera setup for the same continuous scene. Preserve the exact established cast, face, hairstyle, costume, props, location, lighting and screen direction. Do not introduce anyone new. Keep the active speaker visibly speaking; do not change the dialogue or invent a different action.")
                     jobs.append((scene.search_query, prompt, st.duration + T))
                 # split layout: the footage fills the top half, so search for the shape of that half
