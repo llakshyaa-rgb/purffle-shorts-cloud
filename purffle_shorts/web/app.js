@@ -48,7 +48,7 @@ const G = {
 
 const FORMATS = [
   ["auto", "Auto · Hybrid", "Combines the story, facts, myth-check, countdown, quiz and explainer techniques that fit this topic."],
-  ["fantasy", "Character Film", "A dialogue-led cinematic story with a closed speaking cast, consistent character designs, scene-by-scene actions and reactions, and no silent random extras. Requires a configured AI image provider; still-image scenes are used until a compatible animation/lip-sync provider is connected.", true],
+  ["fantasy", "Character Film", "A dialogue-led film with a closed speaking cast, consistent character designs, fresh AI keyframes for each camera shot, animated camera movement and cinematic editing. Phoneme-level lip-sync still needs a dedicated model.", true],
 ];
 const MULTI = new Set(["dialogue", "chat", "fantasy"]);
 const STAGES = [["topic", "Topic"], ["script", "Script"], ["review", "Review"], ["voice", "Voice"], ["footage", "Footage"],
@@ -460,7 +460,7 @@ function drawForm() {
     </div>
     <div class="field"><label>Scene visuals mode</label>${sel("visual_mode", [["match", "Match each scene (recommended)"], ["ai", "AI-generated scenes (AI sources first)"], ["local", "My media first"], ["mixed", "Mixed: stock first, AI fallback"]], f.visual_mode || "match")}</div>
 <div class="field"><label>Footage & images</label><div class="checks-inline">${o.visuals.filter(v => v !== "cloudflare").map(v => `<label><input type="checkbox" data-visual="${v}"${(f.visuals || []).includes(v) ? " checked" : ""}>${{ pexels: "Pexels", pixabay: "Pixabay", commons: "Wikimedia Commons", local: "My media folder", pollinations: "AI images (Pollinations, key advised)", "openai-images": "OpenAI images" }[v] || v}</label>`).join("")}</div></div>
-    ${f.style === "fantasy" ? '<p class="hint">Character Film requires a configured AI image provider (OpenAI Images, keyed Pollinations, or Cloudflare Workers AI). It will stop rather than substitute random stock characters. Character animation and true lip-sync are not yet available.</p>' : ""}
+    ${f.style === "fantasy" ? '<p class="hint">Character Film generates separate AI keyframes for its camera shots, then animates each image with controlled camera movement and scene transitions. It requires a configured AI image provider. True mouth/phoneme lip-sync is not included yet.</p>' : ""}
     <div class="field"><label>Background video</label>${(o.backgrounds || []).length
       ? sel("background", [["", "None: footage for every scene"], ...o.backgrounds.map(b => [b.path, b.name])], f.background)
       : `<p class="hint">Put gameplay or other videos you may reuse in <span class="mono">media/backgrounds/</span> (or set BACKGROUND_VIDEO) to play one under stories.</p>`}</div>
