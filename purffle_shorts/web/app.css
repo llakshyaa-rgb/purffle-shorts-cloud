@@ -771,3 +771,56 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .purffle-shatter-layer { display: none !important; }
 }
+
+
+/* Navigation must reveal the incoming route immediately, while only the clipped
+   outgoing fragments remain above it. */
+#main.route-instant .motion-reveal,
+#main.route-instant .motion-reveal.motion-in {
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+.purffle-shatter-layer {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 99999 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  contain: strict;
+  isolation: isolate;
+}
+.purffle-shatter-layer .shatter-snapshot {
+  position: fixed !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  background: var(--paper);
+  transform: translate3d(0,0,0);
+  transform-origin: center;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+.purffle-shatter-layer .shatter-snapshot * {
+  animation: none !important;
+  transition: none !important;
+  caret-color: transparent !important;
+}
+.purffle-shatter-layer.is-shattering .shatter-snapshot {
+  animation: shatter-piece-fall 660ms cubic-bezier(.55,.055,.675,.19) both !important;
+}
+@keyframes shatter-piece-fall {
+  0% { transform: translate3d(0,0,0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--shard-x),var(--shard-y),0) rotate(var(--shard-rotate)); opacity: 0; }
+}
+.table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.table-scroll table { min-width: 520px; }
