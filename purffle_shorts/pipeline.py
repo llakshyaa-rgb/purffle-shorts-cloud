@@ -520,9 +520,27 @@ class Studio:
             else:
                 # AI images cost money or are rate-limited: the extra shots of a scene reuse its picture with a
                 # new camera move instead of asking for another one.
-                wanted = [st for st in shots if st.part == 0]
-                jobs = [(script.scenes[st.index].search_query, script.scenes[st.index].image_prompt,
-                         st.duration + T) for st in wanted]
+                # Character Film generates a fresh keyframe for each camera setup.
+                # Ordinary Auto Creator keeps its one-image-per-scene fast path unchanged.
+                character_film = script.style == "fantasy"
+                wanted = list(shots) if character_film else [st for st in shots if st.part == 0]
+                coverage = (
+                    "medium close-up, speaker face clearly visible, natural eye-line",
+                    "tight expressive face close-up, mouth unobstructed",
+                    "over-the-shoulder angle with the active speaker in sharp foreground focus",
+                    "three-quarter side angle, speaker face still clearly readable",
+                    "medium shot showing the speaker gesturing and upper body",
+                    "slightly low camera angle, same speaker and same continuous action",
+                )
+                jobs = []
+                for st in wanted:
+                    scene = script.scenes[st.index]
+                    prompt = scene.image_prompt
+                    if character_film:
+                        angle = coverage[st.part % len(coverage)]
+                        prompt = (prompt.rstrip() + "\\n\\nSHOT COVERAGE: " + angle
+                                  + ". This is a new camera setup for the same continuous scene. Preserve the exact established cast, face, hairstyle, costume, props, location, lighting and screen direction. Do not introduce anyone new. Keep the active speaker visibly speaking; do not change the dialogue or invent a different action.")
+                    jobs.append((scene.search_query, prompt, st.duration + T))
                 # split layout: the footage fills the top half, so search for the shape of that half
                 visuals = Visuals(replace(s, resolution=split_sizes(s)[0]) if split else s,
                                   self.history.used_media())
@@ -585,6 +603,10 @@ class Studio:
                 if 0 <= st.index < len(director_plan):
                     beat = director_plan[st.index]
                     item.extra["director_camera"] = beat.get("camera", "push_in")
+                    if script.style == "fantasy" and item.kind == "image":
+                        # Distinct generated keyframes get complementary camera moves.
+                        camera_cycle = ("push_in", "pan_left", "pull_out", "pan_right", "tilt_up", "tilt_down")
+                        item.extra["director_camera"] = camera_cycle[st.part % len(camera_cycle)]
                     item.extra["director_visual_mode"] = beat.get("visual_mode", "illustration")
                     item.extra["director_transition"] = beat.get("transition", "cut")
                     # Keep the complete native shot brief attached to the media item so
