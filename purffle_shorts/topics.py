@@ -60,9 +60,16 @@ def _weighted_sources(settings: Settings) -> list[tuple[str, float]]:
     return out or [("niche", 1.0)]
 
 
-def from_niche(settings: Settings) -> Topic:
-    niche = random.choice(settings.niches or ["interesting facts"])
-    return Topic(niche, "niche", key="")
+def from_niche(settings: Settings, history: History | None = None) -> Topic:
+    """Choose a genuinely varied niche, avoiding categories used by recent Auto Creator jobs."""
+    niches = list(dict.fromkeys(settings.niches or ["interesting stories and unusual ideas"]))
+    if history:
+        used = {str(row.get("topic") or row.get("subject") or "").strip().casefold()
+                for row in history.recent(35)}
+        fresh = [n for n in niches if n.casefold() not in used]
+        if fresh:
+            niches = fresh
+    return Topic(random.choice(niches), "niche", key="")
 
 
 def from_file(settings: Settings, history: History) -> Topic | None:
@@ -307,7 +314,7 @@ def pick_topic(settings: Settings, history: History, explicit: str | None = None
                          idea_id=idea["id"])
         if source == "queue":
             log.info("The idea queue is empty; using a niche topic")
-            return from_niche(settings)
+            return from_niche(settings, history)
     choices = [(source, 1.0)] if source else _weighted_sources(settings)
     names, weights = zip(*choices)
     name = random.choices(names, weights=weights, k=1)[0] if sum(weights) > 0 else "niche"
