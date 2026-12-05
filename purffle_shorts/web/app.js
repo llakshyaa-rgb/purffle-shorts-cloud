@@ -529,7 +529,8 @@ function bindForm() {
       // Buttons always move exactly one second; slider itself snaps in five-second steps.
       const current = Number(S.form.duration ?? slider.value);
       const delta = step.dataset.durationStep === "-1" ? -1 : 1;
-      const next = Math.max(15, Math.min(170, current + delta));
+      const durationMax = S.form.style === "fantasy" ? 300 : 170;
+      const next = Math.max(15, Math.min(durationMax, current + delta));
       S.form.duration = next;
       slider.value = String(next);
       const out = $("#dur-out");
@@ -582,7 +583,8 @@ function bindForm() {
       }
       if (el.dataset.f === "duration" && el.type === "range") {
         // Slider drags snap to five-second increments; +/- buttons set exact seconds.
-        el.value = Math.max(15, Math.min(170, Math.round(+el.value / 5) * 5));
+        const durationMax = S.form.style === "fantasy" ? 300 : 170;
+        el.value = Math.max(15, Math.min(durationMax, Math.round(+el.value / 5) * 5));
       }
       S.form[el.dataset.f] = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value;
       if (el.dataset.f === "duration") $("#dur-out").textContent = +el.value >= 60 ? Math.floor(+el.value/60) + "m " + (+el.value%60 ? (+el.value%60) + "s" : "") : el.value + "s";
