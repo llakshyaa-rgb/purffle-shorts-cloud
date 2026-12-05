@@ -649,8 +649,8 @@ class Visuals:
                 ttl = 86400 if cached_items else 900
                 if time.time() - float(record.get("saved_at", 0)) < ttl:
                     restored = [MediaItem(**entry) for entry in cached_items]
-                self._search_cache[ck] = restored
-                return restored
+                    self._search_cache[ck] = restored
+                    return restored
         except (OSError, ValueError, TypeError, KeyError) as e:
             log.debug("Visual search cache read skipped: %s", redact(e))
         s = self.s
