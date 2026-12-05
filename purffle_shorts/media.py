@@ -659,8 +659,6 @@ class Visuals:
             o = s.orientation
             if source == "pexels" and s.pexels_api_key:
                 items = pexels_videos(query, s.pexels_api_key, s.prefer_4k, orientation=o)
-                if len(items) < 3:
-                    items += pexels_videos(query, s.pexels_api_key, s.prefer_4k, orientation="")
                 if not items:
                     items = pexels_photos(query, s.pexels_api_key, orientation=o)
             elif source == "pexels-photos" and s.pexels_api_key:
@@ -1019,7 +1017,7 @@ class Visuals:
                         search_queries.append(candidate_query)
                 combined = {}
                 item = None
-                for search_query in search_queries[:2]:
+                for search_query in search_queries[:1]:
                     check_cancel()
                     try:
                         for candidate in self._search(source, search_query):
@@ -1041,7 +1039,7 @@ class Visuals:
                 # At most two targeted searches per provider; later providers run only if needed.
                 combined = {}
                 item = None
-                for search_query in queries[:2]:
+                for search_query in queries[:1]:
                     check_cancel()
                     try:
                         for candidate in self._search(source, search_query):
