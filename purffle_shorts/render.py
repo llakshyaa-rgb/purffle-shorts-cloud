@@ -102,14 +102,15 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
             camera = str(item.extra.get("director_camera", "")).lower()
             camera_map = {
                 "push_in": "in", "pull_out": "out", "pan_left": "left",
-                "pan_right": "right", "static": "static", "shake": "shake",
+                "pan_right": "right", "tilt_up": "up", "tilt_down": "down",
+                "static": "static", "shake": "shake",
             }
             move = camera_map.get(camera) or random.choice(["in", "out", "left", "right"])
             zoom = {
                 "in": f"min(1+0.13*on/{frames},1.13)",
                 "out": f"1.13-0.13*on/{frames}",
-                "left": "1.12", "right": "1.12", "static": "1.0",
-                "shake": "min(1.04+0.025*abs(sin(on*0.35)),1.07)",
+                "left": "1.12", "right": "1.12", "up": "1.10", "down": "1.10",
+                "static": "1.0", "shake": f"min(1.04+0.025*abs(sin(on*0.35)),1.07)",
             }[move]
             available_x = "(iw-iw/zoom)"
             available_y = "(ih-ih/zoom)"
@@ -119,10 +120,16 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
                 base_x = f"{available_x}*on/{frames}"
             else:
                 base_x = f"{available_x}/2"
+            if move == "up":
+                base_y = f"{available_y}*(1-on/{frames})"
+            elif move == "down":
+                base_y = f"{available_y}*on/{frames}"
+            else:
+                base_y = f"{available_y}/2"
             # Layer a small, slow two-axis drift over the director's move. Clamp the crop
             # coordinates so the floating motion never exposes an edge or asks FFmpeg for negatives.
             x = f"max(0,min({available_x},{base_x}+{available_x}*0.055*sin(on*0.035)))"
-            y = f"max(0,min({available_y},{available_y}/2+{available_y}*0.10*sin(on*0.027)))"
+            y = f"max(0,min({available_y},{base_y}+{available_y}*0.06*sin(on*0.027)))"
             vf = (f"scale={2 * W}:{2 * H}:force_original_aspect_ratio=increase,crop={2 * W}:{2 * H},"
                   f"zoompan=z='{zoom}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={F},setsar=1{grade}")
             ffmpeg.run(["-i", str(item.path), "-vf", vf, *enc, "-frames:v", str(frames), str(out)],
