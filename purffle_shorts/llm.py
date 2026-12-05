@@ -579,7 +579,16 @@ class LLM:
                             f"initial error: {parse_error}; recovery error: {recovery_error}"
                         ) from recovery_error
             try:
-                result = with_retries(_call, attempts=2, base_delay=3, label=f"LLM {p}")
+                # Gemini free-tier capacity can briefly return 503/429 during peak demand.
+                # Give it a longer recovery window before advancing to the configured fallback;
+                # PermanentError (auth, invalid model/request, etc.) still bypasses retries.
+                is_gemini = getattr(p, "name", "").lower() == "gemini"
+                result = with_retries(
+                    _call,
+                    attempts=4 if is_gemini else 2,
+                    base_delay=8 if is_gemini else 3,
+                    label=f"LLM {p}",
+                )
                 if p is not self.providers[0]:
                     log.info("Used fallback LLM %s", p)
                 return result
