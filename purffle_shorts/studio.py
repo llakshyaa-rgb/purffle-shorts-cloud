@@ -285,7 +285,8 @@ class StudioServer:
         }
         if p.get("duration"):
             try:
-                ov["target_seconds"] = max(10, min(170, int(p["duration"])))
+                duration_cap = 300 if ov.get("style") == "fantasy" else 170
+                ov["target_seconds"] = max(10, min(duration_cap, int(p["duration"])))
             except (TypeError, ValueError):
                 pass
         if p.get("aspect") in ASPECTS:
