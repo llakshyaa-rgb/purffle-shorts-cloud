@@ -1241,14 +1241,14 @@ function viewClip() {
   $("#c-brief").oninput = e => { c.brief = e.target.value; save(); };
   $("#c-cuts").onchange = e => { c.jump_cuts = e.target.checked; save(); };
   $("#c-zoom").onchange = e => { c.zoom = e.target.checked; save(); };
-  $("#main").addEventListener("click", e => {
-    const b = e.target.closest("[data-seg]");
-    if (!b || !["crop", "edit_style"].includes(b.dataset.seg)) return;
-    const key = b.dataset.seg;
-    c[key] = b.dataset.v;
-    $(`[data-seg="${key}"]`).forEach(x =>
-      x.setAttribute("aria-pressed", String(x.dataset.v === c[key])));
-    save();
+  $(`[data-seg="crop"], [data-seg="edit_style"]`, $("#main")).forEach(button => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.seg;
+      c[key] = button.dataset.v;
+      $(`[data-seg="${key}"]`, $("#main")).forEach(x =>
+        x.setAttribute("aria-pressed", String(x.dataset.v === c[key])));
+      save();
+    });
   });
   $("#c-go").onclick = async () => {
     if (!c.source.trim()) return toast("Give a video file path or URL.", "bad");
