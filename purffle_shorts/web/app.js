@@ -224,65 +224,64 @@ function shatterCurrentScreen(main) {
   layer.setAttribute("aria-hidden", "true");
   layer.inert = true;
 
-  const snapshot = main.cloneNode(true);
-  snapshot.removeAttribute("id");
-  snapshot.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
-  snapshot.querySelectorAll("button, input, select, textarea, a, [tabindex]").forEach(node => {
-    node.removeAttribute("tabindex");
-    node.setAttribute("tabindex", "-1");
-  });
-  snapshot.classList.remove("route-glass");
-  snapshot.classList.add("shatter-snapshot");
-  snapshot.style.left = rect.left + "px";
-  snapshot.style.top = rect.top + "px";
-  snapshot.style.width = rect.width + "px";
-  snapshot.style.minHeight = rect.height + "px";
-  snapshot.style.height = rect.height + "px";
-  layer.appendChild(snapshot);
-
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  const point = routePoint || { x: width * 0.5, y: height * 0.42 };
-  const cx = Math.max(0, Math.min(width, point.x));
-  const cy = Math.max(0, Math.min(height, point.y));
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.classList.add("shatter-glass");
+  const width = rect.width;
+  const height = rect.height;
+  const point = routePoint || { x: window.innerWidth * .5, y: window.innerHeight * .42 };
+  const cx = Math.max(0, Math.min(width, point.x - rect.left));
+  const cy = Math.max(0, Math.min(height, point.y - rect.top));
   const perimeter = [];
-  const edgeSteps = 9;
+  const edgeSteps = 12;
   for (let i = 0; i <= edgeSteps; i++) perimeter.push({ x: width * i / edgeSteps, y: 0 });
   for (let i = 1; i <= edgeSteps; i++) perimeter.push({ x: width, y: height * i / edgeSteps });
   for (let i = 1; i <= edgeSteps; i++) perimeter.push({ x: width * (1 - i / edgeSteps), y: height });
   for (let i = 1; i < edgeSteps; i++) perimeter.push({ x: 0, y: height * (1 - i / edgeSteps) });
-  const center = { x: cx, y: cy };
+
   const count = 12;
-  const stride = Math.max(1, Math.floor(perimeter.length / count));
+  const stride = Math.floor(perimeter.length / count);
   for (let i = 0; i < count; i++) {
-    const a = perimeter[(i * stride) % perimeter.length];
-    const b = perimeter[((i + 1) * stride) % perimeter.length];
-    const midX = (a.x + b.x) / 2;
-    const midY = (a.y + b.y) / 2;
-    const poly = document.createElementNS(svgNS, "polygon");
-    poly.setAttribute("points", `${cx},${cy} ${a.x},${a.y} ${midX},${midY} ${b.x},${b.y}`);
-    const dx = midX - cx;
-    const dy = midY - cy;
+    const p1 = perimeter[i * stride];
+    const p2 = perimeter[(i * stride + stride / 2) % perimeter.length];
+    const p3 = perimeter[(i * stride + stride) % perimeter.length];
+    const shard = main.cloneNode(true);
+    shard.removeAttribute("id");
+    shard.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+    shard.querySelectorAll("button, input, select, textarea, a, [tabindex]").forEach(node => {
+      node.removeAttribute("tabindex");
+      node.setAttribute("tabindex", "-1");
+    });
+    shard.classList.remove("route-glass");
+    shard.classList.add("shatter-snapshot");
+    shard.style.left = rect.left + "px";
+    shard.style.top = rect.top + "px";
+    shard.style.width = width + "px";
+    shard.style.height = height + "px";
+    // Slightly overlap the radial edges to prevent anti-aliased hairline gaps.
+    const overlap = 0.8;
+    const points = [
+      [cx, cy],
+      [p1.x, p1.y],
+      [p2.x, p2.y],
+      [p3.x, p3.y]
+    ];
+    const polygon = points.map(([x, y], n) => {
+      if (n === 0) return `${x}px ${y}px`;
+      const dx = cx - x, dy = cy - y, d = Math.hypot(dx, dy) || 1;
+      return `${(x + dx / d * overlap).toFixed(2)}px ${(y + dy / d * overlap).toFixed(2)}px`;
+    }).join(", ");
+    shard.style.clipPath = `polygon(${polygon})`;
+    const dx = (p2.x - cx), dy = (p2.y - cy);
     const distance = Math.hypot(dx, dy) || 1;
-    const push = 38 + (i % 4) * 13;
-    const tx = dx / distance * push;
-    const ty = dy / distance * push;
-    const rotation = (i % 2 ? 1 : -1) * (3 + (i % 5) * 1.7);
-    poly.style.setProperty("--shard-x", tx.toFixed(1) + "px");
-    poly.style.setProperty("--shard-y", ty.toFixed(1) + "px");
-    poly.style.setProperty("--shard-rotate", rotation.toFixed(1) + "deg");
-    poly.style.animationDelay = (i % 4) * 9 + "ms";
-    svg.appendChild(poly);
+    const push = 65 + (i % 4) * 22;
+    shard.style.setProperty("--shard-x", (dx / distance * push).toFixed(1) + "px");
+    shard.style.setProperty("--shard-y", (dy / distance * push + 105 + (i % 3) * 24).toFixed(1) + "px");
+    shard.style.setProperty("--shard-rotate", ((i % 2 ? 1 : -1) * (9 + (i % 5) * 4)).toFixed(1) + "deg");
+    shard.style.animationDelay = (i % 4) * 8 + "ms";
+    layer.appendChild(shard);
   }
-  layer.appendChild(svg);
+
   document.body.appendChild(layer);
   requestAnimationFrame(() => layer.classList.add("is-shattering"));
-  window.setTimeout(() => layer.remove(), 430);
+  window.setTimeout(() => layer.remove(), 650);
 }
 
 document.addEventListener("click", event => {
@@ -297,13 +296,14 @@ function route() {
   const v = (location.hash || "#create").slice(1).split("/")[0];
   S.view = VIEWS[v] ? v : "create";
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
-  $("#main").innerHTML = "";
+  main.innerHTML = "";
   VIEWS[S.view]();
   main.classList.remove("route-glass");
   void main.offsetWidth;
   main.classList.add("route-glass");
-  $("#main").focus({ preventScroll: true });
-  window.scrollTo(0, 0);
+  main.focus({ preventScroll: true });
+  // Reset vertical reading position without changing the user's horizontal scroll offset.
+  window.scrollTo(window.scrollX, 0);
 }
 
 // ------------------------------------------------------------------ jobs: live stream, polling as fallback
