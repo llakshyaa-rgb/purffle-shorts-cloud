@@ -622,7 +622,17 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
     target = max(1, int(settings.target_seconds))
     target_words = max(12, round(max(1, target - 1.0) * WORDS_PER_SECOND))
     cast = ", ".join(script.cast) if script.cast else "No named cast"
+    longform = script.style == "longform"
     system = (
+        "You are a precise long-form documentary and YouTube script editor. Return one complete JSON object "
+        "matching the supplied schema. Rewrite the supplied 6–10 minute horizontal video to the requested "
+        "spoken runtime. Preserve its thesis, topic, factual accuracy, examples, story logic, character identities "
+        "and satisfying conclusion. Keep a strong opening, 3–6 distinct acts with clear progression, natural "
+        "transitions and a real ending. Expand or condense explanations with useful substance; never pad, repeat, "
+        "or compress the entire video into a summary. Maintain approximately one coherent visual beat per "
+        "6–12 seconds across the full narration. Every scene needs non-empty narration, a matching English "
+        "search_query and a specific English image_prompt. Do not invent evidence, sources, quotations or statistics."
+        if longform else
         "You are a precise script editor. Return one complete JSON object matching the supplied schema. "
         "Rewrite the supplied video script to the requested spoken runtime. Preserve its topic, selected format, "
         "central premise, factual accuracy, key plot events, character identities and satisfying ending. "
@@ -632,24 +642,26 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
         "For multi-speaker scripts preserve speaker labels and cast identities; dialogue must remain natural. "
         "For factual scripts do not invent evidence, statistics or sources."
     )
+    scene_target = scene_plan("longform", target)[1]
     user = (
         f"FORMAT: {script.style} — {STYLES.get(script.style, script.style)}\n"
         f"TARGET TOTAL VIDEO LENGTH: {target} seconds.\n"
         f"MEASURED CURRENT VOICE LENGTH: {actual_seconds:.1f} seconds.\n"
-        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (this is the main constraint).\n"
+        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (main constraint; natural pace matters).\n"
         f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}.\n"
-        f"CAST (preserve exactly): {cast}.\n\n"
-        "CURRENT SCRIPT JSON:\n" + json.dumps(script.to_dict(), ensure_ascii=False)
+        f"CAST (preserve exactly): {cast}.\n"
+        + (f"LONG-FORM STRUCTURE: aim for {scene_target} meaningful scenes; retain 3–6 acts and distribute useful detail across the full runtime.\n"
+           if longform else "")
+        + "\nCURRENT SCRIPT JSON:\n" + json.dumps(script.to_dict(), ensure_ascii=False)
         + "\n\nReturn the corrected complete script now. Do not explain the edits."
     )
     data = llm.complete_json(system, user, SCRIPT_SCHEMA,
-                             max_tokens=5000 if script.style == "longform" else 4000, temperature=0.25)
+                             max_tokens=9000 if longform else 4000, temperature=0.25)
     fitted = normalize(data, script.topic, script.style, script.language)
     fitted.score = None
     fitted.rubric = {}
     fitted.review = ["Automatically adjusted to the requested runtime; previous Script Doctor score cleared."]
     return fitted
-
 
 def write_script(llm, subject: str, settings: Settings, *, source: str = "niche",
                  avoid: list[str] | None = None, context: str = "", style: str | None = None,
