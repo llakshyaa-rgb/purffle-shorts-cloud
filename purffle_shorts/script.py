@@ -30,6 +30,7 @@ STYLES = {
     "auto": "Choose one strong editorial approach for this video: a true story, fictional mini-story, mystery, comedy, conversation, imaginative what-if, adventure, quiz, or factual explainer. Facts are optional and must never be forced. Make each video feel distinct rather than blending facts into every subject.",
     "fantasy": "An original cinematic fantasy mini-movie told entirely through characters speaking to each other, with no narrator and no voice-over. Build a coherent emotional arc with a small recurring cast, distinct voices, concrete magical stakes, visible actions and reactions, and a satisfying payoff. Open on an ordinary, specific moment before the extraordinary truth emerges; let relationships and choices drive the plot. This is explicitly fictional: do not present invented lore as real-world fact. Do not imitate any named copyrighted franchise or existing character; create original worlds and designs.",
     "facts": "A focused collection of genuinely surprising, verified facts about one subject. Use facts only when this format is selected.",
+    "gaming": "A game-native video about a specific game: gameplay challenge, strategy, mechanics, character/lore analysis, update or player story. Match the exact game and mode; distinguish canon from theory; do not turn it into generic facts or unrelated real-world footage.",
     "story": "A tight true story: a hook that opens a loop, rising tension, then a satisfying twist or payoff.",
     "listicle": "A concise top-three countdown with a clear theme and a satisfying final entry.",
     "myth": "Investigate one widely held belief and explain what reliable evidence actually supports.",
@@ -49,7 +50,7 @@ STYLES = {
 MULTI_SPEAKER = {"dialogue", "chat", "fantasy"}
 CARD_STYLES = {"reddit"}
 AUTO_STYLES = [
-    "story", "story", "reddit", "reddit", "chat", "chat", "dialogue",
+    "story", "story", "reddit", "reddit", "chat", "chat", "dialogue", "gaming", "gaming",
     "mystery", "mystery", "comedy", "comedy", "adventure", "adventure",
     "whatif", "quiz", "explainer", "facts", "listicle", "myth", "motivational",
 ]
@@ -230,6 +231,14 @@ def _format_rules(style: str, target_seconds: int = 40) -> str:
             "- For factual/documentary topics, distinguish verified facts from uncertainty, never invent sources, quotes, statistics, dates or events. For gaming topics, respect the exact game's canon and label fan theories/speculation. For fiction, maintain causal logic and character continuity.\n"
             "- Use visual variety across the whole video: establishing shots, details, maps, gameplay-like shots, diagrams, character reactions and relevant illustrative footage. Every image_prompt and search_query must match the spoken beat; avoid generic repeated filler visuals.\n"
             "- Make the ending deliver the title's promise and leave a clear takeaway or emotional payoff. A subscribe request is optional and must be natural, never a substitute for the conclusion.\n"
+        )
+    if style == "gaming":
+        return (
+            "- Treat this as a game-native video, not a generic explainer. Use the exact game named in the topic; if no game is named, choose one suitable game and state it clearly.\\n"
+            "- Choose one clear gameplay premise: a challenge/run, tactic, mechanic demonstration, player decision, character/lore story, or update. Build a beginning, progression and payoff around actual in-game actions.\\n"
+            "- Keep game names, characters, maps, items, mechanics and canon accurate. Do not invent patch notes, stats, dialogue or features; label theories and speculation.\\n"
+            "- Every search_query and image_prompt must request recognizable game-native scenes, environments, characters, HUD/gameplay framing or the exact mechanic being discussed. Never substitute unrelated stock people or generic cinematic wallpaper.\\n"
+            "- Narration should sound like a player/creator speaking to other players, not a textbook or news anchor.\\n"
         )
     if style == "dialogue":
         return (
