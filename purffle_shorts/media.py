@@ -1035,7 +1035,10 @@ class Visuals:
         # Director prompts include framing/style boilerplate (especially the opening-hook
         # instruction); using those first makes providers search for production language
         # instead of the actual subject. Use the director extraction only as a fallback.
-        for q in (query, directed_query, simplify_query(query), simplify_query(topic), topic):
+        # Use the scene's own query first, but keep the director's first concrete
+        # subject/action phrase ahead of broad topic fallbacks. For opening-hook
+        # boilerplate, _director_search_query returns an empty value and is skipped.
+        for q in (query, simplify_query(query), directed_query, simplify_query(topic), topic):
             q = (q or "").strip()
             if q and q.lower() not in [x.lower() for x in queries]:
                 queries.append(q)
