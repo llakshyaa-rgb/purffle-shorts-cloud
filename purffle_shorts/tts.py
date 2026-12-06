@@ -96,15 +96,16 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
         raise PermanentError("edge-tts is not installed:  pip install edge-tts") from e
     voice = _pick_voice(settings, EDGE_VOICES.get(settings.language, EDGE_VOICES["en"]))
     path = out / "voice.mp3"
+    partial = out / "voice.part.mp3"
 
     def _do():
         import asyncio
         words: list[Word] = []
         comm = edge_tts.Communicate(text, voice, rate=settings.tts_rate, boundary="WordBoundary",
-                                    receive_timeout=60)
+                                    receive_timeout=25)
 
         async def stream():
-            with open(path, "wb") as f:
+            with open(partial, "wb") as f:
                 async for chunk in comm.stream():
                     from .utils import CANCEL, Cancelled
                     if CANCEL.is_set():
@@ -116,16 +117,22 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
                         words.append(Word(chunk["text"], start, start + chunk["duration"] / 1e7))
 
         from .utils import CANCEL, Cancelled
-        if CANCEL.is_set():
-            raise Cancelled("edge-tts")
-        asyncio.run(stream())
-        if CANCEL.is_set():
-            raise Cancelled("edge-tts")
-        if not path.exists() or path.stat().st_size == 0:
-            raise RuntimeError("edge-tts returned no audio")
-        return words
+        try:
+            if CANCEL.is_set():
+                raise Cancelled("edge-tts")
+            # receive_timeout handles stalled reads; wait_for also bounds the whole request.
+            asyncio.run(asyncio.wait_for(stream(), timeout=75))
+            if CANCEL.is_set():
+                raise Cancelled("edge-tts")
+            if not partial.exists() or partial.stat().st_size == 0:
+                raise RuntimeError("edge-tts returned no audio")
+            os.replace(partial, path)
+            return words
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
 
-    words = with_retries(_do, attempts=3, label=f"edge-tts {voice}")
+    words = with_retries(_do, attempts=2, base_delay=1.5, label=f"edge-tts {voice}")
     return path, words, voice
 
 
@@ -490,9 +497,23 @@ def synthesize_lines(lines: list[tuple[str, str]], out_dir: Path, settings: Sett
 
     def one(i: int, speaker: str, text: str) -> Speech:
         speaker = speaker if speaker in cfg else "A"
-        return synthesize(text, out_dir / f"line{i:02d}", cfg[speaker])
+        try:
+            return synthesize(text, out_dir / f"line{i:02d}", cfg[speaker])
+        except Cancelled:
+            raise
+        except Exception as exc:
+            # A secondary Edge voice is optional. If it fails, preserve the line using
+            # the primary voice rather than leaving the whole dialogue without audio.
+            if settings.tts_engine == "edge" and speaker != "A" and voice_a != voice_b:
+                log.warning("Voice line %d (%s) failed with secondary voice; retrying with primary voice: %s",
+                            i + 1, speaker, exc)
+                fallback = replace(settings, tts_voice=voice_a)
+                return synthesize(text, out_dir / f"line{i:02d}-fallback", fallback)
+            raise RuntimeError(f"voice line {i + 1} ({speaker}) failed: {exc}") from exc
 
-    workers = 4 if settings.tts_engine in ("edge", "openai", "elevenlabs") else 1
+    # Edge requests are serialized on Android: four concurrent websocket streams can
+    # stall the event loop/network stack and leave the Studio heartbeat running forever.
+    workers = 1 if settings.tts_engine == "edge" else (4 if settings.tts_engine in ("openai", "elevenlabs") else 1)
     from .utils import CANCEL, Cancelled
     if CANCEL.is_set():
         raise Cancelled("voice")
