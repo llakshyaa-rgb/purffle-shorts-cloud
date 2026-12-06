@@ -19,3 +19,17 @@ def test_short_runtime_rejects_major_underrun():
 
 def test_short_runtime_allows_longer_explicit_targets():
     validate_short_runtime(180.0, 180)
+
+
+from purffle_shorts.pipeline import validate_longform_runtime
+
+
+@pytest.mark.parametrize("actual,target", [(360, 360), (378, 360), (396, 360), (540, 600)])
+def test_longform_runtime_accepts_within_ten_percent(actual, target):
+    validate_longform_runtime(actual, target)
+
+
+@pytest.mark.parametrize("actual,target", [(300, 360), (401, 360), (480, 600)])
+def test_longform_runtime_rejects_outside_ten_percent(actual, target):
+    with pytest.raises(RuntimeError, match="Long-form script runtime"):
+        validate_longform_runtime(actual, target)
