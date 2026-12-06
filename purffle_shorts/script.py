@@ -500,6 +500,8 @@ def normalize(data: dict, subject: str, style: str, language: str) -> Script:
     hashtags, seen = ([] if style == "longform" else ["#shorts"]), (set() if style == "longform" else {"#shorts"})
     for h in data.get("hashtags") or []:
         h = _clean_hashtag(h)
+        if style == "longform" and h.lower() == "#shorts":
+            continue
         if h and h.lower() not in seen:
             seen.add(h.lower())
             hashtags.append(h)
@@ -924,7 +926,7 @@ def review_prompt(script: Script, settings: Settings, rewrite: bool, checks: lis
     words, n_scenes = scene_plan(script.style, settings.target_seconds)
     lang = LANGUAGES.get(script.language, script.language)
     draft = {k: v for k, v in script.to_dict().items() if k not in ("style", "language", "score", "review", "rubric")}
-    system = ("You are an expert long-form YouTube story editor. Protect structure, depth, clarity and retention across the entire video. " if script.style == "longform" else "You are a ruthless YouTube Shorts retention editor. You know that viewers decide in 1-2 seconds and swipe away at any slow moment. ") + "You reply with a single JSON object and nothing else."
+    system = ("You are an expert long-form YouTube story editor. Protect structure, depth, clarity and retention across the entire video. " if script.style == "longform" else "You are a ruthless YouTube Shorts retention editor. For Shorts, viewers decide quickly and swipe away at any slow moment. ") + "You reply with a single JSON object and nothing else."
     rubric = "\n".join(f"- {k}: {why}" for k, (_, why) in RUBRIC.items())
     found = ("Automatic checks already found:\n" + "\n".join(f"- {c}" for c in checks) + "\n") if checks else ""
     learning = (
@@ -982,7 +984,7 @@ Format rules to keep:
 
 Grade it in "rubric" with a whole number from 0 to 10 for each of:
 {rubric}
-Be strict and calibrated: 5 is an average Short, 8 is better than most viral Shorts, 10 is nearly impossible.
+Be strict and calibrated: 5 is average quality for the selected format, 8 is excellent, 10 is exceptional and rare.
 List the concrete problems in "issues" (max 5, short sentences, most important first).
 {found}{task}"""
     return system, user
