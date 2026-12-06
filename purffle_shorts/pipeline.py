@@ -814,8 +814,10 @@ class Studio:
             # A rendered video may differ from the requested duration by at most five seconds.
             duration_ok = duration_delta_seconds <= DURATION_TOLERANCE_SECONDS
             visuals_ok = visual_coverage >= 70
+            # Unknown scores are not a publishing pass: if Script Doctor could not
+            # grade the script, leave the finished render for creator review.
             script_score_ok = (
-                script.score is None or script.score >= MIN_SCRIPT_SCORE_FOR_PUBLISH
+                script.score is not None and script.score >= MIN_SCRIPT_SCORE_FOR_PUBLISH
             )
             captions_ok = bool(chunks) and all(
                 chunk.end > chunk.start
