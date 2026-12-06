@@ -25,7 +25,7 @@ from .creative_director import direct as direct_scenes
 from .creative_director import notes_markdown as director_notes_markdown
 from .history import History, now_iso
 from .llm import LLM, LLMConfigError
-from .media import MediaItem, Visuals, _strong_stock_match, background_item, relevance
+from .media import MediaItem, Visuals, _director_search_query, _strong_stock_match, background_item, relevance
 from .overlays import EMOJI_CREDIT, ChatMessage, build_overlays
 from .render import pick_cover, render_video, split_sizes
 from .script import (
@@ -783,7 +783,8 @@ class Studio:
                     item.source not in ("generated", "library") and item.source not in AI_SOURCES
                     and file_ok and bool(metadata)
                     and _strong_stock_match(
-                        item, scene_query, scene_query,
+                        item, scene_query,
+                        _director_search_query(scene.image_prompt) if scene else "",
                         scene.image_prompt if scene else "",
                     )
                 )
