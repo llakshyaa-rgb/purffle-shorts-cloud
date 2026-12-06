@@ -488,7 +488,10 @@ def synthesize_lines(lines: list[tuple[str, str]], out_dir: Path, settings: Sett
     import concurrent.futures
     from dataclasses import replace
     out_dir.mkdir(parents=True, exist_ok=True)
-    voice_a = _pick_voice(settings, "")  # blank = engine default for speaker A
+    language = settings.language.split("-")[0]
+    # Resolve the primary Edge voice explicitly. An empty tts_voice otherwise lets
+    # _edge choose its default invisibly, making reliable cross-voice fallback impossible.
+    voice_a = _pick_voice(settings, EDGE_VOICES.get(language, EDGE_VOICES["en"]))
     voice_b = second_voice(settings)
     # Keep one stable base voice per episode. Character timbre is processed below, so
     # speakers C–F must be valid too rather than crashing on cfg[speaker].
@@ -502,14 +505,24 @@ def synthesize_lines(lines: list[tuple[str, str]], out_dir: Path, settings: Sett
         except Cancelled:
             raise
         except Exception as exc:
-            # A secondary Edge voice is optional. If it fails, preserve the line using
-            # the primary voice rather than leaving the whole dialogue without audio.
-            if settings.tts_engine == "edge" and speaker != "A" and voice_a != voice_b:
-                log.warning("Voice line %d (%s) failed with secondary voice; retrying with primary voice: %s",
-                            i + 1, speaker, exc)
-                fallback = replace(settings, tts_voice=voice_a)
-                return synthesize(text, out_dir / f"line{i:02d}-fallback", fallback)
-            raise RuntimeError(f"voice line {i + 1} ({speaker}) failed: {exc}") from exc
+            # Either Edge voice can fail intermittently. Retry that exact line once
+            # using the other voice; never silently omit narration.
+            alternate = voice_b if speaker == "A" else voice_a
+            current = voice_a if speaker == "A" else (voice_b or voice_a)
+            if settings.tts_engine == "edge" and alternate and alternate != current:
+                log.warning("Voice line %d (%s) failed with %s; retrying with alternate voice %s: %s",
+                            i + 1, speaker, current, alternate, exc)
+                fallback = replace(settings, tts_voice=alternate)
+                try:
+                    return synthesize(text, out_dir / f"line{i:02d}-fallback", fallback)
+                except Cancelled:
+                    raise
+                except Exception as fallback_exc:
+                    raise RuntimeError(
+                        f"voice line {i + 1} ({speaker}) failed with both {current} and {alternate}: "
+                        f"{fallback_exc}"
+                    ) from fallback_exc
+            raise RuntimeError(f"voice line {i + 1} ({speaker}) failed with {current}: {exc}") from exc
 
     # Edge requests are serialized on Android: four concurrent websocket streams can
     # stall the event loop/network stack and leave the Studio heartbeat running forever.
