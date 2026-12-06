@@ -1031,7 +1031,11 @@ class Visuals:
         # Search first for the script's chosen subject, then for the director's concrete visible
         # action. Broad topic-only searches come last so they cannot dominate scene-specific results.
         directed_query = _director_search_query(image_prompt)
-        for q in (directed_query, query, simplify_query(topic), topic, simplify_query(query)):
+        # The script's explicit scene query is the most reliable semantic search intent.
+        # Director prompts include framing/style boilerplate (especially the opening-hook
+        # instruction); using those first makes providers search for production language
+        # instead of the actual subject. Use the director extraction only as a fallback.
+        for q in (query, directed_query, simplify_query(query), simplify_query(topic), topic):
             q = (q or "").strip()
             if q and q.lower() not in [x.lower() for x in queries]:
                 queries.append(q)
