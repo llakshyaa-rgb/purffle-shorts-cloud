@@ -809,7 +809,7 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 html = (WEB / "index.html").read_text(encoding="utf-8")
                 html = html.replace("__TOKEN__", app.token).replace("__VERSION__", __version__)
                 return self._send(200, html.encode(), "text/html; charset=utf-8", {
-                    "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https://i.ytimg.com; "
+                    "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://unpkg.com; img-src 'self' data: https://i.ytimg.com; "
                                                "media-src 'self'; connect-src 'self'; frame-ancestors 'none'",
                     "X-Frame-Options": "DENY"})
             m = re.fullmatch(r"/static/([\w.-]+)", path)
