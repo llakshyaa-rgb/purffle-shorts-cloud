@@ -703,8 +703,25 @@ class Studio:
             if (info["width"], info["height"]) != s.resolution or abs(info["duration"] - total) > 0.5:
                 raise RuntimeError(f"Render check failed: got {info['width']}x{info['height']} "
                                    f"{info['duration']:.2f}s, expected {s.width}x{s.height} {total:.2f}s")
-            cover_at = pick_cover(video, folder / "cover.jpg", work, total=total, avoid=[st.start for st in shots[1:]],
-                                  until=card_until or plan.hook_until or min(2.8, total * 0.4))
+            # The muxer can finish a fraction of a second before the requested audio timeline.
+            # Fit captions to the measured file, preserving every readable caption and ordering.
+            fitted = []
+            cursor = 0.0
+            for chunk in chunks:
+                start = max(cursor, 0.0, float(chunk.start))
+                if start >= info["duration"]:
+                    break
+                end = min(float(chunk.end), info["duration"])
+                if end <= start:
+                    end = min(info["duration"], start + 0.04)
+                if end <= start or not chunk.text.strip():
+                    continue
+                chunk.start, chunk.end = round(start, 3), round(end, 3)
+                fitted.append(chunk)
+                cursor = chunk.end
+            chunks = fitted
+            cover_at = pick_cover(video, folder / "cover.jpg", work, total=info["duration"], avoid=[st.start for st in shots[1:]],
+                                  until=card_until or plan.hook_until or min(2.8, info["duration"] * 0.4))
             (folder / "captions.srt").write_text(srt(chunks), encoding="utf-8")
 
             title = final_title(script, s)
