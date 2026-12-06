@@ -412,9 +412,13 @@ class StudioServer:
                         learning = read_learning(self.studio.history)
                         p["topic"] = None
                         p["source"] = None
-                        p["style"] = "auto"
+                        # Auto Creator chooses the topic, not the format. Keep the user's
+                        # selected format and duration (especially longform + 6 minutes).
                         p["upload"] = bool(self.settings.upload)
                         p["privacy"] = s.privacy
+                        # Auto Creator must try to improve weak drafts, not merely score them.
+                        # Keep the user's other settings while making the review mode actionable.
+                        s = replace(s, script_review="rewrite")
                         # Studio.draft loads saved channel notes and current local creative
                         # evidence once. Do not copy the same report into creative_brief too.
                         job.label = "Auto Creator · " + str(learning.get("tracked_videos", 0)) + " videos analysed"
@@ -1031,9 +1035,23 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                     return self._json({"error": f"Could not create the scene plan: {exc}"}, 502)
 
             if path == "/api/make-next":
-                payload = {"auto_creator": True, "style": "auto", "upload": bool(app.settings.upload),
-                           "privacy": _choice(body.get("privacy"), ("private", "public"), app.settings.privacy),
-                           "source": None, "topic": None}
+                # Carry the Create form's generation settings into Auto Creator. It chooses
+                # the topic, but must not silently replace Long-form, duration, aspect, voice,
+                # visual sources, review preferences, or other selected production settings.
+                allowed = (
+                    "style", "language", "duration", "aspect", "caption_style", "caption_position",
+                    "grade", "transition", "tts", "voice", "voice_b", "provider", "model", "review",
+                    "privacy", "visual_mode", "visuals", "music", "background", "layout", "sfx",
+                    "emphasis", "emoji", "offline",
+                )
+                payload = {key: body[key] for key in allowed if key in body}
+                payload.update({
+                    "auto_creator": True,
+                    "upload": bool(app.settings.upload),
+                    "privacy": _choice(body.get("privacy"), ("private", "public"), app.settings.privacy),
+                    "source": None,
+                    "topic": None,
+                })
                 return self._json({"job": app.submit("make", payload, "Auto Creator · choose topic from learning").id})
             if path == "/api/ideas":
                 subject = str(body.get("subject") or "").strip()
