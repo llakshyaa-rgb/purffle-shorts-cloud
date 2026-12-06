@@ -1209,15 +1209,28 @@ class Visuals:
         dest_dir.mkdir(parents=True, exist_ok=True)
         workers = 2 if any(s in ("openai-images", "ai", "pollinations", "cloudflare") for s in self.sources) else 6
         check_cancel()
+        # Start the most specific scene searches first. Broad one-word opening queries
+        # (for example "octopus") often return generic footage and can consume provider
+        # rate limits before a later, more useful query ("octopus gills") is attempted.
+        # Keep the original scene index on each future so output order remains unchanged.
+        ordered = sorted(
+            enumerate(jobs),
+            key=lambda pair: (-len(_terms(pair[1][0])), pair[0]),
+        )
+        results: list[MediaItem | None] = [None] * len(jobs)
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-            futs = [ex.submit(self.for_scene, i, q, p, topic, need, dest_dir) for i, (q, p, need) in enumerate(jobs)]
+            futs = {
+                ex.submit(self.for_scene, index, q, p, topic, need, dest_dir): index
+                for index, (q, p, need) in ordered
+            }
             try:
                 for done, future in enumerate(concurrent.futures.as_completed(futs), 1):
                     check_cancel()
                     if progress:
                         progress(done / len(futs))
+                    results[futs[future]] = future.result()
                 check_cancel()
-                return [f.result() for f in futs]
+                return [item for item in results if item is not None]
             except BaseException:
                 for future in futs:
                     future.cancel()
