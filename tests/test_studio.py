@@ -83,6 +83,12 @@ def test_form_values_are_validated(server):
     assert s.target_seconds == 170 and s.color_grade == "cinematic" and s.visual_sources == ["pollinations"]
     assert s.music_volume == 0.0 and s.tts_engine == app.settings.tts_engine
 
+    longform = app.overrides({"style": "longform", "duration": "360", "aspect": "9:16"})
+    assert longform.style == "longform"
+    assert longform.target_seconds == 360
+    assert longform.resolution == (1920, 1080)
+    assert longform.max_shot_seconds == 8.0
+
 
 def test_auto_creator_request_preserves_selected_format_and_duration(server, monkeypatch):
     app, port = server
