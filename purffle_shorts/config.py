@@ -405,7 +405,11 @@ class Settings:
             youtube_api_key=_env("YOUTUBE_API_KEY"),
             notify_webhook=_env("NOTIFY_WEBHOOK"),
         )
-        if s.cloudflare_account_id and s.cloudflare_api_token and "cloudflare" not in s.visual_sources:
+        # An explicit source list is authoritative; credentials must not silently
+        # add a provider the creator deliberately excluded.
+        if (not os.getenv("VISUAL_SOURCES", "").strip()
+                and s.cloudflare_account_id and s.cloudflare_api_token
+                and "cloudflare" not in s.visual_sources):
             s.visual_sources.append("cloudflare")
         from .crosspost import PLATFORMS, TIKTOK_PRIVACY
         bad = [p for p in s.publish_to if p not in PLATFORMS]
