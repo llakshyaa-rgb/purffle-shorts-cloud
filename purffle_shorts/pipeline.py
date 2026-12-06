@@ -53,6 +53,18 @@ DURATION_TOLERANCE_SECONDS = 5.0  # requested runtime may vary by at most five s
 LONGFORM_RUNTIME_TOLERANCE = 0.10  # long-form must be within 10% of its requested spoken runtime
 MIN_SCRIPT_SCORE_FOR_PUBLISH = 70  # low Script Doctor scores require creator review before publishing
 
+def validate_longform_runtime(actual: float, target: int, *, tolerance: float = LONGFORM_RUNTIME_TOLERANCE) -> None:
+    """Reject a long-form render whose measured narration misses the requested runtime."""
+    lower = target * (1 - tolerance)
+    upper = target * (1 + tolerance)
+    if target <= 0 or not lower <= actual <= upper:
+        raise RuntimeError(
+            f"Long-form script runtime is {actual:.1f}s, outside the allowed "
+            f"{lower:.0f}–{upper:.0f}s range for the requested {target}s. "
+            "The script was not rendered. Regenerate the draft or edit its narration."
+        )
+
+
 def validate_short_runtime(actual: float, target: int, *, tolerance: float = DURATION_TOLERANCE_SECONDS) -> None:
     """Reject a materially wrong Short before footage downloads and expensive final rendering."""
     if target <= 0 or abs(actual - target) <= tolerance:
@@ -568,14 +580,7 @@ class Studio:
             # A long-form request must never silently become a Short or a materially wrong-length upload.
             target = max(1, int(s.target_seconds))
             if script.style == "longform":
-                lower = target * (1 - LONGFORM_RUNTIME_TOLERANCE)
-                upper = target * (1 + LONGFORM_RUNTIME_TOLERANCE)
-                if not lower <= total <= upper:
-                    raise RuntimeError(
-                        f"Long-form script runtime is {total:.1f}s, outside the allowed "
-                        f"{lower:.0f}–{upper:.0f}s range for the requested {target}s. "
-                        "The script was not rendered. Regenerate the draft or edit its narration."
-                    )
+                validate_longform_runtime(total, target)
             else:
                 validate_short_runtime(total, target)
 
