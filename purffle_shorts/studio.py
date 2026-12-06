@@ -418,7 +418,17 @@ class StudioServer:
                         p["privacy"] = s.privacy
                         # Auto Creator must try to improve weak drafts, not merely score them.
                         # Keep the user's other settings while making the review mode actionable.
-                        s = replace(s, script_review="rewrite")
+                        s = replace(
+                            s,
+                            script_review="rewrite",
+                            script_review_rounds=max(2, s.script_review_rounds),
+                            script_target_score=max(80, min(90, s.script_target_score)),
+                        )
+                        log.info(
+                            "Auto Creator settings: format=%s, target=%ss, frame=%s, script review=up to %d rounds (target score %d)",
+                            s.style, s.target_seconds, s.orientation,
+                            s.script_review_rounds, s.script_target_score,
+                        )
                         # Studio.draft loads saved channel notes and current local creative
                         # evidence once. Do not copy the same report into creative_brief too.
                         job.label = "Auto Creator · " + str(learning.get("tracked_videos", 0)) + " videos analysed"
