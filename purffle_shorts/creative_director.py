@@ -124,7 +124,7 @@ def _fallback(scene: Any, index: int, style: str) -> dict[str, Any]:
         mode = "footage"
     # Re-apply this after the generic footage/illustration selection above: abstract beats
     # must not accidentally be overwritten into stock-footage mode.
-    if style != "fantasy" and (
+    if style not in ("fantasy", "gaming") and (
         any(phrase in narration.lower() for phrase in abstract_phrases)
         or (generic_query and len(narration.split()) <= 8)
     ):
@@ -509,6 +509,7 @@ def _animation_style(script: Script) -> tuple[str, str]:
     # Format-native art direction is selected before any generic topic inference.
     # This prevents every non-fantasy format from inheriting the same animation template.
     formats = {
+        "gaming": ("gameplay_native_visuals", "accurate game-native environment and character art, recognizable game UI/HUD where appropriate, actual game mechanics and objects, action-focused gameplay composition; no generic cinematic wallpaper or unrelated real-world imagery"),
         "fantasy": ("cinematic_fantasy_film", "grounded cinematic fantasy film frame, coherent practical environments, physically plausible light, expressive acting, detailed costume and prop continuity"),
         "story": ("narrative_cinematic_illustration", "cinematic narrative illustration, expressive character acting, environmental storytelling, painterly depth, motivated composition"),
         "reddit": ("editorial_confessional_illustration", "editorial illustrated confessional storytelling, intimate first-person perspective, sequential incident scenes, restrained graphic-novel composition"),
