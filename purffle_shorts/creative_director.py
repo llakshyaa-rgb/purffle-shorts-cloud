@@ -106,8 +106,8 @@ def _fallback(scene: Any, index: int, style: str) -> dict[str, Any]:
     # Broad triggers made unrelated factual scenes collapse into the same flat infographic style.
     diagram_words = ("process", "flowchart", "cause and effect", "mechanism", "cross-section", "cutaway", "step by step", "orbit around", "gravity pulls", "energy transfer")
     story_words = ("door", "room", "shadow", "dark", "heard", "knock", "footsteps", "ran", "screamed", "blood", "monster", "stranger", "alone", "silhouette")
-    if style == "fantasy":
-        # Fantasy role-play should look like a cinematic scene, not our offline vector library.
+    if style in ("fantasy", "gaming"):
+        # Fictional films and game-native videos need scene footage, not offline vector cards.
         mode = "footage"
     elif any(w in text for w in diagram_words) and style not in ("story", "reddit", "chat", "fantasy"):
         mode = "diagram"
@@ -142,7 +142,8 @@ def _fallback(scene: Any, index: int, style: str) -> dict[str, Any]:
         "gradient": "intentional animated gradient background, deep cinematic color, restrained slow light movement, clean negative space for captions; no people, no stock photo, no icons",
         "illustration": "original cinematic illustrated scene, clear readable silhouette and specific visible action",
         "diagram": "clean custom explanatory diagram, labeled only when genuinely useful, simple visual cause-and-effect",
-        "footage": ("cinematic live-action fantasy footage or high-end realistic fantasy-game cinematic, "
+        "footage": ("recognizable game-native gameplay or in-engine cinematic from the exact named game, "
+                    "accurate character, map, equipment, HUD and visible gameplay action; no unrelated stock footage") if style == "gaming" else ("cinematic live-action fantasy footage or high-end realistic fantasy-game cinematic, "
                     "real actors or photoreal CGI creatures, one clear subject and visible action, "
                     "dramatic natural camera movement, detailed environments; no cartoon, no flat drawing, "
                     "no vector art, no icons, no subtitles, no UI, no logos, no watermarks") if style == "fantasy" else "documentary-style real-world footage, one clear subject and visible action",
@@ -175,6 +176,8 @@ def _choose_reel_treatment(script: Script) -> tuple[str, str]:
     """Select a format-native visual grammar; never reduce a format to a colour preset."""
     style = (script.style or "auto").lower()
     treatments = {
+        "gaming": ("gameplay_native_edit",
+            "Use recognizable game-native environments, characters, UI/HUD when relevant, gameplay actions, objective progression, tactical demonstrations and game-specific visual continuity. No generic stock-photo montage or fact-card template."),
         "fantasy": ("cinematic_character_film",
             "Build a continuous fictional film: stable cast and locations, motivated blocking, dialogue coverage, "
             "reaction shots, cause-and-effect action, prop continuity, cinematic camera language. No fact cards, "
