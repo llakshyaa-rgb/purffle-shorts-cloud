@@ -288,18 +288,36 @@ def mix_audio(settings: Settings, voice: Path, total: float, music: Path | None,
     return out
 
 
-def _direct_still_filter(seconds: float, settings: Settings, index: int) -> str:
-    """Build a lightweight Ken Burns filter for a still fed straight into the final render."""
+def _direct_still_filter(seconds: float, settings: Settings, index: int,
+                        item: MediaItem | None = None) -> str:
+    """Build a light, director-aware Ken Burns filter for a still in the final render."""
     W, H, F = settings.width, settings.height, settings.fps
+    cover = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic,crop={W}:{H}"
+    grade = _grade(settings)
+    if not settings.ken_burns:
+        return f"{cover},setsar=1{grade},format=yuv420p,fps={F},trim=duration={seconds:.3f},setpts=PTS-STARTPTS"
     frames = max(2, round(seconds * F))
     motion_w, motion_h = int(W * 1.08) // 2 * 2, int(H * 1.08) // 2 * 2
-    zoom = (f"1.06-0.06*on/{frames}" if index % 2 else f"min(1+0.06*on/{frames},1.06)")
+    camera = str((item.extra if item else {}).get("director_camera", "")).lower()
+    camera_map = {
+        "push_in": "in", "pull_out": "out", "pan_left": "left", "pan_right": "right",
+        "tilt_up": "up", "tilt_down": "down", "static": "static",
+    }
+    move = camera_map.get(camera, "in" if index % 2 == 0 else "out")
+    zoom = {
+        "in": f"min(1+0.06*on/{frames},1.06)",
+        "out": f"1.06-0.06*on/{frames}",
+        "left": "1.06", "right": "1.06", "up": "1.06", "down": "1.06",
+        "static": "1.0",
+    }[move]
+    ax, ay = "(iw-iw/zoom)", "(ih-ih/zoom)"
+    x = f"{ax}*(1-on/{frames})" if move == "left" else f"{ax}*on/{frames}" if move == "right" else f"{ax}/2"
+    y = f"{ay}*(1-on/{frames})" if move == "up" else f"{ay}*on/{frames}" if move == "down" else f"{ay}/2"
     return (
         f"scale={motion_w}:{motion_h}:force_original_aspect_ratio=increase:flags=bicubic,"
         f"crop={motion_w}:{motion_h},"
-        f"zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d=1:s={W}x{H}:fps={F},setsar=1,format=yuv420p,"
-        f"trim=duration={seconds:.3f},setpts=PTS-STARTPTS"
+        f"zoompan=z='{zoom}':x='{x}':y='{y}':d=1:s={W}x{H}:fps={F},"
+        f"setsar=1{grade},format=yuv420p,trim=duration={seconds:.3f},setpts=PTS-STARTPTS"
     )
 
 
@@ -357,10 +375,10 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
         if direct_media is not None:
             item = direct_media[i]
             if item.kind == "image":
-                vf = _direct_still_filter(lengths[i], settings, i)
+                vf = _direct_still_filter(lengths[i], settings, i, item)
             else:
                 vf = (f"fps={F},scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic,"
-                      f"crop={W}:{H},setsar=1,trim=duration={lengths[i]:.3f},"
+                      f"crop={W}:{H},setsar=1{_grade(settings)},trim=duration={lengths[i]:.3f},"
                       "setpts=PTS-STARTPTS,format=yuv420p")
             f.append(f"[{i}:v]{vf}[s{i}]")
         else:
