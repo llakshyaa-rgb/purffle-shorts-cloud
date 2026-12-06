@@ -192,7 +192,11 @@ function status() {
 
 let threeModulePromise;
 async function loadThree() {
-  if (!threeModulePromise) threeModulePromise = import("https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js");
+  if (!threeModulePromise) {
+    threeModulePromise = import("https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js")
+      .catch(() => import("https://unpkg.com/three@0.180.0/build/three.module.js"))
+      .catch(error => { threeModulePromise = null; throw new Error("The 3D engine could not load. Check your internet connection and retry. " + error.message); });
+  }
   return threeModulePromise;
 }
 let active3D = null;
@@ -213,6 +217,13 @@ async function view3D() {
   $("#3d-build").onclick = build3D;
   $("#3d-play").onclick = () => active3D?.play();
   $("#3d-record").onclick = record3D;
+  try {
+    const saved = store.get("3dPlan", "");
+    if (saved) {
+      const plan = JSON.parse(saved);
+      if (Array.isArray(plan.objects) && plan.objects.length >= 2) mount3D(plan).catch(error => { $("#3d-status").textContent = error.message; });
+    }
+  } catch { store.set("3dPlan", ""); }
 }
 async function build3D() {
   const prompt = $("#3d-prompt").value.trim();
@@ -223,6 +234,7 @@ async function build3D() {
   try {
     const data = await post("/api/3d/plan", { prompt });
     if (!data.plan || !Array.isArray(data.plan.objects)) throw new Error("The director returned an incomplete scene plan.");
+    store.set("3dPlan", JSON.stringify(data.plan));
     await mount3D(data.plan);
     status.textContent = "Scene plan ready · " + (data.model || "configured AI") + " · " + data.plan.objects.length + " components";
     toast("3D scene built from the director's plan.", "ok");
@@ -277,7 +289,8 @@ async function mount3D(plan) {
   labels.innerHTML = `<div class="three-parts">${parts.map((p,i)=>`<span><b>${String(i+1).padStart(2,"0")}</b> ${esc(p.userData.label)}</span>`).join("")}</div><p class="hint">Geometry is procedural and illustrative; it is not a verified engineering CAD model.</p>`;
   let frame=0, playing=false, startTime=0, drag=false, px=0, py=0, yaw=.35, pitch=.28, zoom=1;
   const cameraMotion=["orbit","push_in","pull_out","pan_left","pan_right","static"].includes(plan.camera_motion)?plan.camera_motion:"orbit";
-  const resize=()=>{const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
+  let renderWidth=0,renderHeight=0;
+  const resize=()=>{const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);if(w===renderWidth&&h===renderHeight)return;renderWidth=w;renderHeight=h;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
   const positionCamera=progress=>{let r=9/zoom,x=Math.sin(yaw)*r,z=Math.cos(yaw)*r,y=Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4));if(playing){const e=progress*progress*(3-2*progress);if(cameraMotion==="orbit")x+=Math.sin(progress*Math.PI*2)*1.6;else if(cameraMotion==="push_in")r*=1-.22*e;else if(cameraMotion==="pull_out")r*=1+.28*e;else if(cameraMotion==="pan_left")x-=2*e;else if(cameraMotion==="pan_right")x+=2*e;}camera.position.set(x,y,z);camera.lookAt(0,0,0);};
   const render=now=>{if(!canvas.isConnected||!active3D)return;resize();let progress=0;if(playing){progress=Math.min(1,(now-startTime)/6000);const eased=progress*progress*(3-2*progress);parts.forEach(p=>{const amount=Math.sin(eased*Math.PI/2);p.position.copy(p.userData.home).addScaledVector(p.userData.explode,amount);p.rotation.y=Math.sin(eased*Math.PI)*.16;});if(progress>=1)playing=false;}positionCamera(progress);renderer.render(scene,camera);active3D.raf=requestAnimationFrame(render);};
   canvas.onpointerdown=e=>{drag=true;px=e.clientX;py=e.clientY;canvas.setPointerCapture(e.pointerId);};
@@ -334,6 +347,7 @@ function route(nextView) {
   const raw = nextView || (location.hash || "#create").slice(1).split("/")[0];
   const view = VIEWS[raw] ? raw : "create";
   if (view === S.view && main.childElementCount) return;
+  if (S.view === "3d" && view !== "3d") dispose3D();
   S.view = view;
   $$("#nav a").forEach(a => a.classList.toggle("active", a.dataset.view === S.view));
   main.classList.remove("route-glass", "route-instant");
