@@ -537,9 +537,30 @@ class LLM:
                           "or scene-count limits. Do not shorten the creative work merely to fit a template. "
                           "Output JSON only and finish every required field."
                     )
+                    # A free route that has already truncated a large prompt is unlikely to
+                    # succeed when the same 20k-token user message is sent again. Keep the compact
+                    # request's task identity (subject, format, audience, language and other short
+                    # header fields), but omit the long creative body and repeated constraints.
+                    header = []
+                    header_size = 0
+                    for line in user.splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        if len(line) > 180 or header_size + len(line) > 700:
+                            break
+                        header.append(line)
+                        header_size += len(line) + 1
+                    recovery_user = "\n".join(header).strip()
+                    if not recovery_user:
+                        recovery_user = re.sub(r"\\s+", " ", user).split("LONG ORIGINAL PROMPT", 1)[0][:600]
+                    recovery_user += (
+                        "\n\nCreate the complete requested result using the task details above. "
+                        "Return valid JSON matching the schema; do not explain."
+                    )
                     recovery_text = p.complete(
-                        compact_system, user, schema=schema if schema is not None else {},
-                        max_tokens=max_tokens, temperature=temp
+                        compact_system, recovery_user, schema=schema if schema is not None else {},
+                        max_tokens=min(max_tokens, 2800), temperature=temp
                     )
                     recovered = extract_json(recovery_text)
                     if not isinstance(recovered, dict):
