@@ -109,7 +109,7 @@ def _fallback(scene: Any, index: int, style: str) -> dict[str, Any]:
     if style in ("fantasy", "gaming"):
         # Fictional films and game-native videos need scene footage, not offline vector cards.
         mode = "footage"
-    elif any(w in text for w in diagram_words) and style not in ("story", "reddit", "chat", "fantasy"):
+    elif any(w in text for w in diagram_words) and style not in ("story", "reddit", "chat", "fantasy", "gaming"):
         mode = "diagram"
     elif style in ("story", "reddit", "chat") or (
         style not in ("facts", "explainer", "news", "quiz", "myth")
@@ -422,6 +422,8 @@ def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
         if script.style == "fantasy" and mode == "footage":
             prefix = "FANTASY CINEMATIC FOOTAGE: "
             prompt = prompt.removeprefix("FANTASY CINEMATIC FOOTAGE: ").strip()
+        elif script.style == "gaming" and mode == "footage":
+            prefix = "GAMEPLAY NATIVE FOOTAGE: "
         if prompt:
             shot_notes = (f" Shot direction: {beat.get('framing', 'medium').replace('_', ' ')} framing, "
                           f"{beat.get('angle', 'eye_level').replace('_', ' ')} angle, "
