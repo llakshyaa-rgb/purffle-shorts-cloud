@@ -1001,8 +1001,10 @@ class Visuals:
                 character_reference_path = None
                 directed_mode = "illustration"
                 visual_kind = "illustration"
-                use_library = True
-                log.info("No AI image provider configured; using the local character illustration library")
+                # Do not bypass an explicitly configured stock provider. Try Pexels/Pixabay/
+                # Commons first; the persistent illustration library remains the final fallback.
+                use_library = not bool(self.sources)
+                log.info("No AI image provider configured; local character artwork will be used if stock search fails")
         if fantasy_mode:
             use_library = False
         if use_library:
