@@ -52,6 +52,19 @@ DURATION_TOLERANCE_SECONDS = 5.0  # requested runtime may vary by at most five s
 LONGFORM_RUNTIME_TOLERANCE = 0.20  # long-form must be within 20% of its requested spoken runtime
 MIN_SCRIPT_SCORE_FOR_PUBLISH = 70  # low Script Doctor scores require creator review before publishing
 
+def validate_short_runtime(actual: float, target: int, *, tolerance: float = DURATION_TOLERANCE_SECONDS) -> None:
+    """Reject a materially wrong Short before footage downloads and expensive final rendering."""
+    if target <= 0 or abs(actual - target) <= tolerance:
+        return
+    relation = "longer" if actual > target else "shorter"
+    raise RuntimeError(
+        f"Voice runtime is {actual:.1f}s, {abs(actual - target):.1f}s {relation} than the "
+        f"requested {target}s (allowed ±{tolerance:.0f}s). Stopped before footage/rendering "
+        "so Purffle does not spend another long run producing the wrong duration. "
+        "Shorten or expand the script and retry."
+    )
+
+
 def trimmed_voice_duration(duration: float, silences: list[tuple[float, float]], *,
                            min_tail: float = 0.35, keep_tail: float = 0.10) -> float:
     """Remove only a detected trailing silence; preserve a short natural breath after the final word."""
@@ -489,6 +502,8 @@ class Studio:
                         f"{lower:.0f}–{upper:.0f}s range for the requested {target}s. "
                         "The script was not rendered as a Short; regenerate the long-form draft."
                     )
+            else:
+                validate_short_runtime(total, target)
 
             # Use the selected voice's measured duration. Do not spend extra model calls
             # rewriting a coherent story just to hit an arbitrary runtime target.
