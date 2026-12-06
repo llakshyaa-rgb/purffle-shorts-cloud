@@ -55,7 +55,7 @@ const MULTI = new Set(["dialogue", "chat", "fantasy"]);
 const STAGES = [["topic", "Topic"], ["script", "Script"], ["review", "Review"], ["voice", "Voice"], ["footage", "Footage"],
   ["captions", "Captions"], ["render", "Render"], ["check", "Check"], ["upload", "Upload"]];
 const STATUS_CHIP = { uploaded: "ok", scheduled: "blue", rendered: "accent", queued: "", failed: "bad" };
-const VIEW_NO = { create: "01", library: "02", queue: "03", ideas: "04", clip: "05", channel: "06", growth: "07", learning: "08", system: "09" };
+const VIEW_NO = { create: "01", library: "02", queue: "03", ideas: "04", clip: "05", channel: "06", growth: "07", learning: "08", system: "09", "3d": "10" };
 // The page heading: a numbered eyebrow, the title and one line of what the page is for.
 function head(view, title, text, aside = "") {
   return `<div class="page-head"><div><p class="eyebrow"><b>${VIEW_NO[view] || "00"}</b>Studio</p><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}</div>${aside}</div>`;
@@ -189,7 +189,118 @@ function status() {
   ib.textContent = i.ideas;
 }
 
-const VIEWS = { create: viewCreate, library: viewLibrary, queue: viewQueue, ideas: viewIdeas, clip: viewClip, channel: viewChannel, growth: viewGrowth, learning: viewLearning, system: viewSystem };
+
+let threeModulePromise;
+async function loadThree() {
+  if (!threeModulePromise) threeModulePromise = import("https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js");
+  return threeModulePromise;
+}
+let active3D = null;
+async function view3D() {
+  const main = $("#main");
+  main.innerHTML = `${head("3d", "3D Studio", "Describe a scene. Gemini directs the build; Purffle constructs, animates and records it in the browser.")}
+    <section class="card">
+      ${sh("01", "Scene brief", "Gemini director")}
+      <textarea id="3d-prompt" rows="3" maxlength="1200" placeholder="Example: A smartphone disassembles into its internal components. Start with a slow hero orbit, then separate the screen, battery, motherboard, cameras and speakers with clean labels.">${esc(store.get("3dPrompt", "Create a cinematic exploded-view animation of a modern smartphone, showing the screen, battery, motherboard, cameras, speakers and charging port separating cleanly with labels."))}</textarea>
+      <div class="go-row"><p class="hint" id="3d-status">Uses the LLM provider already configured in Purffle. No second API key.</p><button class="btn rec" id="3d-build" type="button">✦ Generate scene plan</button></div>
+    </section>
+    <section class="card">
+      ${sh("02", "3D viewport", "Drag to orbit · pinch/scroll to zoom")}
+      <div class="three-stage"><canvas id="three-canvas" aria-label="Interactive 3D scene preview"></canvas><div class="three-overlay" id="three-overlay">Your 3D scene will appear here</div></div>
+      <div class="go-row three-controls"><button class="btn" id="3d-play" type="button" disabled>Play animation</button><button class="btn" id="3d-record" type="button" disabled>Record 8-second video</button><span class="hint" id="3d-export-note">Generate a scene plan first.</span></div>
+    </section>
+    <section class="card"><${""}div id="3d-parts"><p class="hint">Scene components and animation instructions will appear here.</p></div></section>`;
+  $("#3d-build").onclick = build3D;
+  $("#3d-play").onclick = () => active3D?.play();
+  $("#3d-record").onclick = record3D;
+}
+async function build3D() {
+  const prompt = $("#3d-prompt").value.trim();
+  if (!prompt) { toast("Describe the scene first.", "bad"); return; }
+  store.set("3dPrompt", prompt);
+  const button = $("#3d-build"), status = $("#3d-status");
+  button.disabled = true; button.textContent = "Gemini is directing…"; status.textContent = "Turning your brief into objects, materials, camera moves and animation.";
+  try {
+    const data = await post("/api/3d/plan", { prompt });
+    if (!data.plan || !Array.isArray(data.plan.objects)) throw new Error("The director returned an incomplete scene plan.");
+    await mount3D(data.plan);
+    status.textContent = "Scene plan ready · " + (data.model || "configured AI") + " · " + data.plan.objects.length + " components";
+    toast("3D scene built from the director's plan.", "ok");
+  } catch (e) { status.textContent = e.message; toast(esc(e.message), "bad", 8500); }
+  finally { button.disabled = false; button.textContent = "✦ Generate scene plan"; }
+}
+async function mount3D(plan) {
+  const THREE = await loadThree();
+  if (active3D?.renderer) active3D.renderer.dispose();
+  const canvas = $("#three-canvas"), overlay = $("#three-overlay");
+  overlay.hidden = true;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#101820");
+  scene.fog = new THREE.Fog("#101820", 9, 24);
+  const camera = new THREE.PerspectiveCamera(38, 1, .1, 100); camera.position.set(5.5, 4.2, 8);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  scene.add(new THREE.HemisphereLight(0xc8e5ff, 0x18202a, 2));
+  const key = new THREE.DirectionalLight(0xffffff, 3.1); key.position.set(4, 8, 5); key.castShadow = true; scene.add(key);
+  const rim = new THREE.PointLight(0x4aa9ff, 24, 18); rim.position.set(-5, 2, -4); scene.add(rim);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30,30), new THREE.MeshStandardMaterial({color:"#101820", roughness:.9}));
+  floor.rotation.x = -Math.PI/2; floor.position.y = -2.15; floor.receiveShadow = true; scene.add(floor);
+  const grid = new THREE.GridHelper(20,40,0x29465a,0x1c2d3a); grid.position.y=-2.13; scene.add(grid);
+  const group = new THREE.Group(); scene.add(group);
+  const materials = {};
+  const mat = color => { if (!materials[color]) materials[color] = new THREE.MeshStandardMaterial({color, metalness:.48, roughness:.32}); return materials[color]; };
+  const parts = [];
+  const shapeGeometry = (shape, d) => {
+    const [x,y,z] = d.map(v => Math.max(.08, Math.min(5, Number(v)||1)));
+    if (shape === "sphere") return new THREE.SphereGeometry(Math.max(x,y,z)/2,32,20);
+    if (shape === "cylinder") return new THREE.CylinderGeometry(x/2,x/2,y,32);
+    if (shape === "torus") return new THREE.TorusGeometry(x/2, Math.max(.04,z/5),12,48);
+    if (shape === "cone") return new THREE.ConeGeometry(x/2,y,32);
+    return new THREE.BoxGeometry(x,y,z);
+  };
+  for (const [index, item] of plan.objects.entries()) {
+    const dims = Array.isArray(item.size) ? item.size : [1,1,1];
+    const mesh = new THREE.Mesh(shapeGeometry(item.shape, dims), mat(/^#[0-9a-f]{6}$/i.test(item.color||"") ? item.color : "#8aa5bd"));
+    mesh.position.set(...(item.position||[0,0,0]).map(v=>Math.max(-5,Math.min(5,Number(v)||0))));
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.finalPosition = mesh.position.clone();
+    mesh.userData.label = String(item.label || item.id || "Component").slice(0,48);
+    group.add(mesh); parts.push(mesh);
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({color:0xc5e7ff, transparent:true, opacity:.16}));
+    mesh.add(edge);
+  }
+  // Product label tags stay readable as HTML overlays, rather than being baked into geometry.
+  const labels = $("#3d-parts");
+  labels.innerHTML = `<div class="three-parts">${parts.map((p,i)=>`<span><b>${String(i+1).padStart(2,"0")}</b> ${esc(p.userData.label)}</span>`).join("")}</div><p class="hint">Geometry is procedural and illustrative; it is not a verified engineering CAD model.</p>`;
+  let frame=0, playing=false, drag=false, px=0, py=0, yaw=.35, pitch=.28, zoom=1;
+  const resize=()=>{const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
+  const positionCamera=()=>{const r=9/zoom;camera.position.set(Math.sin(yaw)*r,Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4)),Math.cos(yaw)*r);camera.lookAt(0,0,0);};
+  const render=()=>{if(!canvas.isConnected)return;resize();if(playing){frame=Math.min(1,frame+.006);parts.forEach((p,i)=>{const target=p.userData.finalPosition.clone();const outward=target.clone().add(new THREE.Vector3((i%2?1:-1)*.24, .12+(i%3)*.06, (i%2?-.2:.2)));p.position.lerpVectors(target,outward,Math.sin(frame*Math.PI));p.rotation.y=Math.sin(frame*Math.PI)*.12;});if(frame>=1)playing=false;}positionCamera();renderer.render(scene,camera);active3D.raf=requestAnimationFrame(render);};
+  canvas.onpointerdown=e=>{drag=true;px=e.clientX;py=e.clientY;canvas.setPointerCapture(e.pointerId);};
+  canvas.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-px)*.008;pitch=Math.max(-.8,Math.min(1.1,pitch+(e.clientY-py)*.006));px=e.clientX;py=e.clientY;};
+  canvas.onpointerup=()=>drag=false;canvas.onpointercancel=()=>drag=false;
+  canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.55,Math.min(1.8,zoom*(e.deltaY>0?.92:1.08)));};
+  active3D={renderer,scene,camera,parts,play(){frame=0;playing=true;},raf:0};
+  $("#3d-play").disabled=false;$("#3d-record").disabled=false;$("#3d-export-note").textContent="Record a short WebM preview on this device.";
+  render();
+}
+async function record3D() {
+  if(!active3D) return;
+  const canvas=$("#three-canvas"), button=$("#3d-record"), note=$("#3d-export-note");
+  if(!canvas.captureStream || !window.MediaRecorder){toast("This browser does not support canvas video recording.", "bad");return;}
+  const stream=canvas.captureStream(30), mime=["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
+  if(!mime){toast("This browser cannot encode WebM video.", "bad");return;}
+  const chunks=[];let recorder;
+  try{recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:5000000});}
+  catch(e){toast(esc(e.message),"bad");return;}
+  button.disabled=true;button.textContent="Recording…";note.textContent="Animating and recording 8 seconds…";
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  recorder.onerror=()=>{button.disabled=false;button.textContent="Record 8-second video";note.textContent="Recording failed.";stream.getTracks().forEach(t=>t.stop());};
+  recorder.onstop=()=>{const blob=new Blob(chunks,{type:mime}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="purffle-3d-scene.webm";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);stream.getTracks().forEach(t=>t.stop());button.disabled=false;button.textContent="Record 8-second video";note.textContent="WebM saved by your browser · "+(blob.size/1048576).toFixed(1)+" MB";};
+  active3D.play();recorder.start(250);setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},8000);
+}
+
+const VIEWS = { "3d": view3D, create: viewCreate, library: viewLibrary, queue: viewQueue, ideas: viewIdeas, clip: viewClip, channel: viewChannel, growth: viewGrowth, learning: viewLearning, system: viewSystem };
 function initStudioMotion() {
   const main = $("#main");
   if (!main || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
