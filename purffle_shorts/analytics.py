@@ -466,3 +466,58 @@ def creative_insights(history: History, limit: int = 5) -> str:
         "of image pixels. Treat one-video conclusions as hypotheses and preserve factual accuracy and novelty."
     )
     return "\n".join(out)
+
+
+def sync_growth_metrics(settings: Settings, history: History) -> dict:
+    """Cache channel-level YPP progress metrics from official YouTube APIs.
+
+    These are planning indicators, not a guarantee of YPP-eligible public watch hours/views:
+    YouTube Studio remains authoritative for eligibility.
+    """
+    from datetime import date
+
+    result = {
+        "subscribers": None,
+        "longform_watch_hours_365d": None,
+        "shorts_views_90d": None,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "errors": [],
+    }
+    try:
+        from . import youtube
+        yt = youtube.service(settings, interactive=False, extra_scopes=[youtube.SCOPE_READONLY])
+        channel_rows = yt.channels().list(part="statistics", mine=True).execute().get("items", [])
+        if channel_rows:
+            result["subscribers"] = int((channel_rows[0].get("statistics") or {}).get("subscriberCount") or 0)
+    except Exception as exc:
+        log.info("Could not read channel subscriber count: %s", redact(exc))
+        result["errors"].append("subscriber_count_unavailable")
+
+    try:
+        api = analytics_service(settings)
+        end = (date.today() - timedelta(days=2))
+        start_365 = (end - timedelta(days=364)).isoformat()
+        start_90 = (end - timedelta(days=89)).isoformat()
+        long_report = api.reports().query(
+            ids="channel==MINE", startDate=start_365, endDate=end.isoformat(),
+            metrics="estimatedMinutesWatched", dimensions="creatorContentType",
+            filters="creatorContentType==VIDEO", maxResults=10,
+        ).execute()
+        long_rows = long_report.get("rows") or []
+        if long_rows:
+            result["longform_watch_hours_365d"] = round(float(long_rows[0][-1]) / 60.0, 1)
+
+        short_report = api.reports().query(
+            ids="channel==MINE", startDate=start_90, endDate=end.isoformat(),
+            metrics="views", dimensions="creatorContentType",
+            filters="creatorContentType==SHORTS", maxResults=10,
+        ).execute()
+        short_rows = short_report.get("rows") or []
+        if short_rows:
+            result["shorts_views_90d"] = int(short_rows[0][-1])
+    except Exception as exc:
+        log.info("Could not read YPP progress metrics: %s", redact(exc))
+        result["errors"].append("analytics_metrics_unavailable")
+
+    history.set_meta("growth_metrics", json.dumps(result, ensure_ascii=False))
+    return result
