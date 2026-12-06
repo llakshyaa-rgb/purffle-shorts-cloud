@@ -281,7 +281,7 @@ def rank_native_visual_moments(features: list[dict], duration: float, count: int
         if score < 1:
             continue
         plans.append(ClipPlan(start, end, f"Visual activity moment ({_ts(start)}–{_ts(end)})",
-                              reason=f"Native visual analysis: {scene_events} activity spikes, {cuts} scene cuts; "
+                              reason=f"Native pixel analysis: {scene_events} activity spikes, {cuts} scene cuts; "
                                      f"motion {motion:.2f}, detail {visual_detail:.2f}, "
                                      f"face signal {faces:.2f}, animation texture {animation:.2f}",
                               score=score))
