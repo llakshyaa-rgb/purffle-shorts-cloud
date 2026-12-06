@@ -55,7 +55,7 @@ const MULTI = new Set(["dialogue", "chat", "fantasy"]);
 const STAGES = [["topic", "Topic"], ["script", "Script"], ["review", "Review"], ["voice", "Voice"], ["footage", "Footage"],
   ["captions", "Captions"], ["render", "Render"], ["check", "Check"], ["upload", "Upload"]];
 const STATUS_CHIP = { uploaded: "ok", scheduled: "blue", rendered: "accent", queued: "", failed: "bad" };
-const VIEW_NO = { create: "01", library: "02", queue: "03", ideas: "04", clip: "05", channel: "06", learning: "07", system: "08" };
+const VIEW_NO = { create: "01", library: "02", queue: "03", ideas: "04", clip: "05", channel: "06", growth: "07", learning: "08", system: "09" };
 // The page heading: a numbered eyebrow, the title and one line of what the page is for.
 function head(view, title, text, aside = "") {
   return `<div class="page-head"><div><p class="eyebrow"><b>${VIEW_NO[view] || "00"}</b>Studio</p><h1>${title}</h1>${text ? `<p>${text}</p>` : ""}</div>${aside}</div>`;
@@ -599,7 +599,7 @@ function bindForm() {
       }
       if (el.dataset.f === "duration" && el.type === "range") {
         // Slider drags snap to five-second increments; +/- buttons set exact seconds.
-        const durationMax = S.form.style === "longform" ? 900 : S.form.style === "fantasy" ? 300 : 170;
+        const durationMax = S.form.style === "longform" ? 600 : S.form.style === "fantasy" ? 300 : 170;
         const durationMin = S.form.style === "longform" ? 360 : 15;
         el.value = Math.max(durationMin, Math.min(durationMax, Math.round(+el.value / 5) * 5));
       }
