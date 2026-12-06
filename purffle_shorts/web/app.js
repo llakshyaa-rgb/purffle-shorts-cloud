@@ -1235,18 +1235,26 @@ function updateQueueLive() {
     const log = $(".log", card);
     if (log) {
       const nextLines = j.log || [];
-      const next = nextLines.join("\n") || "…";
-      if (log.textContent !== next) {
+      const existing = $$(".log-line", log);
+      const existingLines = existing.map(line => line.textContent);
+      const same = existingLines.length === nextLines.length && existingLines.every((line, index) => line === nextLines[index]);
+      if (!same) {
         const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-        const oldLines = log.textContent === "…" ? [] : log.textContent.split("\n");
-        const isAppend = oldLines.length <= nextLines.length
-          && oldLines.every((line, index) => line === nextLines[index]);
-        if (isAppend) {
-          const added = nextLines.slice(oldLines.length).join("\n");
-          if (added) log.append(document.createTextNode((oldLines.length ? "\n" : "") + added));
-        } else {
-          log.textContent = next;
+        let overlap = 0;
+        for (let size = Math.min(existingLines.length, nextLines.length); size > 0; size--) {
+          let matches = true;
+          for (let k = 0; k < size; k++) if (existingLines[existingLines.length - size + k] !== nextLines[k]) { matches = false; break; }
+          if (matches) { overlap = size; break; }
         }
+        if (overlap) {
+          const keep = existing.slice(existing.length - overlap);
+          for (const line of existing) if (!keep.includes(line)) line.remove();
+          for (const value of nextLines.slice(overlap)) { const line = document.createElement("span"); line.className = "log-line"; line.textContent = value; log.append(line); }
+        } else {
+          log.replaceChildren();
+          for (const value of nextLines) { const line = document.createElement("span"); line.className = "log-line"; line.textContent = value; log.append(line); }
+        }
+        if (!nextLines.length) log.textContent = "…";
         if (wasAtBottom) log.scrollTop = log.scrollHeight;
       }
     }
@@ -1295,7 +1303,7 @@ function drawJobs() {
       ${j.status !== "cancelled" ? `<div class="pbar"><i data-w="${j.status === "failed" ? 100 : j.pct}"></i></div>` : ""}
       ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}
       ${r.clips ? `<div class="chips">${r.clips.map(c => `<span class="chip ${c.ok ? "ok" : "bad"}"${c.id ? ` data-open="${c.id}"` : ""}${c.reason ? ` title="${esc(c.reason)}"` : ""}>${esc(shortTitle(c.title) || "clip")}${c.score != null ? ` · <b>${c.score}</b>` : ""}</span>`).join("")}</div>` : ""}
-      ${open ? `${j.status === "done" && j.kind === "make" && r.id ? `<div class="log-tools"><button class="btn ghost sm" type="button" data-director-notes="${r.id}">${I.doc}Director notes</button></div>` : ""}<pre class="log" data-id="${j.id}">${esc(j.log.join("\n")) || "…"}</pre>` : ""}
+      ${open ? `${j.status === "done" && j.kind === "make" && r.id ? `<div class="log-tools"><button class="btn ghost sm" type="button" data-director-notes="${r.id}">${I.doc}Director notes</button></div>` : ""}<pre class="log" data-id="${j.id}">${(j.log || []).map(line => `<span class="log-line">${esc(line)}</span>`).join("") || "…"}</pre>` : ""}
     </div>`;
   }).join("");
   paint(box);
