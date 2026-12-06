@@ -281,6 +281,49 @@ def character_rendering_prompt(prompt: str, has_reference: bool = False) -> str:
     )
 
 
+def vivago_image(prompt: str, dest: Path, token: str, version: str = "v1.0-fast",
+                 resolution: str = "832*1248", timeout: float = 120.0) -> Path:
+    """Generate an image through Vivago's documented asynchronous text-to-image API."""
+    import uuid
+
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    response = http().post(
+        "https://www.vivago.ai/api-pub/gw/v3/image/txt2img/async",
+        headers=headers,
+        json={"prompt": prompt, "negative_prompt": "", "img_count": 1, "version": version,
+              "resolution": resolution, "request_id": str(uuid.uuid4())},
+        timeout=30,
+    )
+    raise_for_status(response, "Vivago image submission")
+    payload = response.json()
+    if payload.get("code") != 0:
+        raise RuntimeError(f"Vivago image submission failed: {payload.get('message') or payload.get('code')}")
+    task_id = (payload.get("result") or {}).get("task_id")
+    if not task_id:
+        raise RuntimeError("Vivago image submission returned no task_id")
+
+    deadline = time.monotonic() + max(1.0, timeout)
+    while time.monotonic() < deadline:
+        check_cancel()
+        result = http().get(
+            "https://www.vivago.ai/api-pub/gw/v3/image/txt2img/async/results",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"task_id": task_id}, timeout=20,
+        )
+        raise_for_status(result, "Vivago image result")
+        data = result.json()
+        if data.get("code") != 0:
+            raise RuntimeError(f"Vivago image result failed: {data.get('message') or data.get('code')}")
+        tasks = (data.get("result") or {}).get("sub_task_results") or []
+        completed = next((item for item in tasks if item.get("task_status") == 1 and item.get("image")), None)
+        if completed:
+            return download(completed["image"], dest, timeout=60, max_bytes=30 * 1024 * 1024) and dest
+        if any(item.get("task_status") in (3, 4) for item in tasks):
+            raise RuntimeError("Vivago image generation failed or was rejected")
+        time.sleep(2)
+    raise TimeoutError(f"Vivago image task {task_id} did not finish within {timeout:g}s")
+
+
 def openai_image(prompt: str, dest: Path, key: str, model: str, orientation: str = "portrait",
                  reference_path: Path | None = None) -> Path:
     body = {"model": model, "prompt": prompt, "n": 1}
