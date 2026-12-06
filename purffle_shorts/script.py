@@ -234,11 +234,11 @@ def _format_rules(style: str, target_seconds: int = 40) -> str:
         )
     if style == "gaming":
         return (
-            "- Treat this as a game-native video, not a generic explainer. Use the exact game named in the topic; if no game is named, choose one suitable game and state it clearly.\\n"
-            "- Choose one clear gameplay premise: a challenge/run, tactic, mechanic demonstration, player decision, character/lore story, or update. Build a beginning, progression and payoff around actual in-game actions.\\n"
-            "- Keep game names, characters, maps, items, mechanics and canon accurate. Do not invent patch notes, stats, dialogue or features; label theories and speculation.\\n"
-            "- Every search_query and image_prompt must request recognizable game-native scenes, environments, characters, HUD/gameplay framing or the exact mechanic being discussed. Never substitute unrelated stock people or generic cinematic wallpaper.\\n"
-            "- Narration should sound like a player/creator speaking to other players, not a textbook or news anchor.\\n"
+            "- Treat this as a game-native video, not a generic explainer. Use the exact game named in the topic; if no game is named, choose one suitable game and state it clearly.\n"
+            "- Choose one clear gameplay premise: a challenge/run, tactic, mechanic demonstration, player decision, character/lore story, or update. Build a beginning, progression and payoff around actual in-game actions.\n"
+            "- Keep game names, characters, maps, items, mechanics and canon accurate. Do not invent patch notes, stats, dialogue or features; label theories and speculation.\n"
+            "- Every search_query and image_prompt must request recognizable game-native scenes, environments, characters, HUD/gameplay framing or the exact mechanic being discussed. Never substitute unrelated stock people or generic cinematic wallpaper.\n"
+            "- Narration should sound like a player/creator speaking to other players, not a textbook or news anchor.\n"
         )
     if style == "dialogue":
         return (
@@ -633,14 +633,14 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
         "For factual scripts do not invent evidence, statistics or sources."
     )
     user = (
-        f"FORMAT: {script.style} — {STYLES.get(script.style, script.style)}\\n"
-        f"TARGET TOTAL VIDEO LENGTH: {target} seconds.\\n"
-        f"MEASURED CURRENT VOICE LENGTH: {actual_seconds:.1f} seconds.\\n"
-        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (this is the main constraint).\\n"
-        f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}.\\n"
-        f"CAST (preserve exactly): {cast}.\\n\\n"
-        "CURRENT SCRIPT JSON:\\n" + json.dumps(script.to_dict(), ensure_ascii=False)
-        + "\\n\\nReturn the corrected complete script now. Do not explain the edits."
+        f"FORMAT: {script.style} — {STYLES.get(script.style, script.style)}\n"
+        f"TARGET TOTAL VIDEO LENGTH: {target} seconds.\n"
+        f"MEASURED CURRENT VOICE LENGTH: {actual_seconds:.1f} seconds.\n"
+        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (this is the main constraint).\n"
+        f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}.\n"
+        f"CAST (preserve exactly): {cast}.\n\n"
+        "CURRENT SCRIPT JSON:\n" + json.dumps(script.to_dict(), ensure_ascii=False)
+        + "\n\nReturn the corrected complete script now. Do not explain the edits."
     )
     data = llm.complete_json(system, user, SCRIPT_SCHEMA,
                              max_tokens=5000 if script.style == "longform" else 4000, temperature=0.25)
