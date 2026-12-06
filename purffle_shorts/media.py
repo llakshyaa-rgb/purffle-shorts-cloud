@@ -1067,16 +1067,15 @@ class Visuals:
             ". Scene action: " + (image_prompt or query or topic)
         ) if fantasy_mode else (image_prompt or query)
         if fantasy_mode:
-            # Fantasy character scenes use Cloudflare Workers AI only. If its credentials
-            # are missing, fail before making a scene instead of silently choosing another
-            # provider or showing unrelated stock images.
-            if self.s.cloudflare_account_id and self.s.cloudflare_api_token:
-                source_order = ["cloudflare"]
-            else:
+            # Character Film must use AI imagery rather than stock portraits. Honour the
+            # creator's configured AI provider order; OpenAI can reuse a reference sheet,
+            # while other providers receive the same textual character bible per shot.
+            source_order = [name for name in source_order
+                            if name in ("openai-images", "ai", "dalle", "gpt-image", "pollinations", "cloudflare")]
+            if not source_order:
                 raise RuntimeError(
-                    "Fantasy image generation requires CLOUDFLARE_ACCOUNT_ID and "
-                    "CLOUDFLARE_API_TOKEN. Add both to your local .env or Render environment, "
-                    "then restart the Studio. No other image provider will be used."
+                    "Character Film needs a configured AI image provider (OpenAI Images, "
+                    "keyed Pollinations, or Cloudflare Workers AI). No stock-photo fallback is allowed."
                 )
         for source in source_order:
             check_cancel()
