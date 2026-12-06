@@ -656,7 +656,7 @@ class StudioServer:
         return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def assets(self, query: str = "", kind: str = "") -> list[dict]:
-        from .asset_library import ensure_character_collection, list_assets
+        from .asset_library import CANONICAL_CHARACTERS, ensure_character_collection, list_assets
         root = Path(self.settings.media_dir) / ".purffle_assets"
         ensure_character_collection(root, self.settings.width, self.settings.height)
         rows = list_assets(root, limit=300)
@@ -668,8 +668,9 @@ class StudioServer:
             if query and query not in searchable:
                 continue
             if kind == "character":
-                character = str(row.get("character") or "").casefold()
-                if not character or character in {"symbolic_mascot", "none", "unknown"}:
+                # Only the five canonical reusable cast members belong in this filter.
+                # Ordinary illustrated scene assets may also have a character archetype.
+                if str(row.get("style_key") or "").casefold() not in CANONICAL_CHARACTERS:
                     continue
             elif kind and kind != str(row.get("visual_type") or "").casefold():
                 continue
