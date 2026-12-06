@@ -586,6 +586,15 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
 SEGMENT_SHARE = 0.3
 
 
+def can_direct_render(android: bool, background: MediaItem | None, media: list[MediaItem]) -> bool:
+    """Whether all shots can be safely fed to the one-pass FFmpeg render graph."""
+    return bool(
+        android and background is None and media
+        and all(item.kind in {"image", "video"} and item.path and Path(item.path).is_file()
+                for item in media)
+    )
+
+
 def render_video(settings: Settings, media: list[MediaItem], scene_durations: list[float], voice: Path,
                  total: float, plan: OverlayPlan, out: Path, work: Path, joins: list[bool] | None = None,
                  progress: Callable[[float], None] | None = None,
@@ -608,9 +617,7 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
         top = replace(settings, video_encoder="libx264", preset="ultrafast")
     if background is not None:
         top = replace(top, resolution=split_sizes(settings)[0])
-    direct_media = bool(android and background is None and media
-                        and all(item.kind in {"image", "video"} and item.path and Path(item.path).is_file()
-                                for item in media))
+    direct_media = can_direct_render(android, background, media)
     if direct_media:
         log.info("Android Fast Render: %d image/video shots go straight into one final encode (no per-shot MP4 intermediates)",
                  len(media))
