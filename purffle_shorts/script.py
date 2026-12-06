@@ -364,6 +364,9 @@ Language: {lang} for narration, title, hook_text, cast and description. search_q
 - hook_text: max 6 words shown on screen during the first seconds.
 - description: 2-3 sentences plus one question that invites comments. No hashtags.
 - hashtags: at least 5 distinct, highly relevant hashtags plus #shorts. Avoid generic spam. tags: 8-15 search keywords.
+- GAMING TOPICS: when the subject concerns a video game, make the exact game unmistakable in the title, narration context, search_query and image_prompt. Use game-specific characters, locations, mechanics, items or events only when they genuinely belong to that game; never mix franchises or invent official lore, updates, patch notes, statistics, developer quotes or player records. For fictional fan scenarios, label them as imagined rather than official canon.
+- GAMING FORMAT VARIETY: gaming videos can be lore stories, character backstories, mysteries, easter-egg hunts, funny player situations, boss/quest stories, mechanics explained, challenge stories, world-building or verified gaming news. Do not turn every gaming video into a facts list or generic game review. Choose the format that best fits the actual idea.
+- GAMING VISUALS: search_query and image_prompt must name the exact game or clearly identifiable in-game subject. Prefer relevant gameplay-like scenes, environments, characters and UI-free cinematic compositions. Do not invent a fake screenshot or display unrelated game footage as if it came from the named title.
 - category: one of {", ".join(CATEGORIES)}.
 
 Return JSON with keys: topic, title, hook_text, cast, scenes (array of {{speaker, narration, search_query, image_prompt, emphasis, emoji}}), description, hashtags, tags, category."""
