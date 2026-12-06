@@ -556,7 +556,7 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
                 *encode, "-r", str(F), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-t", f"{total:.3f}", "-movflags", "+faststart", str(out.resolve())]
     # Android keeps the configured CRF (normally 21) instead of forcing a softer CRF 24.
-    # The direct-still path avoids intermediate encodes, so quality no longer needs to be traded
+    # The direct-media path avoids intermediate encodes, so quality no longer needs to be traded
     # away merely to keep the phone renderable.
     encode_settings = (replace(settings, video_encoder="libx264", preset="ultrafast")
                        if android else settings)
