@@ -15,6 +15,7 @@ import hmac
 import json
 import logging
 import mimetypes
+import math
 import os
 import queue
 import re
@@ -967,7 +968,7 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                         "type": "object", "additionalProperties": False,
                         "properties": {
                             "title": {"type": "string"},
-                            "camera": {"type": "string"},
+                            "camera_motion": {"type": "string", "enum": ["orbit", "push_in", "pull_out", "pan_left", "pan_right", "static"]},
                             "objects": {"type": "array", "minItems": 2, "maxItems": 18, "items": {
                                 "type": "object", "additionalProperties": False,
                                 "properties": {
@@ -975,23 +976,24 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                                     "shape": {"type": "string", "enum": ["box", "sphere", "cylinder", "cone", "torus"]},
                                     "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
                                     "color": {"type": "string"},
-                                    "position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+                                    "position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                                    "explode": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
                                 },
-                                "required": ["id", "label", "shape", "size", "color", "position"]
+                                "required": ["id", "label", "shape", "size", "color", "position", "explode"]
                             }}
                         },
-                        "required": ["title", "camera", "objects"]
+                        "required": ["title", "camera_motion", "objects"]
                     }
                     system = (
-                        "You are the 3D scene director for Purffle. Convert the user's brief into an executable, "
-                        "coherent procedural 3D scene plan. Purffle's Three.js renderer creates primitive geometry "
-                        "and animates components outward from their assembled positions. Return JSON only. "
-                        "Use 2-18 meaningful parts, clear distinct labels, realistic relative proportions, "
-                        "valid six-digit hex colors, and positions centered around the origin within -3..3. "
-                        "For an exploded product view, create separate screen/body/battery/board/camera/speaker/port "
-                        "parts where relevant, with visible gaps in the final positions. Do not claim exact CAD "
-                        "accuracy. Keep objects useful and visually coherent. For non-product requests, interpret "
-                        "the brief and construct an appropriate scene from boxes, spheres, cylinders, cones and toruses."
+                        "You are the 3D scene director for Purffle. Convert the user's brief into an executable, coherent procedural "
+                        "3D scene plan. Purffle builds each object from primitive geometry, animates each part from "
+                        "its assembled position along its explode vector, and moves the camera according to camera_motion. "
+                        "Return JSON only. Use 2-18 meaningful parts, realistic proportions, distinct labels, valid "
+                        "six-digit hex colors, and positions near the origin. Each explode vector should create a "
+                        "clear but controlled separation (usually 0.25-1.5 units); use different directions for parts. "
+                        "Choose camera_motion to suit the scene. For exploded products, separate screen, body, battery, "
+                        "board, cameras, speakers and ports where relevant. Do not claim exact CAD accuracy. For other "
+                        "requests, create a coherent composition from boxes, spheres, cylinders, cones and toruses."
                     )
                     plan = llm.complete_json(system, prompt, schema=schema, max_tokens=2600, temperature=0.35)
                     objects = plan.get("objects")
@@ -1012,14 +1014,16 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                             "id": str(item.get("id") or f"part-{index+1}")[:48],
                             "label": str(item.get("label") or f"Part {index+1}")[:48],
                             "shape": _choice(item.get("shape"), ("box", "sphere", "cylinder", "cone", "torus"), "box"),
-                            "size": [max(0.08, min(5.0, float(v))) for v in size],
+                            "size": [max(0.08, min(5.0, float(v))) if math.isfinite(float(v)) else 1.0 for v in size],
                             "color": color,
-                            "position": [max(-5.0, min(5.0, float(v))) for v in pos],
+                            "position": [max(-5.0, min(5.0, float(v))) if math.isfinite(float(v)) else 0.0 for v in pos],
+                            "explode": [max(-3.0, min(3.0, float(v))) if math.isfinite(float(v)) else 0.0
+                                        for v in (item.get("explode") if isinstance(item.get("explode"), list) and len(item.get("explode")) == 3 else [0.0, 0.5, 0.0])],
                         })
                     if len(clean) < 2:
                         raise ValueError("AI scene plan did not contain enough valid components")
                     return self._json({"plan": {"title": str(plan.get("title") or "3D scene")[:100],
-                                                "camera": str(plan.get("camera") or "")[:300],
+                                                "camera_motion": _choice(plan.get("camera_motion"), ("orbit", "push_in", "pull_out", "pan_left", "pan_right", "static"), "orbit"),
                                                 "objects": clean}, "model": llm.label})
                 except Exception as exc:
                     log.warning("3D scene planning failed: %s", exc)
