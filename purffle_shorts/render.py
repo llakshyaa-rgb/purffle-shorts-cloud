@@ -530,7 +530,10 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
     """``progress`` gets the fraction of the render that is done (0..1), several times a second.
     ``effects`` are (time, sound) pairs for the sound-effects track (see sfx.events_for). ``background``
     (split layout): the footage fills the top half and this video plays under it for the whole Short."""
-    T = settings.transition_seconds if settings.transition != "none" else 0.0
+    android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
+    T = settings.transition_seconds if settings.transition != "none" and not android else 0.0
+    if android and settings.transition != "none":
+        log.info("Android render: segment timing uses hard cuts to match the final FFmpeg graph")
     lengths = segment_lengths(scene_durations, T, joins)
     report = progress or (lambda frac: None)
     top = settings
