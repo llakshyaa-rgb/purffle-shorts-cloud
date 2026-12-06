@@ -926,7 +926,7 @@ class Studio:
                 for a, b in zip(chunks, chunks[1:])
             )
             # Duration is reported for context, not used to reject a coherent finished video.
-            publish_ready = visuals_ok and captions_ok and script_score_ok
+            publish_ready = visuals_ok and captions_ok and script_score_ok and (duration_ok if script.style == "longform" else True)
             quality_report = {
                 "target_seconds": s.target_seconds,
                 "actual_seconds": round(info["duration"], 2),
