@@ -47,8 +47,24 @@ const G = {
 };
 
 const FORMATS = [
-  ["auto", "Auto · Hybrid", "Surprises you with a varied topic and format: stories, mysteries, comedy, conversations, adventures, what-ifs and occasional facts. Facts are not the default."],
-  ["fantasy", "Character Film", "A dialogue-led film with a closed speaking cast, consistent character designs, fresh AI keyframes for each camera shot, animated camera movement and cinematic editing. Phoneme-level lip-sync still needs a dedicated model.", true],
+  ["auto", "Auto · Hybrid", "Surprises you with a varied topic and format: stories, mysteries, comedy, conversations, adventures, what-ifs, gaming and occasional facts. Facts are not the default."],
+  ["story", "Story", "A complete narrative with setup, escalation, character choices and a clear payoff."],
+  ["fantasy", "Character Film", "A dialogue-led cinematic film with a closed speaking cast, consistent character designs and scene-by-scene visual continuity. Requires a configured AI image provider.", true],
+  ["mystery", "Mystery", "An investigation built from clues, misdirection, evidence and a fair reveal."],
+  ["adventure", "Adventure", "A goal-driven journey with obstacles, action coverage and consequences."],
+  ["comedy", "Comedy", "A performed setup with escalating behavior, reaction timing and a punchline."],
+  ["dialogue", "Dialogue", "A natural two-person performance with alternating speakers and reactions."],
+  ["chat", "Chat Story", "A story told through message bubbles, timing, read states and reveals."],
+  ["reddit", "Confessional Story", "A first-person community-style story with a dilemma, escalation and update."],
+  ["gaming", "Gaming", "Game-native gameplay, mechanics, strategy, lore or challenge videos. Requires the exact game to be named in the topic."],
+  ["facts", "Facts", "A focused collection of genuinely surprising, relevant facts."],
+  ["explainer", "Explainer", "Teach one idea through demonstrations, examples and clear visual logic."],
+  ["quiz", "Quiz", "A question-first challenge with thinking time, reveal and explanation."],
+  ["myth", "Myth Check", "Test one common belief against available evidence."],
+  ["listicle", "Countdown", "A ranked list with distinct entries and an escalating final pick."],
+  ["motivational", "Motivational Story", "A grounded human story about a challenge, effort and earned outcome."],
+  ["news", "News Report", "A neutral report separating confirmed developments from uncertainty."],
+  ["whatif", "What If?", "A hypothetical scenario unfolding through consistent cause and effect."],
   ["longform", "Long-form Video", "A complete 6–10 minute horizontal YouTube video with chapters, deeper storytelling, more scenes and a proper ending.", true],
 ];
 const MULTI = new Set(["dialogue", "chat", "fantasy"]);
