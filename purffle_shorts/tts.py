@@ -261,7 +261,7 @@ def _system(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word],
 def _silent(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], str]:
     # Silent rendering is a visual/layout preview, not a zero-duration stub.
     # Keep enough room for captions, transitions and scene timing even for short fixtures.
-    seconds = max(5.0, len(tokenize(text)) / 2.6))
+    seconds = max(5.0, len(tokenize(text)) / 2.6)
     path = out / "voice.wav"
     ffmpeg.run(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", f"{seconds:.2f}", str(path)],
                label="silent-voice")
