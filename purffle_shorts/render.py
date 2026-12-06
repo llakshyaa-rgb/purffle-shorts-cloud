@@ -285,7 +285,10 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
     """``background``: a segment as long as the video, stacked under the footage (split layout); the
     segments are then the top part of the frame."""
     W, H, F = settings.width, settings.height, settings.fps
-    T = settings.transition_seconds if settings.transition != "none" and len(segments) > 1 else 0.0
+    android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
+    T = settings.transition_seconds if settings.transition != "none" and len(segments) > 1 and not android else 0.0
+    if android and settings.transition != "none" and len(segments) > 1:
+        log.info("Android render safety: using direct cuts to avoid unstable multi-input xfade graphs and full-video transition retries")
     # ffmpeg runs inside `work` (so the libass paths stay simple): every input must be absolute.
     inputs: list[str] = []
     for seg in segments:
