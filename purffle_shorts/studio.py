@@ -664,6 +664,21 @@ class StudioServer:
             out.append({k: v for k, v in row.items() if k != "path"})
         return out
 
+    def growth(self, refresh: bool = False) -> dict:
+        from .analytics import sync_growth_metrics
+        raw = self.studio.history.get_meta("growth_metrics")
+        try:
+            metrics = json.loads(raw) if raw else {}
+        except (TypeError, ValueError):
+            metrics = {}
+        if refresh:
+            metrics = sync_growth_metrics(self.settings, self.studio.history)
+        return {
+            "metrics": metrics,
+            "updated_at": metrics.get("updated_at"),
+            "note": "Planning estimates from YouTube Analytics. Check YouTube Studio Earn for official YPP eligibility.",
+        }
+
     def channel(self) -> dict:
         from .analytics import calibration
         rows = [r for r in self.studio.history.recent(1000) if r.get("views") is not None]
@@ -819,6 +834,8 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 return self._json(checks(app.settings))
             if path == "/api/channel":
                 return self._json(app.channel())
+            if path == "/api/growth":
+                return self._json(app.growth())
             if path == "/api/learning":
                 from .learning import read_learning
                 return self._json(read_learning(app.studio.history))
@@ -916,6 +933,8 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 return self._json({"job": app.submit("plan", body, label).id})
             if path == "/api/stats":
                 return self._json({"job": app.submit("stats", {}, "Refresh channel stats").id})
+            if path == "/api/growth/refresh":
+                return self._json(app.growth(refresh=True))
             if path == "/api/learning/refresh":
                 return self._json({"job": app.submit("learn", {}, "Refresh performance + creator notes").id})
             if path == "/api/learning/notes":
