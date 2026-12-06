@@ -291,6 +291,9 @@ class StudioServer:
                 pass
         if p.get("aspect") in ASPECTS:
             ov["resolution"] = aspect_resolution(p["aspect"])
+        if ov.get("style") == "longform":
+            ov["resolution"] = ASPECTS["16:9"]
+            ov["max_shot_seconds"] = 8.0
         if isinstance(p.get("visuals"), list) and p["visuals"]:
             ov["visual_sources"] = [str(v).lower() for v in p["visuals"]][:6]
 
