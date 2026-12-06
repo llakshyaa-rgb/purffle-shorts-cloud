@@ -50,7 +50,7 @@ log = logging.getLogger("purffle")
 
 END_PAD = 0.6          # seconds of breathing room after the last word
 DURATION_TOLERANCE_SECONDS = 5.0  # requested runtime may vary by at most five seconds
-LONGFORM_RUNTIME_TOLERANCE = 0.20  # long-form must be within 20% of its requested spoken runtime
+LONGFORM_RUNTIME_TOLERANCE = 0.10  # long-form must be within 10% of its requested spoken runtime
 MIN_SCRIPT_SCORE_FOR_PUBLISH = 70  # low Script Doctor scores require creator review before publishing
 
 def validate_short_runtime(actual: float, target: int, *, tolerance: float = DURATION_TOLERANCE_SECONDS) -> None:
@@ -494,19 +494,20 @@ class Studio:
             total = round(speech.duration + end_pad, 3)
 
             target = max(1, int(s.target_seconds))
-            # AI drafts can miss their requested duration badly even when the prompt contains
-            # a word budget. Correct the actual spoken script once, before downloading footage.
+            # Correct generated narration against measured TTS duration before downloading footage.
             # Never rewrite user-edited scripts, imported scripts, or translated copies.
-            if script.style != "longform" and generated_script and self.llm is not None:
+            if generated_script and self.llm is not None:
                 correction_work = work / "runtime-correction"
-                for correction in range(2):
-                    if abs(total - target) <= DURATION_TOLERANCE_SECONDS:
+                max_corrections = 3 if script.style == "longform" else 2
+                tolerance = max(12.0, target * 0.06) if script.style == "longform" else DURATION_TOLERANCE_SECONDS
+                for correction in range(max_corrections):
+                    if abs(total - target) <= tolerance:
                         break
                     log.warning(
-                        "Measured voice is %.1fs for a %ss target; runtime correction %d/2",
-                        total, target, correction + 1,
+                        "Measured voice is %.1fs for a %ss target; runtime correction %d/%d",
+                        total, target, correction + 1, max_corrections,
                     )
-                    self._step("script", f"Correcting script to measured runtime ({correction + 1}/2)")
+                    self._step("script", f"Correcting script to measured runtime ({correction + 1}/{max_corrections})")
                     script = fit_script_to_runtime(self.llm, script, s, speech.duration)
                     (folder / "script.json").write_text(
                         json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
@@ -518,8 +519,7 @@ class Studio:
                     total = round(speech.duration + end_pad, 3)
                     log.info("Runtime correction %d measured %.1fs (target %ss)", correction + 1, total, target)
 
-            # A long-form request must never silently become a Short. Reject a severely
-            # under/over-length narration before spending time downloading media and rendering.
+            # A long-form request must never silently become a Short or a materially wrong-length upload.
             target = max(1, int(s.target_seconds))
             if script.style == "longform":
                 lower = target * (1 - LONGFORM_RUNTIME_TOLERANCE)
@@ -528,7 +528,7 @@ class Studio:
                     raise RuntimeError(
                         f"Long-form script runtime is {total:.1f}s, outside the allowed "
                         f"{lower:.0f}–{upper:.0f}s range for the requested {target}s. "
-                        "The script was not rendered as a Short; regenerate the long-form draft."
+                        "The script was not rendered. Regenerate the draft or edit its narration."
                     )
             else:
                 validate_short_runtime(total, target)
