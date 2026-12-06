@@ -972,15 +972,17 @@ class Visuals:
             or (not directed_mode and not self.sources and stable % 100 < 78)
         )
         if character_mode and not fantasy_mode:
-            ref_root = Path(self.s.media_dir) / ".purffle_assets" / "character_references"
-            ref_root.mkdir(parents=True, exist_ok=True)
-            ref_key = __import__("hashlib").sha256(style_key.casefold().encode("utf-8")).hexdigest()[:20]
-            ref_path = ref_root / f"{ref_key}.png"
-            character_reference_path = ref_path
-            if not ref_path.is_file():
-                ref_prompt = "ORIGINAL FICTIONAL CHARACTER REFERENCE SHEET. Character design: " + style_key
-                for provider in self.sources:
-                    if provider in ("openai-images", "ai", "dalle", "gpt-image", "pollinations", "cloudflare"):
+            ai_sources = [name for name in self.sources
+                          if name in ("openai-images", "ai", "dalle", "gpt-image", "pollinations", "cloudflare")]
+            if ai_sources:
+                ref_root = Path(self.s.media_dir) / ".purffle_assets" / "character_references"
+                ref_root.mkdir(parents=True, exist_ok=True)
+                ref_key = __import__("hashlib").sha256(style_key.casefold().encode("utf-8")).hexdigest()[:20]
+                ref_path = ref_root / f"{ref_key}.png"
+                character_reference_path = ref_path
+                if not ref_path.is_file():
+                    ref_prompt = "ORIGINAL FICTIONAL CHARACTER REFERENCE SHEET. Character design: " + style_key
+                    for provider in ai_sources:
                         made = self._ai(provider, ref_prompt, ref_root, int(ref_key[:6], 16) % 100000)
                         if made and made.path and made.path.is_file():
                             try:
@@ -988,8 +990,19 @@ class Visuals:
                                 break
                             except OSError:
                                 pass
-            directed_mode = "character"
-            use_library = False
+                directed_mode = "character"
+                use_library = False
+            else:
+                # Ordinary story/chat/reddit formats can request recurring characters, but
+                # must remain renderable without a paid or keyed image-generation service.
+                # Use the local persistent illustration library rather than stock faces or
+                # failing the entire video. Fantasy mode remains intentionally strict above.
+                character_mode = False
+                character_reference_path = None
+                directed_mode = "illustration"
+                visual_kind = "illustration"
+                use_library = True
+                log.info("No AI image provider configured; using the local character illustration library")
         if fantasy_mode:
             use_library = False
         if use_library:
