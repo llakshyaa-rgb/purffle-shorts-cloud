@@ -981,6 +981,9 @@ def make_clips(studio, src: str, *, count: int = 3, crop: str = "center", upload
                 cover_at = pick_cover(video, folder / "cover.jpg", folder / "work", total=dur, until=min(3.0, dur * 0.4))
                 (folder / "captions.srt").write_text(srt(chunks), encoding="utf-8")
                 title, description = final_title(script, s), final_description(script, set(), s)
+                # Native pixel heuristics are useful for ranking candidate moments, but are
+                # not an AI retention score. Keep that distinction consistent in video history.
+                clip_score = plan.score if llm is not None and analysis_mode == "multimodal-ranked" else None
                 (folder / "clip_ideas.json").write_text(
                     json.dumps({"source": src, "analysis": analysis_mode,
                                 "rendered_count": len(plans), "ideas": ideas}, indent=2, ensure_ascii=False),
@@ -998,7 +1001,7 @@ def make_clips(studio, src: str, *, count: int = 3, crop: str = "center", upload
                         "clip_start": round(plan.start, 2), "clip_end": round(plan.end, 2),
                         # Keep heuristic/native visual ranking in clip_ideas.json, but do not
                         # present it as an AI/script quality score in the video's main metadata.
-                        "score": plan.score if llm is not None and analysis_mode == "multimodal-ranked" else None,
+                        "score": clip_score,
                         "review": [plan.reason] if plan.reason else [],
                         "duration": round(out["duration"], 2), "resolution": f"{s.width}x{s.height}",
                         "llm": llm.label if llm else "offline", "created_at": now_iso(), "cover_at": round(cover_at, 2)}
@@ -1007,9 +1010,9 @@ def make_clips(studio, src: str, *, count: int = 3, crop: str = "center", upload
                     subject=src, source="clip", topic=script.topic, style="clip", language=s.language, title=title,
                     description=description, tags=script.tags, folder=str(folder), video_path=str(video),
                     duration=out["duration"], llm=meta["llm"], voice="original audio", status="rendered",
-                    score=plan.score)
+                    score=clip_score)
                 r = Result(True, title, folder, video, "rendered", seconds=time.time() - t0,
-                           record_id=rid, score=plan.score, language=s.language, reason=plan.reason)
+                           record_id=rid, score=clip_score, language=s.language, reason=plan.reason)
                 log.info("Clip %d: %s (%.0fs from %s)", n, title, dur, _ts(plan.start))
                 if upload:
                     studio.upload_record(rid, r)
