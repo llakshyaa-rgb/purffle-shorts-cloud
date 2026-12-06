@@ -808,7 +808,7 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 html = (WEB / "index.html").read_text(encoding="utf-8")
                 html = html.replace("__TOKEN__", app.token).replace("__VERSION__", __version__)
                 return self._send(200, html.encode(), "text/html; charset=utf-8", {
-                    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: https://i.ytimg.com; "
+                    "Content-Security-Policy": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https://i.ytimg.com; "
                                                "media-src 'self'; connect-src 'self'; frame-ancestors 'none'",
                     "X-Frame-Options": "DENY"})
             m = re.fullmatch(r"/static/([\w.-]+)", path)
@@ -952,6 +952,79 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 from .learning import save_manual_notes
                 saved = save_manual_notes(h, str(body.get("notes") or ""))
                 return self._json({"ok": True, "learning": saved})
+
+            if path == "/api/3d/plan":
+                prompt = str(body.get("prompt") or "").strip()
+                if not prompt:
+                    return self._json({"error": "describe the 3D scene first"}, 400)
+                if len(prompt) > 1200:
+                    return self._json({"error": "scene brief is too long (maximum 1,200 characters)"}, 400)
+                try:
+                    llm = app.studio.llm
+                    if llm is None:
+                        return self._json({"error": "3D Studio needs the AI provider already configured in Purffle. Turn off Demo mode and configure your existing provider."}, 503)
+                    schema = {
+                        "type": "object", "additionalProperties": False,
+                        "properties": {
+                            "title": {"type": "string"},
+                            "camera": {"type": "string"},
+                            "objects": {"type": "array", "minItems": 2, "maxItems": 18, "items": {
+                                "type": "object", "additionalProperties": False,
+                                "properties": {
+                                    "id": {"type": "string"}, "label": {"type": "string"},
+                                    "shape": {"type": "string", "enum": ["box", "sphere", "cylinder", "cone", "torus"]},
+                                    "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                                    "color": {"type": "string"},
+                                    "position": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+                                },
+                                "required": ["id", "label", "shape", "size", "color", "position"]
+                            }}
+                        },
+                        "required": ["title", "camera", "objects"]
+                    }
+                    system = (
+                        "You are the 3D scene director for Purffle. Convert the user's brief into an executable, "
+                        "coherent procedural 3D scene plan. Purffle's Three.js renderer creates primitive geometry "
+                        "and animates components outward from their assembled positions. Return JSON only. "
+                        "Use 2-18 meaningful parts, clear distinct labels, realistic relative proportions, "
+                        "valid six-digit hex colors, and positions centered around the origin within -3..3. "
+                        "For an exploded product view, create separate screen/body/battery/board/camera/speaker/port "
+                        "parts where relevant, with visible gaps in the final positions. Do not claim exact CAD "
+                        "accuracy. Keep objects useful and visually coherent. For non-product requests, interpret "
+                        "the brief and construct an appropriate scene from boxes, spheres, cylinders, cones and toruses."
+                    )
+                    plan = llm.complete_json(system, prompt, schema=schema, max_tokens=2600, temperature=0.35)
+                    objects = plan.get("objects")
+                    if not isinstance(objects, list) or not 2 <= len(objects) <= 18:
+                        raise ValueError("AI returned an invalid component list")
+                    clean = []
+                    for index, item in enumerate(objects):
+                        if not isinstance(item, dict):
+                            continue
+                        size = item.get("size", [1, 1, 1])
+                        pos = item.get("position", [0, 0, 0])
+                        if not (isinstance(size, list) and len(size) == 3 and isinstance(pos, list) and len(pos) == 3):
+                            continue
+                        color = str(item.get("color") or "#8aa5bd")
+                        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                            color = "#8aa5bd"
+                        clean.append({
+                            "id": str(item.get("id") or f"part-{index+1}")[:48],
+                            "label": str(item.get("label") or f"Part {index+1}")[:48],
+                            "shape": _choice(item.get("shape"), ("box", "sphere", "cylinder", "cone", "torus"), "box"),
+                            "size": [max(0.08, min(5.0, float(v))) for v in size],
+                            "color": color,
+                            "position": [max(-5.0, min(5.0, float(v))) for v in pos],
+                        })
+                    if len(clean) < 2:
+                        raise ValueError("AI scene plan did not contain enough valid components")
+                    return self._json({"plan": {"title": str(plan.get("title") or "3D scene")[:100],
+                                                "camera": str(plan.get("camera") or "")[:300],
+                                                "objects": clean}, "model": llm.label})
+                except Exception as exc:
+                    log.warning("3D scene planning failed: %s", exc)
+                    return self._json({"error": f"Could not create the scene plan: {exc}"}, 502)
+
             if path == "/api/make-next":
                 payload = {"auto_creator": True, "style": "auto", "upload": bool(app.settings.upload),
                            "privacy": _choice(body.get("privacy"), ("private", "public"), app.settings.privacy),
