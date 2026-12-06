@@ -44,6 +44,7 @@ STYLES = {
     "comedy": "An original funny short built around a relatable setup, escalating complications, specific character behavior and a strong natural punchline. Do not force factual trivia into the joke.",
     "whatif": "Explore one imaginative hypothetical scenario step by step. Clearly label it as hypothetical, keep consequences internally consistent, and make the ending surprising but plausible within the premise.",
     "adventure": "An original short adventure with a protagonist, a clear goal, obstacles, consequential choices, vivid action and a complete payoff. This is fiction unless the prompt explicitly asks for a true story.",
+    "longform": "A complete 6–10 minute YouTube video: a deeply developed story, documentary, gaming essay, investigation or explainer with a strong opening, clear chapters, meaningful progression and a satisfying conclusion. Choose the format that best fits the topic; never pad or repeat."
 }
 MULTI_SPEAKER = {"dialogue", "chat", "fantasy"}
 CARD_STYLES = {"reddit"}
@@ -200,13 +201,15 @@ def pick_style(settings: Settings, source: str) -> str:
 def scene_plan(style: str, target_seconds: int) -> tuple[int, int]:
     """Return a narration word target and a practical shot/scene target for the runtime."""
     words = int(target_seconds * WORDS_PER_SECOND)
-    if style == "chat":
+    if style == "longform":
+        suggested = round(target_seconds / 8.0)
+    elif style == "chat":
         suggested = round(target_seconds / 2.8)
     else:
         # Non-chat scenes are usually a few seconds long; keep enough distinct visuals
         # without asking a normal narration to fragment every clause into a cut.
         suggested = round(target_seconds / 3.5)
-    scene_cap = 60 if style == "fantasy" else (20 if style == "chat" else 16)
+    scene_cap = 90 if style == "longform" else (60 if style == "fantasy" else (20 if style == "chat" else 16))
     return words, max(3, min(scene_cap, suggested))
 
 
@@ -214,11 +217,20 @@ def scene_count_bounds(style: str, target_seconds: int) -> tuple[int, int]:
     """Reasonable scene-count bounds: enough distinct shots to keep a Short visually moving."""
     _, target = scene_plan(style, target_seconds)
     minimum = max(3, target - 2)
-    maximum = min(60 if style == "fantasy" else (20 if style == "chat" else 16), target + 3)
+    maximum = min(90 if style == "longform" else (60 if style == "fantasy" else (20 if style == "chat" else 16)), target + 3)
     return minimum, maximum
 
 
 def _format_rules(style: str, target_seconds: int = 40) -> str:
+    if style == "longform":
+        return (
+            "- This is a STANDARD HORIZONTAL YOUTUBE VIDEO, not a Short. Write a complete, original 6–10 minute video with a natural spoken runtime matching the requested target. Aim for roughly 1,000–1,600 spoken words for 6–10 minutes, adjusted to the exact requested duration and natural speaking pace. Do not compress the topic into a short summary, and do not pad with repetition.\n"
+            "- Build a proper long-form structure: immediate specific hook; establish the central question or promise; give necessary context; develop 3–6 distinct chapters/acts with escalating detail, examples, evidence or story turns; connect sections with natural transitions; resolve the central promise in a satisfying ending. No generic 'welcome back' intro, no filler recap, no fake cliffhangers.\n"
+            "- Use around one scene per 6–12 seconds (roughly 40–80 scenes for 7–10 minutes), with one coherent visual beat per scene. Scenes must cover the whole narration; do not put the entire chapter in one scene or split every sentence mechanically.\n"
+            "- For factual/documentary topics, distinguish verified facts from uncertainty, never invent sources, quotes, statistics, dates or events. For gaming topics, respect the exact game's canon and label fan theories/speculation. For fiction, maintain causal logic and character continuity.\n"
+            "- Use visual variety across the whole video: establishing shots, details, maps, gameplay-like shots, diagrams, character reactions and relevant illustrative footage. Every image_prompt and search_query must match the spoken beat; avoid generic repeated filler visuals.\n"
+            "- Make the ending deliver the title's promise and leave a clear takeaway or emotional payoff. A subscribe request is optional and must be natural, never a substitute for the conclusion.\n"
+        )
     if style == "dialogue":
         return (
             "- Each scene is ONE line spoken by ONE person. Alternate speakers: A, B, A, B...\n"
@@ -289,7 +301,8 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
 - Never invent statistics, quotes, dates, studies or citations when making factual claims.
 - End with the strongest natural payoff for the chosen format, not a forced fact or generic engagement-bait line.
 """
-    user = f"""Write one YouTube Short.
+    video_kind = "a standard horizontal YouTube video" if style == "longform" else "one YouTube Short"
+    user = f"""Write {video_kind}.
 
 Subject: {subject}
 If the subject is broad, choose ONE specific, surprising, lesser-known topic inside it.
@@ -484,7 +497,7 @@ def normalize(data: dict, subject: str, style: str, language: str) -> Script:
     hook = re.sub(r"[<>\"“”]", "", strip_emoji(str(data.get("hook_text") or ""))).strip()
     hook = truncate_words(hook, 48) if hook else truncate_words(title, 40)
 
-    hashtags, seen = ["#shorts"], {"#shorts"}
+    hashtags, seen = ([] if style == "longform" else ["#shorts"]), (set() if style == "longform" else {"#shorts"})
     for h in data.get("hashtags") or []:
         h = _clean_hashtag(h)
         if h and h.lower() not in seen:
@@ -500,7 +513,7 @@ def normalize(data: dict, subject: str, style: str, language: str) -> Script:
                 hashtags.append(tag)
             if len(hashtags) >= 6:
                 break
-    for tag in ("#learnsomething", "#didyouknow", "#interestingfacts", "#explained"):
+    for tag in (() if style == "longform" else ("#learnsomething", "#didyouknow", "#interestingfacts", "#explained")):
         if len(hashtags) >= 6:
             break
         if tag.lower() not in seen:
@@ -509,7 +522,7 @@ def normalize(data: dict, subject: str, style: str, language: str) -> Script:
     hashtags = hashtags[:6]
 
     tags, total, seen_t = [], 0, set()
-    for t in list(data.get("tags") or []) + [subject, "shorts"]:
+    for t in list(data.get("tags") or []) + [subject] + ([] if style == "longform" else ["shorts"]):
         t = truncate_words(_clean_tag(t), 60)
         cost = len(t) + (2 if " " in t else 0) + 1
         if t and t.lower() not in seen_t and total + cost <= 450:  # YouTube's tag limit is 500 chars
@@ -599,7 +612,7 @@ def write_script(llm, subject: str, settings: Settings, *, source: str = "niche"
     if llm is None:
         return offline_script(subject, settings, style)
     system, user = build_prompt(subject, style, settings, avoid or [], context, insights, keywords, creative_brief)
-    data = llm.complete_json(system, user, SCRIPT_SCHEMA)
+    data = llm.complete_json(system, user, SCRIPT_SCHEMA, max_tokens=9000 if style == "longform" else 4000)
     try:
         script = normalize(data, subject, style, settings.language)
     except (ValueError, TypeError, AttributeError) as first_error:
@@ -610,7 +623,7 @@ def write_script(llm, subject: str, settings: Settings, *, source: str = "niche"
             raise
         log.warning("Script response contained no usable narration; requesting one compact repair: %s", first_error)
         compact_system = (
-            "You are a reliable YouTube Shorts scriptwriter. Return one complete JSON object only, "
+            "You are a reliable YouTube video scriptwriter. Return one complete JSON object only, "
             "matching the provided schema. Every scene MUST contain a non-empty spoken narration sentence. "
             "Never return an empty scenes array, blank narration, or metadata-only output."
         )
