@@ -497,18 +497,26 @@ class Studio:
             # AI drafts can miss their requested duration badly even when the prompt contains
             # a word budget. Correct the actual spoken script once, before downloading footage.
             # Never rewrite user-edited scripts, imported scripts, or translated copies.
-            if (script.style != "longform" and abs(total - target) > DURATION_TOLERANCE_SECONDS
-                    and generated_script and self.llm is not None):
-                log.warning("Measured voice is %.1fs for a %ss target; requesting one runtime correction", total, target)
-                self._step("script", "Correcting script to measured runtime")
-                script = fit_script_to_runtime(self.llm, script, s, speech.duration)
-                (folder / "script.json").write_text(json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            if script.style != "longform" and generated_script and self.llm is not None:
                 correction_work = work / "runtime-correction"
-                correction_work.mkdir(parents=True, exist_ok=True)
-                speech = self._speak(script, correction_work, s)
-                trim_trailing_voice_silence(speech, correction_work)
-                total = round(speech.duration + end_pad, 3)
-                log.info("Runtime correction measured %.1fs (target %ss)", total, target)
+                for correction in range(2):
+                    if abs(total - target) <= DURATION_TOLERANCE_SECONDS:
+                        break
+                    log.warning(
+                        "Measured voice is %.1fs for a %ss target; runtime correction %d/2",
+                        total, target, correction + 1,
+                    )
+                    self._step("script", f"Correcting script to measured runtime ({correction + 1}/2)")
+                    script = fit_script_to_runtime(self.llm, script, s, speech.duration)
+                    (folder / "script.json").write_text(
+                        json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
+                    )
+                    correction_dir = correction_work / f"attempt-{correction + 1}"
+                    correction_dir.mkdir(parents=True, exist_ok=True)
+                    speech = self._speak(script, correction_dir, s)
+                    trim_trailing_voice_silence(speech, correction_dir)
+                    total = round(speech.duration + end_pad, 3)
+                    log.info("Runtime correction %d measured %.1fs (target %ss)", correction + 1, total, target)
 
             # A long-form request must never silently become a Short. Reject a severely
             # under/over-length narration before spending time downloading media and rendering.
