@@ -25,7 +25,7 @@ from .creative_director import direct as direct_scenes
 from .creative_director import notes_markdown as director_notes_markdown
 from .history import History, now_iso
 from .llm import LLM, LLMConfigError
-from .media import MediaItem, Visuals, background_item, relevance
+from .media import MediaItem, Visuals, _strong_stock_match, background_item, relevance
 from .overlays import EMOJI_CREDIT, ChatMessage, build_overlays
 from .render import pick_cover, render_video, split_sizes
 from .script import (
@@ -776,9 +776,16 @@ class Studio:
                 match_score = relevance(item, scene_query) if metadata else 0.0
                 file_ok = item.path is not None and item.path.is_file()
                 is_ai_visual = item.source in AI_SOURCES and file_ok
+                # Use the same scene-specific acceptance rule as media retrieval.
+                # A second, stricter token-ratio check here previously marked already
+                # accepted Commons/Pexels/Pixabay assets as 0% coverage.
                 is_matched_stock = (
                     item.source not in ("generated", "library") and item.source not in AI_SOURCES
-                    and file_ok and bool(metadata) and match_score >= 0.58
+                    and file_ok and bool(metadata)
+                    and _strong_stock_match(
+                        item, scene_query, scene_query,
+                        scene.image_prompt if scene else "",
+                    )
                 )
                 matched = bool(is_ai_visual or is_matched_stock)
                 if matched:
