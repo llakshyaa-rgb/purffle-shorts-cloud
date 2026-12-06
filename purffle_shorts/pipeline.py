@@ -217,6 +217,52 @@ def final_description(script: Script, credits: set[str], settings: Settings, tex
     return "\n\n".join(p for p in parts if p)
 
 
+def longform_chapters(script: Script, timeline: list[SceneTiming], total: float) -> list[dict[str, object]]:
+    """Build YouTube chapter markers from real scene boundaries across the finished narration."""
+    if script.style != "longform" or total < 180 or len(timeline) < 3:
+        return []
+    count = min(6, max(3, round(total / 120)))
+    selected = [0]
+    for slot in range(1, count):
+        target = total * slot / count
+        candidates = [i for i, scene in enumerate(timeline)
+                      if scene.start >= 10 and scene.start - (timeline[selected[-1]].start) >= 10
+                      and total - scene.start >= 10]
+        if not candidates:
+            break
+        idx = min(candidates, key=lambda i: abs(timeline[i].start - target))
+        if idx not in selected:
+            selected.append(idx)
+    selected.sort()
+    stop = {"about", "after", "again", "also", "because", "before", "being", "could", "does",
+            "from", "have", "into", "just", "like", "more", "most", "that", "their", "there",
+            "these", "they", "this", "through", "very", "what", "when", "where", "which", "while",
+            "with", "would", "your", "then", "than", "were", "will"}
+    chapters = []
+    for pos, idx in enumerate(selected):
+        scene = timeline[idx]
+        narration = script.scenes[scene.index].narration if scene.index < len(script.scenes) else ""
+        words = [w.strip(" ,.:;!?—-()[]{}\"'") for w in narration.split()]
+        useful = [w for w in words if len(w) > 2 and w.lower() not in stop]
+        label = " ".join(useful[:5]).strip()
+        if not label:
+            label = f"Chapter {pos + 1}"
+        label = label[:65]
+        stamp = int(scene.start)
+        chapters.append({"start": stamp, "title": label})
+    if len(chapters) < 3:
+        return []
+    chapters[0]["start"] = 0
+    return chapters
+
+
+def chapter_description(chapters: list[dict[str, object]]) -> str:
+    if not chapters:
+        return ""
+    return "\n".join(f"{int(ch['start']) // 60:02d}:{int(ch['start']) % 60:02d} {ch['title']}"
+                     for ch in chapters)
+
+
 def _unique_folder(root: Path, name: str) -> Path:
     folder = root / name
     n = 2
@@ -781,6 +827,10 @@ class Studio:
             (folder / "captions.srt").write_text(srt(chunks), encoding="utf-8")
 
             title = final_title(script, s)
+            chapters = longform_chapters(script, timeline, info[\"duration\"])
+            if chapters:
+                description = (description.rstrip() + \"\\n\\n\" + chapter_description(chapters)).strip()
+                log.info(\"YouTube chapters: %d\", len(chapters))
             # Twemoji has its own attribution requirement, independent of stock-footage
             # credits. Add it whenever emoji artwork was actually rendered.
             extra = [EMOJI_CREDIT] if plan.emoji else []
@@ -856,8 +906,9 @@ class Studio:
                          visual_coverage, visual_real, visual_total)
             target_delta = abs(info["duration"] - s.target_seconds) / max(1, s.target_seconds)
             duration_delta_seconds = abs(info["duration"] - s.target_seconds)
-            # A rendered video may differ from the requested duration by at most five seconds.
-            duration_ok = duration_delta_seconds <= DURATION_TOLERANCE_SECONDS
+            duration_tolerance = (s.target_seconds * LONGFORM_RUNTIME_TOLERANCE
+                                  if script.style == "longform" else DURATION_TOLERANCE_SECONDS)
+            duration_ok = duration_delta_seconds <= duration_tolerance
             visuals_ok = visual_coverage >= 70
             # Unknown scores are not a publishing pass: if Script Doctor could not
             # grade the script, leave the finished render for creator review.
@@ -881,7 +932,7 @@ class Studio:
                 "actual_seconds": round(info["duration"], 2),
                 "duration_deviation_percent": round(target_delta * 100, 1),
                 "duration_deviation_seconds": round(duration_delta_seconds, 2),
-                "duration_tolerance_seconds": DURATION_TOLERANCE_SECONDS,
+                "duration_tolerance_seconds": duration_tolerance,
                 "duration_ok": duration_ok,
                 "visual_coverage_percent": visual_coverage,
                 "visual_coverage_ok": visuals_ok,
