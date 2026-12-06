@@ -243,6 +243,12 @@ def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
     fallback = [_fallback(scene, i, script.style) for i, scene in enumerate(script.scenes)]
     for beat in fallback:
         beat["visual_treatment"] = treatment
+        # The local fallback is the production path in this pipeline. Put the
+        # format grammar into the actual image prompt, not only director metadata.
+        beat["visual_prompt"] = (
+            f"{treatment_rules} "
+            f"SHOT-SPECIFIC DIRECTION: {beat.get('visual_prompt', '')}"
+        )
         beat["reason"] = (beat.get("reason", "") + f" Lead treatment: {treatment}.")[:240]
     if llm is None or not script.scenes:
         return fallback
