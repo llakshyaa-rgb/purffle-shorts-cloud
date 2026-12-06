@@ -84,6 +84,31 @@ def test_form_values_are_validated(server):
     assert s.music_volume == 0.0 and s.tts_engine == app.settings.tts_engine
 
 
+def test_auto_creator_request_preserves_selected_format_and_duration(server, monkeypatch):
+    app, port = server
+    captured = {}
+
+    def capture(kind, params, label=""):
+        captured.update(kind=kind, params=params, label=label)
+        return ST.Job(id=999, kind=kind, params=params, label=label)
+
+    monkeypatch.setattr(app, "submit", capture)
+    payload = {
+        "style": "longform", "duration": 360, "aspect": "16:9",
+        "language": "en", "visual_mode": "match", "visuals": ["commons", "pixabay"],
+        "review": "score", "privacy": "private",
+    }
+    status, _, body = req(port, "POST", "/api/make-next", payload, app.token)
+    assert status == 200 and json.loads(body)["job"] == 999
+    assert captured["kind"] == "make"
+    assert captured["params"]["auto_creator"] is True
+    assert captured["params"]["style"] == "longform"
+    assert captured["params"]["duration"] == 360
+    assert captured["params"]["aspect"] == "16:9"
+    assert captured["params"]["visuals"] == ["commons", "pixabay"]
+    assert captured["params"]["upload"] is False
+
+
 def test_offline_draft_job_runs_to_completion(server):
     app, port = server
     status, _, body = req(port, "POST", "/api/draft", {"offline": True, "style": "chat"}, app.token)
