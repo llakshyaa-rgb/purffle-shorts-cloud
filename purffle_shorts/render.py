@@ -307,23 +307,38 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
             plan: OverlayPlan, out: Path, work: Path, music: Path | None, joins: list[bool] | None = None,
             progress: Callable[[float], None] | None = None, effects: Path | None = None,
             background: Path | None = None, _safe_retry: bool = False, narrator_topic: str = "",
-            direct_stills: list[MediaItem] | None = None) -> Path:
+            direct_media: list[MediaItem] | None = None) -> Path:
     """``background``: a segment as long as the video, stacked under the footage (split layout); the
     segments are then the top part of the frame."""
     W, H, F = settings.width, settings.height, settings.fps
     android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
-    visual_count = len(direct_stills) if direct_stills is not None else len(segments)
+    visual_count = len(direct_media) if direct_media is not None else len(segments)
     T = settings.transition_seconds if settings.transition != "none" and visual_count > 1 and not android else 0.0
     if android and settings.transition != "none" and visual_count > 1:
         log.info("Android render safety: using direct cuts to avoid unstable multi-input xfade graphs and full-video transition retries")
     # ffmpeg runs inside `work` (so the libass paths stay simple): every input must be absolute.
     inputs: list[str] = []
-    if direct_stills is not None:
-        for item, seconds in zip(direct_stills, lengths):
+    if direct_media is not None:
+        for item, seconds in zip(direct_media, lengths):
             if not item.path:
-                raise ValueError("Direct still render requires a local image path for every shot")
-            inputs += ["-loop", "1", "-framerate", str(F), "-t", f"{seconds:.3f}", "-i", str(Path(item.path).resolve())]
-        n = len(direct_stills)
+                raise ValueError("Direct render requires a local media path for every shot")
+            if item.kind == "image":
+                inputs += ["-loop", "1", "-framerate", str(F), "-t", f"{seconds:.3f}",
+                           "-i", str(Path(item.path).resolve())]
+            elif item.kind == "video":
+                src = item.duration or ffmpeg.duration(item.path)
+                if src <= seconds + 0.1:
+                    inputs += ["-stream_loop", "-1", "-i", str(Path(item.path).resolve())]
+                elif item.extra.get("start") is not None:
+                    inputs += ["-ss", f"{float(item.extra['start']):.2f}", "-i", str(Path(item.path).resolve())]
+                else:
+                    max_start = max(0.0, src - seconds)
+                    lo = min(0.5, max_start)
+                    hi = max(lo, min(max_start, src * 0.35))
+                    inputs += ["-ss", f"{random.uniform(lo, hi):.2f}", "-i", str(Path(item.path).resolve())]
+            else:
+                raise ValueError(f"Unsupported direct-render media kind: {item.kind}")
+        n = len(direct_media)
     else:
         for seg in segments:
             inputs += ["-i", str(Path(seg).resolve())]
@@ -339,8 +354,15 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
 
     f: list[str] = []
     for i in range(n):
-        if direct_stills is not None:
-            f.append(f"[{i}:v]{_direct_still_filter(lengths[i], settings, i)}[s{i}]")
+        if direct_media is not None:
+            item = direct_media[i]
+            if item.kind == "image":
+                vf = _direct_still_filter(lengths[i], settings, i)
+            else:
+                vf = (f"fps={F},scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic,"
+                      f"crop={W}:{H},setsar=1,trim=duration={lengths[i]:.3f},"
+                      "setpts=PTS-STARTPTS,format=yuv420p")
+            f.append(f"[{i}:v]{vf}[s{i}]")
         else:
             f.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={F},format=yuv420p[s{i}]")
     # Shots of one scene are joined with hard cuts; scenes are joined with transitions.
@@ -534,7 +556,7 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
             try:
                 return compose(safe_settings, segments, lengths, voice, total, plan, out, work, music,
                                joins=joins, progress=progress, effects=effects, background=background,
-                               _safe_retry=True, narrator_topic=narrator_topic, direct_stills=direct_stills)
+                               _safe_retry=True, narrator_topic=narrator_topic, direct_media=direct_media)
             except ffmpeg.FFmpegError as transition_error:
                 log.warning("Transition-preserving retry failed (%s); falling back to cuts",
                             redact(transition_error))
@@ -550,7 +572,7 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
                 plain_settings = replace(safe_settings, transition="none")
                 return compose(plain_settings, segments, plain_lengths, voice, total, plan, out, work, music,
                                joins=None, progress=progress, effects=effects, background=background,
-                               _safe_retry=True, narrator_topic=narrator_topic, direct_stills=direct_stills)
+                               _safe_retry=True, narrator_topic=narrator_topic, direct_media=direct_media)
         if encode[1] == "libx264":
             raise
         # Hardware encoders fail on some machines/drivers (busy GPU, unsupported size): use the CPU.
@@ -586,11 +608,11 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
         top = replace(settings, video_encoder="libx264", preset="ultrafast")
     if background is not None:
         top = replace(top, resolution=split_sizes(settings)[0])
-    direct_stills = bool(android and background is None and media
-                         and all(item.kind == "image" and item.path and Path(item.path).is_file()
-                                 for item in media))
-    if direct_stills:
-        log.info("Android Fast Render: %d still shots go straight into one final encode (no per-shot MP4 intermediates)",
+    direct_media = bool(android and background is None and media
+                        and all(item.kind in {"image", "video"} and item.path and Path(item.path).is_file()
+                                for item in media))
+    if direct_media:
+        log.info("Android Fast Render: %d image/video shots go straight into one final encode (no per-shot MP4 intermediates)",
                  len(media))
     # One FFmpeg process at a time on Android: each encoder is already capped at two threads,
     # so parallel segment jobs only compete for CPU, memory bandwidth and thermal headroom.
@@ -604,8 +626,8 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
             segment_progress[slot] = max(segment_progress[slot], min(1.0, frac))
             current = sum(segment_progress) / max(1, len(segment_progress))
         report(SEGMENT_SHARE * current)
-    if direct_stills:
-        # There is no separate segment stage: FFmpeg reads the source images and applies
+    if direct_media:
+        # There is no separate segment stage: FFmpeg reads the source media and applies
         # camera motion, captions, overlays, audio and the final encode in one graph.
         segments = []
         bg_seg = None
@@ -635,7 +657,7 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
     return compose(top, segments, lengths, voice, total, plan, out, work, music, joins,
                    progress=lambda frac: report(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * frac), effects=fx,
                    background=bg_seg, narrator_topic=narrator_topic[:100],
-                   direct_stills=media if direct_stills else None)
+                   direct_media=media if direct_media else None)
 
 
 def split_sizes(settings: Settings) -> tuple[tuple[int, int], tuple[int, int]]:
