@@ -292,8 +292,16 @@ class StudioServer:
         if p.get("aspect") in ASPECTS:
             ov["resolution"] = aspect_resolution(p["aspect"])
         if ov.get("style") == "longform":
+            # Long-form is always landscape; do not feed portrait-only art direction to the image model.
             ov["resolution"] = ASPECTS["16:9"]
             ov["max_shot_seconds"] = 8.0
+            visual_style = re.sub(r"\\bvertical\\b", "horizontal", s.visual_style, flags=re.IGNORECASE)
+            if not re.search(r"\\b(horizontal|widescreen|landscape)\\b", visual_style, flags=re.IGNORECASE):
+                visual_style = (visual_style.rstrip(" ,") + ", widescreen horizontal 16:9 composition").strip(", ")
+            ov["visual_style"] = visual_style
+            ov["tts_instructions"] = re.sub(
+                r"(?i)\\bYouTube Short\\b", "long-form YouTube video", s.tts_instructions
+            )
         if isinstance(p.get("visuals"), list) and p["visuals"]:
             ov["visual_sources"] = [str(v).lower() for v in p["visuals"]][:6]
 
