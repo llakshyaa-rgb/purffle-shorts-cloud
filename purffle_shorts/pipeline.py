@@ -840,9 +840,12 @@ class Studio:
             if wanted and self.llm is not None and not s.offline:
                 try:
                     for lang, v in localize_metadata(self.llm, script, wanted).items():
+                        localized_description = final_description(script, credits, s, v["description"], extra)
+                        if chapters:
+                            localized_description = (localized_description.rstrip() + "\\n\\n"
+                                                      + chapter_description(chapters)).strip()
                         localizations[lang] = {"title": final_title(script, s, v["title"]),
-                                               "description": final_description(script, credits, s,
-                                                                                v["description"], extra)}
+                                               "description": localized_description}
                     log.info("Title and description localised: %s", ", ".join(localizations) or "none")
                 except Cancelled:
                     raise
