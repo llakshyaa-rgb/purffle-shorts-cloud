@@ -464,10 +464,10 @@ def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
                 identity = cast_identity.get(visible_name) or _character_bible(script, visible_name, animation_prompt)
                 character_note = f"\nREUSABLE CHARACTER: {visible_name} — {identity}"
             style_note = (
-                f"\nANIMATION STYLE LOCK: {animation_style}. {animation_prompt}. "
-                "Keep line weight, shading, facial construction, palette and proportions consistent in every shot. "
-                "Use original designs, not copies of a named franchise. Make poses animation-ready with readable "
-                "silhouettes, hands and expressions; vary the action pose between consecutive shots."
+                f"\nFORMAT ART-DIRECTION LOCK: {animation_style}. {animation_prompt}. "
+                "Keep this medium and visual grammar consistent within this video, but do not reuse the default "
+                "facts-video composition. The shot must depict its own narrated action and visual purpose. "
+                "Use original designs and avoid generic decorative layouts."
             )
             scene.image_prompt = ((prefix + character_note) if script.style == "fantasy" else (prefix + prompt + character_note)) + style_note + shot_notes
 
@@ -495,9 +495,29 @@ def _animation_style(script: Script) -> tuple[str, str]:
     for terms, key, prompt in presets:
         if any(term in text for term in terms):
             return key, prompt
-    if script.style in ("fantasy", "story", "reddit", "chat"):
-        return "cinematic_illustration", "cinematic illustrated animation concept art, expressive acting and painterly depth"
-    return "documentary_motion", "documentary visual treatment, realistic subject detail and restrained motion graphics"
+    # Format-native art direction is selected before any generic topic inference.
+    # This prevents every non-fantasy format from inheriting the same animation template.
+    formats = {
+        "fantasy": ("cinematic_fantasy_film", "grounded cinematic fantasy film frame, coherent practical environments, physically plausible light, expressive acting, detailed costume and prop continuity"),
+        "story": ("narrative_cinematic_illustration", "cinematic narrative illustration, expressive character acting, environmental storytelling, painterly depth, motivated composition"),
+        "reddit": ("editorial_confessional_illustration", "editorial illustrated confessional storytelling, intimate first-person perspective, sequential incident scenes, restrained graphic-novel composition"),
+        "chat": ("messaging_interface_story", "clean believable smartphone messaging interface, native UI composition, legible message hierarchy, timing-led reveals; no character portrait montage"),
+        "dialogue": ("performed_conversation_cinema", "cinematic two-person conversation coverage, expressive faces, over-the-shoulder framing, listener reactions, natural blocking and eye-lines"),
+        "mystery": ("noir_investigation_visuals", "restrained investigative noir visual language, evidence close-ups, atmospheric locations, practical objects, motivated shadows and clue continuity"),
+        "adventure": ("adventure_concept_cinema", "cinematic adventure concept frames, strong geographic progression, dynamic action silhouettes, environmental scale and consistent props"),
+        "comedy": ("expressive_comedy_storyboards", "expressive comedic storyboard art, readable poses and reactions, visual callbacks, clean staging and timing-aware composition"),
+        "whatif": ("speculative_visual_simulation", "coherent speculative world visualization, clear cause-and-effect, grounded visual scale, consistent hypothetical rules"),
+        "motivational": ("human_profile_documentary", "human-centered documentary photography, authentic environments, candid action, natural light and earned emotional moments"),
+        "facts": ("evidence_documentary", "realistic documentary imagery, accurate subject detail, real-world materials, evidence-led composition and natural lighting"),
+        "explainer": ("visual_explanation_design", "precise explanatory visual design, concrete demonstrations, clean diagrams only for mechanisms, restrained annotation and clear spatial logic"),
+        "quiz": ("question_reveal_graphics", "interactive question-and-answer visual design, a clear challenge frame, deliberate reveal space and concise supporting evidence"),
+        "myth": ("claim_evidence_editorial", "editorial claim-versus-evidence visual language, grounded real-world imagery, clear comparisons and source-conscious framing"),
+        "listicle": ("editorial_countdown_design", "editorial countdown design with distinct visual treatment for each ranked entry, clear hierarchy and escalating visual impact"),
+        "news": ("newsroom_reportage", "restrained newsroom reportage, documentary event imagery, timelines, maps and verified documents; no sensationalized illustration"),
+        "longform": ("chaptered_documentary_cinema", "chaptered documentary visual language, establishing and detail coverage, varied evidence, meaningful visual progression"),
+        "auto": ("episode_specific_visual_identity", "choose a visual medium that fits this episode's selected story format; do not default to fact-card layouts or generic animation"),
+    }
+    return formats.get(script.style, formats["auto"])
 
 
 def _character_bible(script: Script, character: str, style_prompt: str) -> str:
