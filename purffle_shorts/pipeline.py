@@ -842,7 +842,7 @@ class Studio:
                     for lang, v in localize_metadata(self.llm, script, wanted).items():
                         localized_description = final_description(script, credits, s, v["description"], extra)
                         if chapters:
-                            localized_description = (localized_description.rstrip() + "\\n\\n"
+                            localized_description = (localized_description.rstrip() + "\n\n"
                                                       + chapter_description(chapters)).strip()
                         localizations[lang] = {"title": final_title(script, s, v["title"]),
                                                "description": localized_description}
