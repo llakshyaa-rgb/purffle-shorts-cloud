@@ -843,3 +843,16 @@ html, body {
 .growth-track { height: 9px; margin: 0 0 7px; background: var(--well); box-shadow: inset 0 0 0 1px var(--rule); overflow: hidden; }
 .growth-track i { display: block; width: 0; height: 100%; background: var(--ink); transition: width .35s ease; }
 .growth-goal small { color: var(--ink-3); font-size: 11.5px; }
+
+
+/* 3D Studio */
+.three-stage { position:relative; width:100%; height:clamp(280px,55vw,520px); overflow:hidden; border-radius:5px; background:#101820; }
+#three-canvas { display:block; width:100%; height:100%; touch-action:none; cursor:grab; }
+#three-canvas:active { cursor:grabbing; }
+.three-overlay { position:absolute; inset:0; display:grid; place-items:center; color:#aebdca; font:500 13px var(--mono); pointer-events:none; }
+.three-overlay[hidden] { display:none; }
+.three-controls { align-items:center; flex-wrap:wrap; }
+.three-parts { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.three-parts span { background:var(--well); border:1px solid var(--rule); padding:7px 10px; border-radius:4px; font-size:12px; }
+.three-parts b { color:var(--tally); font:500 10px var(--mono); margin-right:5px; }
+@media(max-width:760px) { .three-stage { height:330px; } }
