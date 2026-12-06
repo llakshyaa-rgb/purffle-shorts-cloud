@@ -231,7 +231,8 @@ async function build3D() {
 }
 async function mount3D(plan) {
   const THREE = await loadThree();
-  if (active3D?.renderer) active3D.renderer.dispose();
+  if (active3D?.raf) cancelAnimationFrame(active3D.raf);
+  if (active3D?.renderer) { active3D.renderer.dispose(); active3D.renderer.forceContextLoss?.(); }
   const canvas = $("#three-canvas"), overlay = $("#three-overlay");
   overlay.hidden = true;
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#101820");
@@ -262,8 +263,10 @@ async function mount3D(plan) {
   for (const [index, item] of plan.objects.entries()) {
     const dims = Array.isArray(item.size) ? item.size : [1,1,1];
     const mesh = new THREE.Mesh(shapeGeometry(item.shape, dims), mat(/^#[0-9a-f]{6}$/i.test(item.color||"") ? item.color : "#8aa5bd"));
-    mesh.position.set(...(item.position||[0,0,0]).map(v=>Math.max(-5,Math.min(5,Number(v)||0))));
-    mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.finalPosition = mesh.position.clone();
+    mesh.position.set(...(item.position||[0,0,0]).map(v=>Math.max(-5,Math.min(5,Number.isFinite(Number(v))?Number(v):0))));
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.home = mesh.position.clone();
+    const explode = Array.isArray(item.explode) && item.explode.length === 3 ? item.explode : [0,.5,0];
+    mesh.userData.explode = new THREE.Vector3(...explode.map(v=>Math.max(-3,Math.min(3,Number.isFinite(Number(v))?Number(v):0))));
     mesh.userData.label = String(item.label || item.id || "Component").slice(0,48);
     group.add(mesh); parts.push(mesh);
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({color:0xc5e7ff, transparent:true, opacity:.16}));
@@ -272,15 +275,16 @@ async function mount3D(plan) {
   // Product label tags stay readable as HTML overlays, rather than being baked into geometry.
   const labels = $("#3d-parts");
   labels.innerHTML = `<div class="three-parts">${parts.map((p,i)=>`<span><b>${String(i+1).padStart(2,"0")}</b> ${esc(p.userData.label)}</span>`).join("")}</div><p class="hint">Geometry is procedural and illustrative; it is not a verified engineering CAD model.</p>`;
-  let frame=0, playing=false, drag=false, px=0, py=0, yaw=.35, pitch=.28, zoom=1;
+  let frame=0, playing=false, startTime=0, drag=false, px=0, py=0, yaw=.35, pitch=.28, zoom=1;
+  const cameraMotion=["orbit","push_in","pull_out","pan_left","pan_right","static"].includes(plan.camera_motion)?plan.camera_motion:"orbit";
   const resize=()=>{const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
-  const positionCamera=()=>{const r=9/zoom;camera.position.set(Math.sin(yaw)*r,Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4)),Math.cos(yaw)*r);camera.lookAt(0,0,0);};
-  const render=()=>{if(!canvas.isConnected)return;resize();if(playing){frame=Math.min(1,frame+.006);parts.forEach((p,i)=>{const target=p.userData.finalPosition.clone();const outward=target.clone().add(new THREE.Vector3((i%2?1:-1)*.24, .12+(i%3)*.06, (i%2?-.2:.2)));p.position.lerpVectors(target,outward,Math.sin(frame*Math.PI));p.rotation.y=Math.sin(frame*Math.PI)*.12;});if(frame>=1)playing=false;}positionCamera();renderer.render(scene,camera);active3D.raf=requestAnimationFrame(render);};
+  const positionCamera=progress=>{let r=9/zoom,x=Math.sin(yaw)*r,z=Math.cos(yaw)*r,y=Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4));if(playing){const e=progress*progress*(3-2*progress);if(cameraMotion==="orbit")x+=Math.sin(progress*Math.PI*2)*1.6;else if(cameraMotion==="push_in")r*=1-.22*e;else if(cameraMotion==="pull_out")r*=1+.28*e;else if(cameraMotion==="pan_left")x-=2*e;else if(cameraMotion==="pan_right")x+=2*e;}camera.position.set(x,y,z);camera.lookAt(0,0,0);};
+  const render=now=>{if(!canvas.isConnected||!active3D)return;resize();let progress=0;if(playing){progress=Math.min(1,(now-startTime)/6000);const eased=progress*progress*(3-2*progress);parts.forEach(p=>{const amount=Math.sin(eased*Math.PI/2);p.position.copy(p.userData.home).addScaledVector(p.userData.explode,amount);p.rotation.y=Math.sin(eased*Math.PI)*.16;});if(progress>=1)playing=false;}positionCamera(progress);renderer.render(scene,camera);active3D.raf=requestAnimationFrame(render);};
   canvas.onpointerdown=e=>{drag=true;px=e.clientX;py=e.clientY;canvas.setPointerCapture(e.pointerId);};
   canvas.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-px)*.008;pitch=Math.max(-.8,Math.min(1.1,pitch+(e.clientY-py)*.006));px=e.clientX;py=e.clientY;};
   canvas.onpointerup=()=>drag=false;canvas.onpointercancel=()=>drag=false;
   canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.55,Math.min(1.8,zoom*(e.deltaY>0?.92:1.08)));};
-  active3D={renderer,scene,camera,parts,play(){frame=0;playing=true;},raf:0};
+  active3D={renderer,scene,camera,parts,play(){parts.forEach(p=>{p.position.copy(p.userData.home);p.rotation.set(0,0,0);});frame=0;playing=true;startTime=performance.now();},raf:0};
   $("#3d-play").disabled=false;$("#3d-record").disabled=false;$("#3d-export-note").textContent="Record a short WebM preview on this device.";
   render();
 }
