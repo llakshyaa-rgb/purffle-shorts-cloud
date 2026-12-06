@@ -911,7 +911,9 @@ def emoji_pops(settings: Settings, events: list[tuple[float, float, str]], total
     playlist = out_dir / "emoji.ffconcat"
     playlist.write_text("\n".join(lines) + "\n")
     cy = CENTER_Y.get(settings.caption_position, CENTER_Y["center"])
-    y = int(settings.height * cy - settings.unit * 0.21 - canvas / 2)
+    # Keep the emoji closer to the caption band so it is visibly associated with the
+    # spoken beat instead of floating too high in the upper half of a vertical frame.
+    y = int(settings.height * (cy + 0.06) - settings.unit * 0.21 - canvas / 2)
     log.info("Emoji: %d", len(images))
     return playlist, (settings.width - canvas) // 2, max(0, y)
 
