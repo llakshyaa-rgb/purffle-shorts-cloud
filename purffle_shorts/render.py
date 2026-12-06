@@ -44,8 +44,9 @@ def _grade(settings: Settings) -> str:
 
 
 def _encode_args(settings: Settings, final: bool) -> list[str]:
-    if not final:  # intermediates are decoded again at once: encode them as fast as possible, visually lossless
-        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "15", "-pix_fmt", "yuv420p"]
+    if not final:  # intermediates are decoded again at once; mobile uses a lighter encode to reduce heat and time
+        android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
+        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20" if android else "15", "-pix_fmt", "yuv420p"]
     enc = settings.video_encoder
     if enc == "auto":
         enc = "h264_videotoolbox" if sys.platform == "darwin" and ffmpeg.has_encoder("h264_videotoolbox") else "libx264"
@@ -484,7 +485,9 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
         return ["-filter_complex_threads", "1", *inputs, "-filter_complex", ";".join(f), "-map", "[vout]", "-map", f"{audio_i}:a",
                 *encode, "-r", str(F), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-t", f"{total:.3f}", "-movflags", "+faststart", str(out.resolve())]
-    encode = _encode_args(settings, final=True)
+    encode_settings = (replace(settings, video_encoder="libx264", preset="ultrafast", crf=max(settings.crf, 24))
+                       if android else settings)
+    encode = _encode_args(encode_settings, final=True)
     try:
         ffmpeg.run(args(encode), label="final render", cwd=work, progress=progress, duration=total)
     except ffmpeg.FFmpegError as error:
