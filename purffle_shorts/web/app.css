@@ -362,8 +362,8 @@ details.more > summary + * { margin-top: 12px; }
 .status-pill.done { color: var(--ok); } .status-pill.failed { color: var(--bad); }
 .status-pill.queued, .status-pill.cancelled { color: var(--ink-3); }
 .log { margin: 0; max-height: 220px; overflow: auto; font: 11.5px/1.55 var(--mono); color: var(--ink-2); background: var(--well);
-  border-radius: var(--r-sm); padding: 10px 12px; white-space: pre-wrap; word-break: break-word;
-.log-line { display: block; } border: 1px solid var(--rule); }
+  border-radius: var(--r-sm); padding: 10px 12px; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--rule); }
+.log-line { display: block; }
 .err { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
 
 /* ---------- library: a contact sheet ---------- */
