@@ -439,7 +439,7 @@ function applyJobs(jobs) {
   // A draft that finished while this page was closed or reloading still belongs in the editor.
   const cj = currentCreateJob();
   if (cj && cj.kind === "draft" && cj.status === "done" && !S.createJob.loaded) finished(cj);
-  if (S.view === "queue") drawJobs();
+  if (S.view === "queue") updateQueueLive();
   if (S.view === "create") drawLive();
 }
 
@@ -1217,6 +1217,47 @@ function viewQueue() {
   $("#main").innerHTML = `${head("queue", "Queue", "Recent jobs at a glance. Older runs and their full logs stay available when you need them.")}<div class="queue-tools"><span class="hint">Showing the latest 7 jobs</span><button class="btn ghost" type="button" data-job-history>${I.doc}See more past logs</button></div><div class="jobs" id="jobs"></div>`;
   drawJobs();
 }
+function updateQueueLive() {
+  const box = $("#jobs");
+  if (!box) return;
+  const cards = new Map($("[data-job-card]", box).map(card => [Number(card.dataset.jobCard), card]));
+  // Only rebuild when the queue's structure changes (new/removed jobs or a status transition).
+  // Normal SSE progress/log events update existing nodes in place, preventing the log pane from flashing.
+  if (cards.size !== S.jobs.length || S.jobs.some(j => {
+    const card = cards.get(j.id);
+    return !card || card.dataset.jobStatus !== j.status;
+  })) {
+    drawJobs();
+    return;
+  }
+  for (const j of S.jobs) {
+    const card = cards.get(j.id);
+    const log = $(".log", card);
+    if (log) {
+      const next = (j.log || []).join("\n") || "…";
+      if (log.textContent !== next) {
+        const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+        log.textContent = next;
+        if (wasAtBottom) log.scrollTop = log.scrollHeight;
+      }
+    }
+    const fill = $(".pbar i", card);
+    if (fill) fill.style.width = `${j.status === "failed" ? 100 : j.pct}%`;
+    const stage = (STAGES.find(([key]) => key === j.stage) || [0, j.stage])[1];
+    const small = $(".t small", card);
+    if (small) {
+      const running = j.status === "running";
+      const took = j.started ? Math.round(((j.finished || Date.now() / 1000) - j.started)) : null;
+      small.innerHTML = `<span class="status-pill ${esc(j.status)}">${esc(j.status)}</span>${running && stage ? ` · ${esc(stage)}` : ""}${running ? ` · ${esc(progressText(j))}` : ""}${running && j.message ? ` · ${esc(j.message)}` : ""}${took != null ? ` · ${fmtSec(took)}` : ""}`;
+    }
+    const timeline = $(".timeline", card);
+    if (timeline && j.status === "running") {
+      const idx = STAGES.findIndex(([key]) => key === j.stage);
+      timeline.innerHTML = STAGES.map(([key, label], n) => `<span class="${n < idx ? "done" : n === idx ? "now" : ""}">${label}</span>`).join("");
+    }
+  }
+}
+
 function drawJobs() {
   const box = $("#jobs");
   if (!box) return;
@@ -1229,7 +1270,7 @@ function drawJobs() {
     const open = running || openLogs.has(j.id);
     const took = j.started ? Math.round(((j.finished || Date.now() / 1000) - j.started)) : null;
     const stage = (STAGES.find(([k]) => k === j.stage) || [0, j.stage])[1];
-    return `<div class="job ${j.status}">
+    return `<div class="job ${j.status}" data-job-card="${j.id}" data-job-status="${j.status}">
       <div class="job-top"><span class="jid">#${String(j.id).padStart(3, "0")}</span><span class="kind">${KIND_ICON[j.kind] || I.film}</span>
         <div class="t"><b>${esc(r.title || j.label)}</b><small><span class="status-pill ${j.status}">${j.status}</span>${running && stage ? ` · ${esc(stage)}` : ""}${running ? ` · ${esc(progressText(j))}` : ""}${running && j.message ? ` · ${esc(j.message)}` : ""}${took != null ? ` · ${fmtSec(took)}` : ""}</small></div>
         <span class="acts">${j.status === "queued" || running ? `<button class="btn ghost sm" type="button" data-cancel="${j.id}">Cancel</button>` : ""}
