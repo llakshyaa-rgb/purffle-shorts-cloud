@@ -1,5 +1,3 @@
-import os
-
 from pathlib import Path
 
 from purffle_shorts.config import Settings
