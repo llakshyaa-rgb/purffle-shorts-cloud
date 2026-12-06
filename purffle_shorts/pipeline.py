@@ -827,14 +827,14 @@ class Studio:
             (folder / "captions.srt").write_text(srt(chunks), encoding="utf-8")
 
             title = final_title(script, s)
-            chapters = longform_chapters(script, timeline, info[\"duration\"])
-            if chapters:
-                description = (description.rstrip() + \"\\n\\n\" + chapter_description(chapters)).strip()
-                log.info(\"YouTube chapters: %d\", len(chapters))
             # Twemoji has its own attribution requirement, independent of stock-footage
             # credits. Add it whenever emoji artwork was actually rendered.
             extra = [EMOJI_CREDIT] if plan.emoji else []
             description = final_description(script, credits, s, extra=extra)
+            chapters = longform_chapters(script, timeline, info["duration"])
+            if chapters:
+                description = (description.rstrip() + "\n\n" + chapter_description(chapters)).strip()
+                log.info("YouTube chapters: %d", len(chapters))
             localizations = {}
             wanted = [x for x in s.localize_metadata if x != s.language]
             if wanted and self.llm is not None and not s.offline:
@@ -978,6 +978,7 @@ class Studio:
                 "llm": writer, "score": script.score, "rubric": script.rubric, "review": script.review,
                 "search_keywords": pick.keywords, "localizations": localizations, "cover_at": round(cover_at, 2),
                 "cast": script.cast,
+                "chapters": chapters,
                 "voice": f"{speech.engine}:{speech.voice}", "timing": speech.timing,
                 "visual_coverage_percent": visual_coverage,
                 "visual_matched_shots": visual_real, "visual_real_shots": visual_real,
