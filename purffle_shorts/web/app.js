@@ -1271,7 +1271,8 @@ function updateQueueLive() {
     const timeline = $(".timeline", card);
     if (timeline && j.status === "running") {
       const idx = STAGES.findIndex(([key]) => key === j.stage);
-      timeline.innerHTML = STAGES.map(([key, label], n) => `<span class="${n < idx ? "done" : n === idx ? "now" : ""}">${label}</span>`).join("");
+      const nextTimeline = STAGES.map(([key, label], n) => `<span class="${n < idx ? "done" : n === idx ? "now" : ""}">${label}</span>`).join("");
+      if (timeline.innerHTML !== nextTimeline) timeline.innerHTML = nextTimeline;
     }
   }
 }
