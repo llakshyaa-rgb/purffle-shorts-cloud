@@ -617,6 +617,40 @@ def word_count(text: str, language: str = "en") -> int:
     return len(text.split())
 
 
+def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_seconds: float) -> Script:
+    """Rewrite an AI-generated script to the measured target runtime while preserving its format and story."""
+    target = max(1, int(settings.target_seconds))
+    target_words = max(12, round(max(1, target - 1.0) * WORDS_PER_SECOND))
+    cast = ", ".join(script.cast) if script.cast else "No named cast"
+    system = (
+        "You are a precise script editor. Return one complete JSON object matching the supplied schema. "
+        "Rewrite the supplied video script to the requested spoken runtime. Preserve its topic, selected format, "
+        "central premise, factual accuracy, key plot events, character identities and satisfying ending. "
+        "Do not pad, repeat, add filler, or change fiction into facts. Make the spoken narration fit the word budget. "
+        "Keep scene order and use enough distinct visual beats. Every scene must have non-empty narration, "
+        "a matching English search_query and a specific English image_prompt. "
+        "For multi-speaker scripts preserve speaker labels and cast identities; dialogue must remain natural. "
+        "For factual scripts do not invent evidence, statistics or sources."
+    )
+    user = (
+        f"FORMAT: {script.style} — {STYLES.get(script.style, script.style)}\\n"
+        f"TARGET TOTAL VIDEO LENGTH: {target} seconds.\\n"
+        f"MEASURED CURRENT VOICE LENGTH: {actual_seconds:.1f} seconds.\\n"
+        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (this is the main constraint).\\n"
+        f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}.\\n"
+        f"CAST (preserve exactly): {cast}.\\n\\n"
+        "CURRENT SCRIPT JSON:\\n" + json.dumps(script.to_dict(), ensure_ascii=False)
+        + "\\n\\nReturn the corrected complete script now. Do not explain the edits."
+    )
+    data = llm.complete_json(system, user, SCRIPT_SCHEMA,
+                             max_tokens=5000 if script.style == "longform" else 4000, temperature=0.25)
+    fitted = normalize(data, script.topic, script.style, script.language)
+    fitted.score = None
+    fitted.rubric = {}
+    fitted.review = ["Automatically adjusted to the requested runtime; previous Script Doctor score cleared."]
+    return fitted
+
+
 def write_script(llm, subject: str, settings: Settings, *, source: str = "niche",
                  avoid: list[str] | None = None, context: str = "", style: str | None = None,
                  insights: str = "", keywords: str = "", creative_brief: str = "") -> Script:
