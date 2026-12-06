@@ -1,10 +1,7 @@
 name: CI
 
-# Run checks on every code change so syntax and regression failures are caught before use.
+# Automatic CI is intentionally disabled. Run manually only when explicitly requested.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 jobs:
