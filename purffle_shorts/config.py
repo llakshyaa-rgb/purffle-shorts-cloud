@@ -117,7 +117,7 @@ class Settings:
     topic_sources: list[str] = field(default_factory=lambda: ["niche"])  # niche,search,trending,wikipedia,reddit,file
     topics_file: str = "topics.txt"
     trends_geo: str = "US"
-    style: str = "auto"               # auto|facts|story|listicle|myth|quiz|motivational|news|explainer|dialogue|chat
+    style: str = "auto"               # auto|story|fantasy|mystery|adventure|comedy|dialogue|chat|reddit|gaming|facts|explainer|quiz|myth|listicle|motivational|news|whatif|longform
     language: str = "en"
     target_seconds: int = 40
     channel_name: str = "PurffleStudios"
