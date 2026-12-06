@@ -389,6 +389,9 @@ class Studio:
                         log.info("YouTube search phrases: %s", "; ".join(keywords[:4]))
                 except Exception as e:
                     log.warning("SEO suggestions unavailable; continuing without them: %s", redact(e))
+            # Keep the selected search phrases on the Topic as well as in the prompt so
+            # metadata and upload analytics record the exact phrases actually supplied.
+            pick.keywords = list(keywords)
             script = write_script(self.llm, pick.subject, s, source=pick.source, avoid=self.history.recent_titles(),
                                   context=pick.context, style=style, insights=insights,
                                   keywords=seo.keywords_block(keywords), creative_brief=creative_brief)
