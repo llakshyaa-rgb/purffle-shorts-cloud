@@ -1234,10 +1234,19 @@ function updateQueueLive() {
     const card = cards.get(j.id);
     const log = $(".log", card);
     if (log) {
-      const next = (j.log || []).join("\n") || "…";
+      const nextLines = j.log || [];
+      const next = nextLines.join("\n") || "…";
       if (log.textContent !== next) {
         const wasAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-        log.textContent = next;
+        const oldLines = log.textContent === "…" ? [] : log.textContent.split("\n");
+        const isAppend = oldLines.length <= nextLines.length
+          && oldLines.every((line, index) => line === nextLines[index]);
+        if (isAppend) {
+          const added = nextLines.slice(oldLines.length).join("\n");
+          if (added) log.append(document.createTextNode((oldLines.length ? "\n" : "") + added));
+        } else {
+          log.textContent = next;
+        }
         if (wasAtBottom) log.scrollTop = log.scrollHeight;
       }
     }
@@ -1248,7 +1257,8 @@ function updateQueueLive() {
     if (small) {
       const running = j.status === "running";
       const took = j.started ? Math.round(((j.finished || Date.now() / 1000) - j.started)) : null;
-      small.innerHTML = `<span class="status-pill ${esc(j.status)}">${esc(j.status)}</span>${running && stage ? ` · ${esc(stage)}` : ""}${running ? ` · ${esc(progressText(j))}` : ""}${running && j.message ? ` · ${esc(j.message)}` : ""}${took != null ? ` · ${fmtSec(took)}` : ""}`;
+      const summary = `<span class="status-pill ${esc(j.status)}">${esc(j.status)}</span>${running && stage ? ` · ${esc(stage)}` : ""}${running ? ` · ${esc(progressText(j))}` : ""}${running && j.message ? ` · ${esc(j.message)}` : ""}${took != null ? ` · ${fmtSec(took)}` : ""}`;
+      if (small.innerHTML !== summary) small.innerHTML = summary;
     }
     const timeline = $(".timeline", card);
     if (timeline && j.status === "running") {
