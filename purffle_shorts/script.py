@@ -311,7 +311,7 @@ Audience: {settings.audience}
 Language: {lang} for narration, title, hook_text, cast and description. search_query and image_prompt are ALWAYS English.
 
 {ctx}{ins}{brief}{hybrid_rules}{avoid_block}Rules:
-- HARD LENGTH TARGET: write about {words} spoken words for a {settings.target_seconds}-second video. Treat this as a requirement, not a loose suggestion; do not finish early after making the point. The measured voice duration should land close to the requested duration. Aim for {n_scenes} scenes; acceptable range is {scene_count_bounds(style, settings.target_seconds)[0]}–{scene_count_bounds(style, settings.target_seconds)[1]}. Scene count is a real visual-editing requirement, not a suggestion to ignore. For a 30–60 second Short, do NOT compress the entire script into 3–5 oversized scene boxes. Use roughly one scene per 2–3 seconds where the narration supports it: usually one sentence or one compact spoken beat per scene. Keep the full narration length; divide it across more scenes instead of cutting text. Each scene needs its own specific visible action, evidence, reaction, transition, or payoff. Do not create empty/filler scenes, split every clause mechanically, or combine distinct visual beats into one box.
+- HARD LENGTH TARGET: write about {words} spoken words for a {settings.target_seconds}-second video. Treat this as a requirement, not a loose suggestion; do not finish early after making the point. The measured voice duration should land close to the requested duration. Aim for {n_scenes} scenes; acceptable range is {scene_count_bounds(style, settings.target_seconds)[0]}–{scene_count_bounds(style, settings.target_seconds)[1]}. Scene count is a real visual-editing requirement, not a suggestion to ignore. {"For long-form, use roughly one meaningful visual beat per 6–12 seconds, with chapter-level progression and enough shots to cover the full narration." if style == "longform" else "For a 30–60 second Short, do NOT compress the entire script into 3–5 oversized scene boxes. Use roughly one scene per 2–3 seconds where the narration supports it: usually one sentence or one compact spoken beat per scene."} Keep the full narration length; divide it across more scenes instead of cutting text. Each scene needs its own specific visible action, evidence, reaction, transition, or payoff. Do not create empty/filler scenes, split every clause mechanically, or combine distinct visual beats into one box.
 {_format_rules(style, settings.target_seconds)}- For fantasy scenes, use speaker A–F as real character attribution, not a single narrator placeholder; map each letter to the matching cast entry. Every fantasy image_prompt must start with a reusable character identity line and a separate exact-shot line. Keep every named character recognizable whenever they reappear, with story-specific identity details; show physical action, meaningful reactions, and consequences in consecutive shots. Pixabay may provide reference candidates but is not an AI image generator. Prefer the configured AI image provider for original reference portraits; never substitute unrelated stock people for original characters. Keep the central conflict resolved before an optional sequel tease.
 - Scene 1 is the hook: make a specific, vivid opening that stops the scroll in under 2 seconds. NEVER default to "Did you know?" or repeat a generic hook formula. Vary openings naturally: an unusual concrete detail, a counterintuitive claim, a vivid moment, a sharp question, a tiny mystery, or a direct scene-setting line. Use "Did you know?" only when it is genuinely the best fit, and never in consecutive/recent videos if avoid titles or insights suggest it was used.
 - FACTUAL OPENING (mandatory for facts, myth, quiz, explainer, news, and listicle): do not begin with a disconnected fact dump. In the first one or two spoken lines, establish the claim, common belief, surprising contradiction, or real-world question that makes this topic worth checking. Give the viewer a reason to care or a clear question to resolve, then deliver the evidence. Example structure, not wording to copy: "People say X — but does the evidence actually support it?" / "This sounds impossible, so let's check what really happens." Make the claim specific, avoid vague "you won't believe this" bait, and never imply a fact is false unless the evidence supports that. For rapid-fire facts, use one brief framing hook that connects the facts under a clear question or surprising theme.
@@ -376,7 +376,7 @@ Language: {lang} for narration, title, hook_text, cast and description. search_q
 - title: max 60 characters, curiosity-driven but honest, no hashtags, no quotes.
 - hook_text: max 6 words shown on screen during the first seconds.
 - description: 2-3 sentences plus one question that invites comments. No hashtags.
-- hashtags: at least 5 distinct, highly relevant hashtags plus #shorts. Avoid generic spam. tags: 8-15 search keywords.
+- hashtags: {"at least 5 distinct, highly relevant hashtags; do NOT include #shorts" if style == "longform" else "at least 5 distinct, highly relevant hashtags plus #shorts"}. Avoid generic spam. tags: 8-15 search keywords.
 - GAMING TOPICS: when the subject concerns a video game, make the exact game unmistakable in the title, narration context, search_query and image_prompt. Use game-specific characters, locations, mechanics, items or events only when they genuinely belong to that game; never mix franchises or invent official lore, updates, patch notes, statistics, developer quotes or player records. For fictional fan scenarios, label them as imagined rather than official canon.
 - GAMING FORMAT VARIETY: gaming videos can be lore stories, character backstories, mysteries, easter-egg hunts, funny player situations, boss/quest stories, mechanics explained, challenge stories, world-building or verified gaming news. Do not turn every gaming video into a facts list or generic game review. Choose the format that best fits the actual idea.
 - GAMING VISUALS: search_query and image_prompt must name the exact game or clearly identifiable in-game subject. Prefer relevant gameplay-like scenes, environments, characters and UI-free cinematic compositions. Do not invent a fake screenshot or display unrelated game footage as if it came from the named title.
@@ -924,8 +924,7 @@ def review_prompt(script: Script, settings: Settings, rewrite: bool, checks: lis
     words, n_scenes = scene_plan(script.style, settings.target_seconds)
     lang = LANGUAGES.get(script.language, script.language)
     draft = {k: v for k, v in script.to_dict().items() if k not in ("style", "language", "score", "review", "rubric")}
-    system = ("You are a ruthless YouTube Shorts retention editor. You know that viewers decide in 1-2 "
-              "seconds and swipe away at any slow moment. You reply with a single JSON object and nothing else.")
+    system = ("You are an expert long-form YouTube story editor. Protect structure, depth, clarity and retention across the entire video. " if script.style == "longform" else "You are a ruthless YouTube Shorts retention editor. You know that viewers decide in 1-2 seconds and swipe away at any slow moment. ") + "You reply with a single JSON object and nothing else."
     rubric = "\n".join(f"- {k}: {why}" for k, (_, why) in RUBRIC.items())
     found = ("Automatic checks already found:\n" + "\n".join(f"- {c}" for c in checks) + "\n") if checks else ""
     learning = (
@@ -977,7 +976,7 @@ Creative-quality requirements:
 - Do not imitate a named creator's exact wording, characters, plot, or signature phrases. Learn only broad craft principles: visual specificity, clear cause-and-effect, emotional reactions, and satisfying standalone payoffs.
 Format rules to keep:
 {_format_rules(script.style, settings.target_seconds)}""" if rewrite else 'Return only "rubric" and "issues".')
-    user = f"""Review this YouTube Short script ({STYLES[script.style]}).
+    user = f"""Review this {"long-form YouTube video" if script.style == "longform" else "YouTube Short"} script ({STYLES[script.style]}).
 
 {learning}{json.dumps(draft, ensure_ascii=False, indent=1)}
 
@@ -1017,7 +1016,7 @@ def _enforce_story_payoff(llm, script: Script, settings: Settings,
     system, user = review_prompt(script, settings, rewrite=True, checks=forced_checks,
                                      channel_insights=channel_insights)
     try:
-        data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=5000, temperature=REVIEW_TEMPERATURE)
+        data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=9000 if script.style == "longform" else 5000, temperature=REVIEW_TEMPERATURE)
         if not isinstance(data.get("script"), dict):
             return script, score, rubric, issues
         candidate = normalize(data["script"], script.topic, script.style, script.language)
@@ -1070,7 +1069,7 @@ def review_script(llm, script: Script, settings: Settings, insights: str = "") -
         system, user = review_prompt(best, settings, rewrite=True, checks=lint_script(best, settings),
                                      channel_insights=insights)
         try:
-            data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=5000, temperature=REVIEW_TEMPERATURE)
+            data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=9000 if script.style == "longform" else 5000, temperature=REVIEW_TEMPERATURE)
         except Exception as e:
             log.warning("Script Doctor skipped: %s", e)
             break
