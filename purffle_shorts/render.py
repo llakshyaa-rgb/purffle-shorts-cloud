@@ -551,7 +551,7 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
         # CRF 24 is a practical speed/size trade-off for phone-rendered 1080p video.
         top = replace(settings, video_encoder="libx264", preset="ultrafast", crf=max(settings.crf, 24))
     if background is not None:
-        top = replace(settings, resolution=split_sizes(settings)[0])
+        top = replace(top, resolution=split_sizes(settings)[0])
     workers = max(1, min(2, len(media)))  # mobile-safe: concurrent FFmpeg processes can exhaust native memory and crash
     # FFmpeg's -progress stream reports encoded media time while each shot is being built.
     # Aggregate the concurrent shot fractions so the Studio bar moves during long individual shots.
@@ -568,7 +568,7 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
                 for i, (m, L) in enumerate(zip(media, lengths))]
         bg_fut = None
         if background is not None:
-            bottom = replace(settings, resolution=split_sizes(settings)[1])
+            bottom = replace(top, resolution=split_sizes(settings)[1])
             slot = len(media)
             bg_fut = ex.submit(prepare_segment, background, total, 99, bottom, work,
                                lambda frac: segment_update(slot, frac))
