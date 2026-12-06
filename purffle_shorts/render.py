@@ -130,7 +130,13 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
             # coordinates so the floating motion never exposes an edge or asks FFmpeg for negatives.
             x = f"max(0,min({available_x},{base_x}+{available_x}*0.055*sin(on*0.035)))"
             y = f"max(0,min({available_y},{base_y}+{available_y}*0.06*sin(on*0.027)))"
-            vf = (f"scale={2 * W}:{2 * H}:force_original_aspect_ratio=increase,crop={2 * W}:{2 * H},"
+            android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
+            # A 2x full-frame zoompan source makes every 1080x1920 frame needlessly expensive
+            # on mobile. 1.25x still leaves enough room for the 1.13 zoom and gentle pans.
+            motion_scale = 1.25 if android else 2.0
+            motion_w = max(W, int(W * motion_scale) // 2 * 2)
+            motion_h = max(H, int(H * motion_scale) // 2 * 2)
+            vf = (f"scale={motion_w}:{motion_h}:force_original_aspect_ratio=increase,crop={motion_w}:{motion_h},"
                   f"zoompan=z='{zoom}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={F},setsar=1{grade}")
             ffmpeg.run(["-i", str(item.path), "-vf", vf, *enc, "-frames:v", str(frames), str(out)],
                        label=f"segment {idx} (ken burns)", progress=progress, duration=seconds)
@@ -537,6 +543,10 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
     lengths = segment_lengths(scene_durations, T, joins)
     report = progress or (lambda frac: None)
     top = settings
+    if android := bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA")):
+        # Avoid slow quality presets and transition retries on mobile. Keep full output resolution;
+        # CRF 24 is a practical speed/size trade-off for phone-rendered 1080p video.
+        top = replace(settings, video_encoder="libx264", preset="ultrafast", crf=max(settings.crf, 24))
     if background is not None:
         top = replace(settings, resolution=split_sizes(settings)[0])
     workers = max(1, min(2, len(media)))  # mobile-safe: concurrent FFmpeg processes can exhaust native memory and crash
