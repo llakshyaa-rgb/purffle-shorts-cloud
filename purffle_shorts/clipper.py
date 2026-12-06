@@ -996,7 +996,10 @@ def make_clips(studio, src: str, *, count: int = 3, crop: str = "center", upload
                                           "detected_text": native_context.get("texts", [])},
                         "language": s.language, "source": "clip", "style": "clip", "clip_of": src,
                         "clip_start": round(plan.start, 2), "clip_end": round(plan.end, 2),
-                        "score": plan.score, "review": [plan.reason] if plan.reason else [],
+                        # Keep heuristic/native visual ranking in clip_ideas.json, but do not
+                        # present it as an AI/script quality score in the video's main metadata.
+                        "score": plan.score if llm is not None and analysis_mode == "multimodal-ranked" else None,
+                        "review": [plan.reason] if plan.reason else [],
                         "duration": round(out["duration"], 2), "resolution": f"{s.width}x{s.height}",
                         "llm": llm.label if llm else "offline", "created_at": now_iso(), "cover_at": round(cover_at, 2)}
                 (folder / "metadata.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
