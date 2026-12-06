@@ -1259,7 +1259,7 @@ function updateQueueLive() {
       }
     }
     const fill = $(".pbar i", card);
-    if (fill) fill.style.width = `${j.status === "failed" ? 100 : j.pct}%`;
+    if (fill) { fill.dataset.w = j.status === "failed" ? 100 : j.pct; fill.style.width = `${fill.dataset.w}%`; }
     const stage = (STAGES.find(([key]) => key === j.stage) || [0, j.stage])[1];
     const small = $(".t small", card);
     if (small) {
