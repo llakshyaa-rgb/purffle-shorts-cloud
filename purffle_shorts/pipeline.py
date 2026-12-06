@@ -533,15 +533,9 @@ class Studio:
             else:
                 validate_short_runtime(total, target)
 
-            # Use the selected voice's measured duration. Do not spend extra model calls
-            # rewriting a coherent story just to hit an arbitrary runtime target.
+            # Captions, visuals and rendering now use the measured final voice track.
+            # The requested runtime has already been enforced above.
             best_script, best_speech, best_total = script, speech, total
-            runtime_delta = abs(total - target)
-            if runtime_delta > DURATION_TOLERANCE_SECONDS:
-                log.info(
-                    "Keeping the complete story at %.1fs (requested %ss); runtime is informational, not a publish blocker.",
-                    total, target,
-                )
 
             chat = script.style == "chat"
             timeline = scene_timeline([sc.narration for sc in script.scenes], speech.words, total, s.language,
