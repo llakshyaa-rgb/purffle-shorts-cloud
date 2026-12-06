@@ -63,7 +63,9 @@ def trimmed_voice_duration(duration: float, silences: list[tuple[float, float]],
 
 def trim_trailing_voice_silence(speech: tts.Speech, work: Path) -> None:
     """Trim long encoder/TTS tail silence so the visual ending follows the final spoken word."""
-    if not speech.words or speech.duration <= 0:
+    # Silent mode deliberately has no spoken waveform. Every sample is silence, so
+    # silencedetect would mistake the entire preview track for trailing dead air.
+    if speech.engine == "silent" or not speech.words or speech.duration <= 0:
         return
     duration_before = speech.duration
     try:
