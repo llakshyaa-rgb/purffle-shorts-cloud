@@ -130,7 +130,7 @@ REVIEW_TEMPERATURE = 0.2  # grading should be repeatable; writing stays creative
 # Conservative starting estimate for spoken narration. The actual pace depends on the
 # selected voice, punctuation, and pauses; pipeline.py measures the rendered TTS and can
 # make a bounded, story-preserving correction before rendering the visuals.
-WORDS_PER_SECOND = 3.0
+WORDS_PER_SECOND = 2.85
 
 
 @dataclass
@@ -663,8 +663,8 @@ def lint_script(script: Script, settings: Settings) -> list[str]:
     """Flag concrete defects only; subjective preferences should not drive rewrites."""
     out: list[str] = []
     def advisory(message: str) -> None:
-        # Kept as an intentional no-op: style preferences are not quality failures.
-        return
+        # Keep non-blocking editing suggestions visible to Script Doctor and review UI.
+        out.append(message)
     lang = script.language.split("-")[0]
     english = lang == "en"
     hook = script.scenes[0].narration if script.scenes else ""
@@ -869,28 +869,9 @@ def lint_script(script: Script, settings: Settings) -> list[str]:
             advisory(f"{fillers} filler words (basically, really, just...) slow the pace.")
         if script.style in FACTUAL_STYLES and not _NUMBER.search(script.narration):
             advisory("No concrete number anywhere; a precise figure can help, but is not mandatory.")
-    # Only actionable defects should trigger a Script Doctor rewrite. The other findings
-    # above are useful editing suggestions, not reasons to hold up a generated video.
-    hard_prefixes = (
-        "Fiction continuity:",
-        "Scene ",  # missing/ unusable visual query or prompt
-        "Scenes ",  # duplicate narration
-        "The ending may not reconnect to the opening",
-        "The final line may leave a vague dangling implication",
-    )
-    return [
-        issue for issue in out
-        if issue.startswith(hard_prefixes)
-        and (
-            issue.startswith("Fiction continuity:")
-            or "no usable visual search query" in issue
-            or "vague visual search" in issue
-            or "specific visual prompt" in issue
-            or "repeat the same narration" in issue
-            or "ending may not reconnect" in issue
-            or "final line may leave" in issue
-        )
-    ]
+    # Return all concrete findings and non-blocking editorial advisories. The caller
+    # decides which findings justify a rewrite; hiding them here made the Script Doctor blind.
+    return out
 
 
 def rubric_score(rubric: dict | None) -> int | None:
