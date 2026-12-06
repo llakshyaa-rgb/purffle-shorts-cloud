@@ -288,22 +288,46 @@ def mix_audio(settings: Settings, voice: Path, total: float, music: Path | None,
     return out
 
 
+def _direct_still_filter(seconds: float, settings: Settings, index: int) -> str:
+    """Build a lightweight Ken Burns filter for a still fed straight into the final render."""
+    W, H, F = settings.width, settings.height, settings.fps
+    frames = max(2, round(seconds * F))
+    motion_w, motion_h = int(W * 1.08) // 2 * 2, int(H * 1.08) // 2 * 2
+    zoom = (f"1.06-0.06*on/{frames}" if index % 2 else f"min(1+0.06*on/{frames},1.06)")
+    return (
+        f"scale={motion_w}:{motion_h}:force_original_aspect_ratio=increase:flags=bicubic,"
+        f"crop={motion_w}:{motion_h},"
+        f"zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+        f"d=1:s={W}x{H}:fps={F},setsar=1,format=yuv420p,"
+        f"trim=duration={seconds:.3f},setpts=PTS-STARTPTS"
+    )
+
+
 def compose(settings: Settings, segments: list[Path], lengths: list[float], voice: Path, total: float,
             plan: OverlayPlan, out: Path, work: Path, music: Path | None, joins: list[bool] | None = None,
             progress: Callable[[float], None] | None = None, effects: Path | None = None,
-            background: Path | None = None, _safe_retry: bool = False, narrator_topic: str = "") -> Path:
+            background: Path | None = None, _safe_retry: bool = False, narrator_topic: str = "",
+            direct_stills: list[MediaItem] | None = None) -> Path:
     """``background``: a segment as long as the video, stacked under the footage (split layout); the
     segments are then the top part of the frame."""
     W, H, F = settings.width, settings.height, settings.fps
     android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
-    T = settings.transition_seconds if settings.transition != "none" and len(segments) > 1 and not android else 0.0
-    if android and settings.transition != "none" and len(segments) > 1:
+    visual_count = len(direct_stills) if direct_stills is not None else len(segments)
+    T = settings.transition_seconds if settings.transition != "none" and visual_count > 1 and not android else 0.0
+    if android and settings.transition != "none" and visual_count > 1:
         log.info("Android render safety: using direct cuts to avoid unstable multi-input xfade graphs and full-video transition retries")
     # ffmpeg runs inside `work` (so the libass paths stay simple): every input must be absolute.
     inputs: list[str] = []
-    for seg in segments:
-        inputs += ["-i", str(Path(seg).resolve())]
-    n = len(segments)
+    if direct_stills is not None:
+        for item, seconds in zip(direct_stills, lengths):
+            if not item.path:
+                raise ValueError("Direct still render requires a local image path for every shot")
+            inputs += ["-loop", "1", "-framerate", str(F), "-t", f"{seconds:.3f}", "-i", str(Path(item.path).resolve())]
+        n = len(direct_stills)
+    else:
+        for seg in segments:
+            inputs += ["-i", str(Path(seg).resolve())]
+        n = len(segments)
     idx = n
     audio_i = idx
     inputs += ["-i", str(mix_audio(settings, voice, total, music, work, effects).resolve())]
@@ -315,7 +339,10 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
 
     f: list[str] = []
     for i in range(n):
-        f.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={F},format=yuv420p[s{i}]")
+        if direct_stills is not None:
+            f.append(f"[{i}:v]{_direct_still_filter(lengths[i], settings, i)}[s{i}]")
+        else:
+            f.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={F},format=yuv420p[s{i}]")
     # Shots of one scene are joined with hard cuts; scenes are joined with transitions.
     groups: list[list[int]] = [[0]]
     for i in range(1, n):
@@ -488,7 +515,10 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
         return ["-filter_complex_threads", "1", *inputs, "-filter_complex", ";".join(f), "-map", "[vout]", "-map", f"{audio_i}:a",
                 *encode, "-r", str(F), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-t", f"{total:.3f}", "-movflags", "+faststart", str(out.resolve())]
-    encode_settings = (replace(settings, video_encoder="libx264", preset="ultrafast", crf=max(settings.crf, 24))
+    # Android keeps the configured CRF (normally 21) instead of forcing a softer CRF 24.
+    # The direct-still path avoids intermediate encodes, so quality no longer needs to be traded
+    # away merely to keep the phone renderable.
+    encode_settings = (replace(settings, video_encoder="libx264", preset="ultrafast")
                        if android else settings)
     encode = _encode_args(encode_settings, final=True)
     try:
@@ -504,7 +534,7 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
             try:
                 return compose(safe_settings, segments, lengths, voice, total, plan, out, work, music,
                                joins=joins, progress=progress, effects=effects, background=background,
-                               _safe_retry=True, narrator_topic=narrator_topic)
+                               _safe_retry=True, narrator_topic=narrator_topic, direct_stills=direct_stills)
             except ffmpeg.FFmpegError as transition_error:
                 log.warning("Transition-preserving retry failed (%s); falling back to cuts",
                             redact(transition_error))
@@ -520,7 +550,7 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
                 plain_settings = replace(safe_settings, transition="none")
                 return compose(plain_settings, segments, plain_lengths, voice, total, plan, out, work, music,
                                joins=None, progress=progress, effects=effects, background=background,
-                               _safe_retry=True, narrator_topic=narrator_topic)
+                               _safe_retry=True, narrator_topic=narrator_topic, direct_stills=direct_stills)
         if encode[1] == "libx264":
             raise
         # Hardware encoders fail on some machines/drivers (busy GPU, unsupported size): use the CPU.
@@ -550,11 +580,18 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
     report = progress or (lambda frac: None)
     top = settings
     if android := bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA")):
-        # Avoid slow quality presets and transition retries on mobile. Keep full output resolution;
-        # CRF 24 is a practical speed/size trade-off for phone-rendered 1080p video.
-        top = replace(settings, video_encoder="libx264", preset="ultrafast", crf=max(settings.crf, 24))
+        # Android fast path keeps the requested resolution/FPS and configured CRF.
+        # Pure still-image jobs are sent directly to one FFmpeg process below, avoiding
+        # one intermediate MP4 encode per shot plus the final full-video re-encode.
+        top = replace(settings, video_encoder="libx264", preset="ultrafast")
     if background is not None:
         top = replace(top, resolution=split_sizes(settings)[0])
+    direct_stills = bool(android and background is None and media
+                         and all(item.kind == "image" and item.path and Path(item.path).is_file()
+                                 for item in media))
+    if direct_stills:
+        log.info("Android Fast Render: %d still shots go straight into one final encode (no per-shot MP4 intermediates)",
+                 len(media))
     # One FFmpeg process at a time on Android: each encoder is already capped at two threads,
     # so parallel segment jobs only compete for CPU, memory bandwidth and thermal headroom.
     workers = 1 if android else max(1, min(2, len(media)))
@@ -567,19 +604,26 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
             segment_progress[slot] = max(segment_progress[slot], min(1.0, frac))
             current = sum(segment_progress) / max(1, len(segment_progress))
         report(SEGMENT_SHARE * current)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(prepare_segment, m, L, i, top, work,
-                          lambda frac, slot=i: segment_update(slot, frac))
-                for i, (m, L) in enumerate(zip(media, lengths))]
-        bg_fut = None
-        if background is not None:
-            bottom = replace(top, resolution=split_sizes(settings)[1])
-            slot = len(media)
-            bg_fut = ex.submit(prepare_segment, background, total, 99, bottom, work,
-                               lambda frac: segment_update(slot, frac))
-        segments = [fu.result() for fu in futs]
-        bg_seg = bg_fut.result() if bg_fut else None
-    report(SEGMENT_SHARE)
+    if direct_stills:
+        # There is no separate segment stage: FFmpeg reads the source images and applies
+        # camera motion, captions, overlays, audio and the final encode in one graph.
+        segments = []
+        bg_seg = None
+        report(SEGMENT_SHARE)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(prepare_segment, m, L, i, top, work,
+                              lambda frac, slot=i: segment_update(slot, frac))
+                    for i, (m, L) in enumerate(zip(media, lengths))]
+            bg_fut = None
+            if background is not None:
+                bottom = replace(top, resolution=split_sizes(settings)[1])
+                slot = len(media)
+                bg_fut = ex.submit(prepare_segment, background, total, 99, bottom, work,
+                                   lambda frac: segment_update(slot, frac))
+            segments = [fu.result() for fu in futs]
+            bg_seg = bg_fut.result() if bg_fut else None
+        report(SEGMENT_SHARE)
     music = pick_music(settings)
     if music:
         log.info("Music: %s", music.name)
@@ -588,9 +632,10 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
         fx = sfx.track(effects, total, work / "effects.wav")
         if fx:
             log.info("Sound effects: %d", len(effects))
-    return compose(settings, segments, lengths, voice, total, plan, out, work, music, joins,
+    return compose(top, segments, lengths, voice, total, plan, out, work, music, joins,
                    progress=lambda frac: report(SEGMENT_SHARE + (1 - SEGMENT_SHARE) * frac), effects=fx,
-                   background=bg_seg, narrator_topic=narrator_topic[:100])
+                   background=bg_seg, narrator_topic=narrator_topic[:100],
+                   direct_stills=media if direct_stills else None)
 
 
 def split_sizes(settings: Settings) -> tuple[tuple[int, int], tuple[int, int]]:
