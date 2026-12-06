@@ -292,11 +292,12 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
     brief = (f"CREATOR CREATIVE DIRECTION (follow unless it conflicts with factual accuracy or safety):\n{creative_brief.strip()[:1000]}\n\n" if creative_brief.strip() else "")
     hybrid_rules = ""
     if style == "auto":
-        hybrid_rules = """AUTO HYBRID — VARIETY FIRST:
+        hybrid_rules = """HYBRID STORY + FACTS QUALITY BAR — VARIETY FIRST:
 - Choose the single best format for this subject before writing: true story, fictional mini-story, mystery, comedy, conversation, adventure, hypothetical scenario, quiz, or factual explanation.
+- Build around ONE clear central question, conflict, mystery or premise; do not turn every topic into a facts list.
 - Do NOT default to facts, statistics, science explanations, countdowns, or myth-busting. Facts are optional and should appear only when they genuinely improve this particular video.
 - A video may be entirely fictional, funny, emotional, suspenseful, conversational, imaginative, or factual. Do not insert a lesson or fact just to make every video educational.
-- Keep one clear premise and a satisfying beginning, development and ending. Match the voice, visuals and pacing to the chosen format.
+- Keep one clear premise and a satisfying beginning, development and ending. Match the voice, visuals aligned with the spoken line, and pacing to the chosen format.
 - If the premise is fictional or hypothetical, make that clear where needed; never present invented events or evidence as real.
 - Never invent statistics, quotes, dates, studies or citations when making factual claims.
 - End with the strongest natural payoff for the chosen format, not a forced fact or generic engagement-bait line.
