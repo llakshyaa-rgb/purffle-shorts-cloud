@@ -944,6 +944,7 @@ class Visuals:
                 ("SYMBOLIC VISUAL METAPHOR:", "symbolic"),
                 ("REAL-WORLD DOCUMENTARY FOOTAGE:", "footage"),
                 ("FANTASY CINEMATIC FOOTAGE:", "footage"),
+                ("GAMEPLAY NATIVE FOOTAGE:", "footage"),
                 ("REALISTIC EDITORIAL PHOTOGRAPH:", "photo"),
             ):
                 if marker in (image_prompt or "").upper():
