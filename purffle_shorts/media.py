@@ -317,7 +317,8 @@ def vivago_image(prompt: str, dest: Path, token: str, version: str = "v1.0-fast"
         tasks = (data.get("result") or {}).get("sub_task_results") or []
         completed = next((item for item in tasks if item.get("task_status") == 1 and item.get("image")), None)
         if completed:
-            return download(completed["image"], dest, timeout=60, max_bytes=30 * 1024 * 1024)
+            download(completed["image"], dest, timeout=60, max_bytes=30 * 1024 * 1024)
+            return dest
         if any(item.get("task_status") in (3, 4) for item in tasks):
             raise RuntimeError("Vivago image generation failed or was rejected")
         time.sleep(2)
