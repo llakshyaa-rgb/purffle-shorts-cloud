@@ -46,7 +46,10 @@ def _grade(settings: Settings) -> str:
 def _encode_args(settings: Settings, final: bool) -> list[str]:
     if not final:  # intermediates are decoded again at once; mobile uses a lighter encode to reduce heat and time
         android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
-        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20" if android else "15", "-pix_fmt", "yuv420p"]
+        args = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20" if android else "15", "-pix_fmt", "yuv420p"]
+        if android:
+            args += ["-threads", "2"]
+        return args
     enc = settings.video_encoder
     if enc == "auto":
         enc = "h264_videotoolbox" if sys.platform == "darwin" and ffmpeg.has_encoder("h264_videotoolbox") else "libx264"
@@ -552,7 +555,9 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
         top = replace(settings, video_encoder="libx264", preset="ultrafast", crf=max(settings.crf, 24))
     if background is not None:
         top = replace(top, resolution=split_sizes(settings)[0])
-    workers = max(1, min(2, len(media)))  # mobile-safe: concurrent FFmpeg processes can exhaust native memory and crash
+    # One FFmpeg process at a time on Android: each encoder is already capped at two threads,
+    # so parallel segment jobs only compete for CPU, memory bandwidth and thermal headroom.
+    workers = 1 if android else max(1, min(2, len(media)))
     # FFmpeg's -progress stream reports encoded media time while each shot is being built.
     # Aggregate the concurrent shot fractions so the Studio bar moves during long individual shots.
     progress_lock = threading.Lock()
