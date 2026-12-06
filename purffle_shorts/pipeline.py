@@ -40,6 +40,7 @@ from .script import (
     review_script,
     translate_script,
     write_script,
+    fit_script_to_runtime,
 )
 from .timing import SceneTiming, caption_chunks, scene_timeline, split_shots, srt, tokenize
 from .topics import Topic, pick_topic
@@ -446,7 +447,8 @@ class Studio:
             else:
                 script, pick, writer = self.draft(topic, source=source, style=style, url=url, document=document,
                                                 creative_brief=creative_brief)
-            return self.produce(script, pick, writer, upload=upload, t0=t0, languages=languages, state=state)
+            return self.produce(script, pick, writer, upload=upload, t0=t0, generated_script=writes,
+                                languages=languages, state=state)
         except (youtube.NotAuthorized, LLMConfigError, KeyboardInterrupt):
             raise  # setup problems stop the run instead of failing every video the same way
         except Cancelled:
@@ -466,6 +468,7 @@ class Studio:
                           seconds=time.time() - t0)
 
     def produce(self, script: Script, pick: Topic, writer: str, *, upload: bool, t0: float | None = None,
+                generated_script: bool = False,
                 languages: list[str] | None = None, media_map: dict[tuple[int, int], MediaItem] | None = None,
                 credits: set[str] | None = None, parent_id: int | None = None, settings: Settings | None = None,
                 state: dict | None = None) -> Result:
@@ -489,6 +492,23 @@ class Studio:
             # Reserve a real, silent closing beat for the CTA instead of laying it over narration.
             end_pad = max(END_PAD, 1.8 if s.end_cta.strip() else END_PAD)
             total = round(speech.duration + end_pad, 3)
+
+            target = max(1, int(s.target_seconds))
+            # AI drafts can miss their requested duration badly even when the prompt contains
+            # a word budget. Correct the actual spoken script once, before downloading footage.
+            # Never rewrite user-edited scripts, imported scripts, or translated copies.
+            if (script.style != "longform" and abs(total - target) > DURATION_TOLERANCE_SECONDS
+                    and generated_script and self.llm is not None):
+                log.warning("Measured voice is %.1fs for a %ss target; requesting one runtime correction", total, target)
+                self._step("script", "Correcting script to measured runtime")
+                script = fit_script_to_runtime(self.llm, script, s, speech.duration)
+                (folder / "script.json").write_text(json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+                correction_work = work / "runtime-correction"
+                correction_work.mkdir(parents=True, exist_ok=True)
+                speech = self._speak(script, correction_work, s)
+                trim_trailing_voice_silence(speech, correction_work)
+                total = round(speech.duration + end_pad, 3)
+                log.info("Runtime correction measured %.1fs (target %ss)", total, target)
 
             # A long-form request must never silently become a Short. Reject a severely
             # under/over-length narration before spending time downloading media and rendering.
