@@ -285,7 +285,7 @@ class StudioServer:
         }
         if p.get("duration"):
             try:
-                duration_cap = 900 if ov.get("style") == "longform" else (300 if ov.get("style") == "fantasy" else 170)
+                duration_cap = 600 if ov.get("style") == "longform" else (300 if ov.get("style") == "fantasy" else 170)
                 ov["target_seconds"] = max(10, min(duration_cap, int(p["duration"])))
             except (TypeError, ValueError):
                 pass
