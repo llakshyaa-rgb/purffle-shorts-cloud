@@ -308,7 +308,7 @@ def vivago_image(prompt: str, dest: Path, token: str, version: str = "v1.0-fast"
         result = http().get(
             "https://www.vivago.ai/api-pub/gw/v3/image/txt2img/async/results",
             headers={"Authorization": f"Bearer {token}"},
-            params={"task_id": task_id}, timeout=20,
+            params={"task_id": task_id, "request_id": str(uuid.uuid4())}, timeout=20,
         )
         raise_for_status(result, "Vivago image result")
         data = result.json()
