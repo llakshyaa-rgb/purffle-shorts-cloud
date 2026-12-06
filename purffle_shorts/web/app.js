@@ -49,6 +49,7 @@ const G = {
 const FORMATS = [
   ["auto", "Auto · Hybrid", "Surprises you with a varied topic and format: stories, mysteries, comedy, conversations, adventures, what-ifs and occasional facts. Facts are not the default."],
   ["fantasy", "Character Film", "A dialogue-led film with a closed speaking cast, consistent character designs, fresh AI keyframes for each camera shot, animated camera movement and cinematic editing. Phoneme-level lip-sync still needs a dedicated model.", true],
+  ["longform", "Long-form Video", "A complete 6–10 minute horizontal YouTube video with chapters, deeper storytelling, more scenes and a proper ending.", true],
 ];
 const MULTI = new Set(["dialogue", "chat", "fantasy"]);
 const STAGES = [["topic", "Topic"], ["script", "Script"], ["review", "Review"], ["voice", "Voice"], ["footage", "Footage"],
@@ -432,7 +433,7 @@ function drawForm() {
     ${sh("03", "Shape and voice")}
     <div class="grid2">
       <div class="field"><label>Language</label>${sel("language", langs.map(([c, n]) => [c, `${n} (${c})`]), f.language)}</div>
-      <div class="field"><label>Length</label><div class="range-row"><button class="btn ghost sm" type="button" data-duration-step="-1" aria-label="Decrease length">−</button><input type="range" min="15" max="${f.style === "fantasy" ? 300 : 170}" step="5" data-f="duration" value="${f.duration}" aria-label="Length in seconds"><button class="btn ghost sm" type="button" data-duration-step="1" aria-label="Increase length">+</button><output id="dur-out">${f.duration >= 60 ? Math.floor(f.duration/60) + "m " + (f.duration%60 ? f.duration%60 + "s" : "") : f.duration+"s"}</output></div></div>
+      <div class="field"><label>Length</label><div class="range-row"><button class="btn ghost sm" type="button" data-duration-step="-1" aria-label="Decrease length">−</button><input type="range" min="15" max="${f.style === "longform" ? 900 : f.style === "fantasy" ? 300 : 170}" step="5" data-f="duration" value="${f.duration}" aria-label="Length in seconds"><button class="btn ghost sm" type="button" data-duration-step="1" aria-label="Increase length">+</button><output id="dur-out">${f.duration >= 60 ? Math.floor(f.duration/60) + "m " + (f.duration%60 ? f.duration%60 + "s" : "") : f.duration+"s"}</output></div></div>
     </div>
     <div class="field"><label>Aspect</label>${seg("aspect", [["9:16", '<i class="shape s916"></i>9:16 Short'], ["16:9", '<i class="shape s169"></i>16:9 YouTube'], ["1:1", '<i class="shape s11"></i>1:1 Square'], ["4:5", '<i class="shape s45"></i>4:5 Feed'], ["2:3", '<i class="shape s23"></i>2:3 Portrait'], ["3:2", '<i class="shape s32"></i>3:2 Photo'], ["3:4", '<i class="shape s34"></i>3:4 Portrait'], ["21:9", '<i class="shape s219"></i>21:9 Cinema']], f.aspect)}</div>
     <div class="grid2">
@@ -529,7 +530,7 @@ function bindForm() {
       // Buttons always move exactly one second; slider itself snaps in five-second steps.
       const current = Number(S.form.duration ?? slider.value);
       const delta = step.dataset.durationStep === "-1" ? -1 : 1;
-      const durationMax = S.form.style === "fantasy" ? 300 : 170;
+      const durationMax = S.form.style === "longform" ? 900 : S.form.style === "fantasy" ? 300 : 170;
       const next = Math.max(15, Math.min(durationMax, current + delta));
       S.form.duration = next;
       slider.value = String(next);
@@ -544,6 +545,18 @@ function bindForm() {
     const multiBefore = MULTI.has(S.form.style);
     S.form[k] = v;
     saveForm();
+    if (k === "style" && v === "longform") {
+      S.form.duration = Math.max(360, Math.min(900, Number(S.form.duration) >= 360 ? Number(S.form.duration) : 420));
+      S.form.aspect = "16:9";
+      saveForm();
+      return drawForm();
+    }
+    if (k === "style" && S.form.style !== "longform" && v !== "longform" && Number(S.form.duration) > 300) {
+      S.form.duration = 40;
+      S.form.aspect = "9:16";
+      saveForm();
+      return drawForm();
+    }
     if (k === "mode" || (k === "style" && MULTI.has(v) !== multiBefore)) return drawForm();
     $$(`[data-seg="${k}"]`, root).forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === v)));
     if (k === "caption_style" || k === "aspect" || k === "caption_position") drawSide();
@@ -583,7 +596,7 @@ function bindForm() {
       }
       if (el.dataset.f === "duration" && el.type === "range") {
         // Slider drags snap to five-second increments; +/- buttons set exact seconds.
-        const durationMax = S.form.style === "fantasy" ? 300 : 170;
+        const durationMax = S.form.style === "longform" ? 900 : S.form.style === "fantasy" ? 300 : 170;
         el.value = Math.max(15, Math.min(durationMax, Math.round(+el.value / 5) * 5));
       }
       S.form[el.dataset.f] = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value;
