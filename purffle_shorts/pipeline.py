@@ -49,6 +49,8 @@ log = logging.getLogger("purffle")
 
 END_PAD = 0.6          # seconds of breathing room after the last word
 DURATION_TOLERANCE_SECONDS = 5.0  # requested runtime may vary by at most five seconds
+LONGFORM_RUNTIME_TOLERANCE = 0.20  # long-form must be within 20% of its requested spoken runtime
+MIN_SCRIPT_SCORE_FOR_PUBLISH = 70  # low Script Doctor scores require creator review before publishing
 
 def trimmed_voice_duration(duration: float, silences: list[tuple[float, float]], *,
                            min_tail: float = 0.35, keep_tail: float = 0.10) -> float:
@@ -475,9 +477,21 @@ class Studio:
             end_pad = max(END_PAD, 1.8 if s.end_cta.strip() else END_PAD)
             total = round(speech.duration + end_pad, 3)
 
+            # A long-form request must never silently become a Short. Reject a severely
+            # under/over-length narration before spending time downloading media and rendering.
+            target = max(1, int(s.target_seconds))
+            if script.style == "longform":
+                lower = target * (1 - LONGFORM_RUNTIME_TOLERANCE)
+                upper = target * (1 + LONGFORM_RUNTIME_TOLERANCE)
+                if not lower <= total <= upper:
+                    raise RuntimeError(
+                        f"Long-form script runtime is {total:.1f}s, outside the allowed "
+                        f"{lower:.0f}–{upper:.0f}s range for the requested {target}s. "
+                        "The script was not rendered as a Short; regenerate the long-form draft."
+                    )
+
             # Use the selected voice's measured duration. Do not spend extra model calls
             # rewriting a coherent story just to hit an arbitrary runtime target.
-            target = max(1, int(s.target_seconds))
             best_script, best_speech, best_total = script, speech, total
             runtime_delta = abs(total - target)
             if runtime_delta > DURATION_TOLERANCE_SECONDS:
@@ -800,6 +814,9 @@ class Studio:
             # A rendered video may differ from the requested duration by at most five seconds.
             duration_ok = duration_delta_seconds <= DURATION_TOLERANCE_SECONDS
             visuals_ok = visual_coverage >= 70
+            script_score_ok = (
+                script.score is None or script.score >= MIN_SCRIPT_SCORE_FOR_PUBLISH
+            )
             captions_ok = bool(chunks) and all(
                 chunk.end > chunk.start
                 and chunk.start >= 0
@@ -811,7 +828,7 @@ class Studio:
                 for a, b in zip(chunks, chunks[1:])
             )
             # Duration is reported for context, not used to reject a coherent finished video.
-            publish_ready = visuals_ok and captions_ok
+            publish_ready = visuals_ok and captions_ok and script_score_ok
             quality_report = {
                 "target_seconds": s.target_seconds,
                 "actual_seconds": round(info["duration"], 2),
@@ -822,6 +839,9 @@ class Studio:
                 "visual_coverage_percent": visual_coverage,
                 "visual_coverage_ok": visuals_ok,
                 "visual_audit": visual_audit,
+                "script_score": script.score,
+                "script_score_floor": MIN_SCRIPT_SCORE_FOR_PUBLISH,
+                "script_score_ok": script_score_ok,
                 "captions_ok": captions_ok,
                 "publish_ready": publish_ready,
                 "reasons": [],
@@ -836,6 +856,13 @@ class Studio:
                     "Fewer than 70% of shots use scene assets; generic artwork/gradients do not count as visual evidence."
                 )
                 log.warning("Quality gate: visual coverage is only %d%%", visual_coverage)
+            if not script_score_ok:
+                quality_report["reasons"].append(
+                    f"Script Doctor score {script.score}/100 is below the publishing floor "
+                    f"of {MIN_SCRIPT_SCORE_FOR_PUBLISH}; creator review required."
+                )
+                log.warning("Quality gate: script score %s is below %d",
+                            script.score, MIN_SCRIPT_SCORE_FOR_PUBLISH)
             if not captions_ok:
                 quality_report["reasons"].append(
                     "Caption timing is empty, reversed, or out of sequence; inspect narration alignment."
