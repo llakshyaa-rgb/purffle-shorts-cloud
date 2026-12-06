@@ -292,9 +292,30 @@ class Chunk:
 
 
 def caption_chunks(words: list[Word], max_words: int = 4, max_chars: int = 24, total: float | None = None) -> list[Chunk]:
-    """Group words into short on-screen captions. Breaks at sentence ends, long pauses and length limits."""
+    """Group words into short on-screen captions with safe, monotonic audio bounds."""
     chunks: list[Chunk] = []
     cur: list[Word] = []
+    # Some TTS aligners return jittered, overlapping, or slightly out-of-range timestamps.
+    # Sanitize a private copy here so captions/SRT cannot block an otherwise valid render.
+    limit = max(0.0, float(total)) if total is not None else None
+    clean_words: list[Word] = []
+    cursor = 0.0
+    for word in words:
+        try:
+            start = max(cursor, 0.0, float(word.start))
+            end = max(start + 0.04, float(word.end))
+        except (TypeError, ValueError):
+            continue
+        if limit is not None:
+            if start >= limit:
+                break
+            start = min(start, max(0.0, limit - 0.04))
+            end = min(limit, end)
+            if end <= start:
+                continue
+        clean_words.append(Word(str(word.text), start, end, getattr(word, "speaker", "A")))
+        cursor = end
+    words = clean_words
 
     def flush():
         if cur:
