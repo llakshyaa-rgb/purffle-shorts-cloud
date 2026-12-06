@@ -208,8 +208,9 @@ function dispose3D() {
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     materials.forEach(material => material?.dispose?.());
   });
+  const canvas = active3D.renderer?.domElement;
+  if (canvas) { canvas.onpointerdown = null; canvas.onpointermove = null; canvas.onpointerup = null; canvas.onpointercancel = null; canvas.onwheel = null; }
   active3D.renderer?.dispose?.();
-  active3D.renderer?.forceContextLoss?.();
   active3D = null;
 }
 async function view3D() {
@@ -302,7 +303,7 @@ async function mount3D(plan) {
   const cameraMotion=["orbit","push_in","pull_out","pan_left","pan_right","static"].includes(plan.camera_motion)?plan.camera_motion:"orbit";
   let renderWidth=0,renderHeight=0;
   const resize=()=>{const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);if(w===renderWidth&&h===renderHeight)return;renderWidth=w;renderHeight=h;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
-  const positionCamera=progress=>{let r=9/zoom,x=Math.sin(yaw)*r,z=Math.cos(yaw)*r,y=Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4));if(playing){const e=progress*progress*(3-2*progress);if(cameraMotion==="orbit")x+=Math.sin(progress*Math.PI*2)*1.6;else if(cameraMotion==="push_in")r*=1-.22*e;else if(cameraMotion==="pull_out")r*=1+.28*e;else if(cameraMotion==="pan_left")x-=2*e;else if(cameraMotion==="pan_right")x+=2*e;if(cameraMotion==="push_in"||cameraMotion==="pull_out"){x=Math.sin(yaw)*r;z=Math.cos(yaw)*r;y=Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4));}}camera.position.set(x,y,z);camera.lookAt(0,0,0);};
+  const positionCamera=progress=>{let r=9/zoom,x=Math.sin(yaw)*r,z=Math.cos(yaw)*r,y=Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4));if(progress>0){const e=progress*progress*(3-2*progress);if(cameraMotion==="orbit")x+=Math.sin(progress*Math.PI*2)*1.6;else if(cameraMotion==="push_in")r*=1-.22*e;else if(cameraMotion==="pull_out")r*=1+.28*e;else if(cameraMotion==="pan_left")x-=2*e;else if(cameraMotion==="pan_right")x+=2*e;if(cameraMotion==="push_in"||cameraMotion==="pull_out"){x=Math.sin(yaw)*r;z=Math.cos(yaw)*r;y=Math.max(-.2,Math.min(1.5,Math.sin(pitch)*r*.55+2.4));}}camera.position.set(x,y,z);camera.lookAt(0,0,0);};
   const render=now=>{if(!canvas.isConnected||!active3D)return;resize();let progress=cameraProgress;if(playing){progress=Math.min(1,(now-startTime)/6000);cameraProgress=progress;const eased=progress*progress*(3-2*progress);parts.forEach(p=>{const amount=Math.sin(eased*Math.PI/2);p.position.copy(p.userData.home).addScaledVector(p.userData.explode,amount);p.rotation.y=Math.sin(eased*Math.PI)*.16;});if(progress>=1)playing=false;}positionCamera(progress);renderer.render(scene,camera);active3D.raf=requestAnimationFrame(render);};
   canvas.onpointerdown=e=>{drag=true;px=e.clientX;py=e.clientY;canvas.setPointerCapture(e.pointerId);};
   canvas.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-px)*.008;pitch=Math.max(-.8,Math.min(1.1,pitch+(e.clientY-py)*.006));px=e.clientX;py=e.clientY;};
@@ -323,7 +324,7 @@ async function record3D() {
   catch(e){toast(esc(e.message),"bad");return;}
   button.disabled=true;button.textContent="Recording…";note.textContent="Animating and recording 8 seconds…";
   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  recorder.onerror=()=>{button.disabled=false;button.textContent="Record 8-second video";note.textContent="Recording failed.";stream.getTracks().forEach(t=>t.stop());};
+  recorder.onerror=()=>{stream.getTracks().forEach(t=>t.stop());button.disabled=false;button.textContent="Record 8-second video";note.textContent="Recording failed.";toast("The browser could not finish recording this preview.","bad");};
   recorder.onstop=()=>{const blob=new Blob(chunks,{type:mime}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="purffle-3d-scene.webm";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);stream.getTracks().forEach(t=>t.stop());button.disabled=false;button.textContent="Record 8-second video";note.textContent="WebM saved by your browser · "+(blob.size/1048576).toFixed(1)+" MB";};
   active3D.play();recorder.start(250);setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},8000);
 }
