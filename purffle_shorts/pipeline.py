@@ -730,7 +730,9 @@ class Studio:
             (folder / "captions.srt").write_text(srt(chunks), encoding="utf-8")
 
             title = final_title(script, s)
-            extra = [EMOJI_CREDIT] if plan.emoji and s.credit_footage else []
+            # Twemoji has its own attribution requirement, independent of stock-footage
+            # credits. Add it whenever emoji artwork was actually rendered.
+            extra = [EMOJI_CREDIT] if plan.emoji else []
             description = final_description(script, credits, s, extra=extra)
             localizations = {}
             wanted = [x for x in s.localize_metadata if x != s.language]
