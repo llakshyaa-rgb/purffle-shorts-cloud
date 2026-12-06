@@ -172,45 +172,69 @@ def _fallback(scene: Any, index: int, style: str) -> dict[str, Any]:
 
 
 def _choose_reel_treatment(script: Script) -> tuple[str, str]:
-    """Choose one lead visual treatment automatically; content format remains independent."""
-    topic = f"{script.topic} {script.title} " + " ".join(
-        f"{scene.narration} {scene.search_query} {scene.image_prompt}" for scene in script.scenes
-    )
-    text = topic.casefold()
-    story_words = ("story", "mystery", "secret", "disappear", "door", "stranger", "family", "fear",
-                   "character", "dragon", "ghost", "betray", "revealed", "nightmare")
-    tutorial_words = ("how to", "tutorial", "tool", "app", "software", "ai ", "artificial intelligence",
-                      "workflow", "setup", "step", "website", "money", "business", "creator", "youtube",
-                      "instagram", "shorts", "reel", "product", "feature", "system")
-    if script.style in ("fantasy", "story", "chat", "reddit") or any(w in text for w in story_words):
-        treatment = "character_stage"
-        instructions = (
-            "LEAD VISUAL TREATMENT: CHARACTER STAGE. Keep one coherent environment and a stable recurring "
-            "host/character design when the subject supports it. Use a medium/wide establishing shot, then "
-            "subtle push-ins and reaction/detail shots. The character must serve the topic, never be a random "
-            "person inserted as filler. Use only the characters and actions justified by the script."
-        )
-    elif script.style in ("facts", "listicle", "myth", "quiz", "explainer", "news") or any(w in text for w in tutorial_words):
-        treatment = "floating_panels"
-        instructions = (
-            "LEAD VISUAL TREATMENT: FLOATING INFORMATION PANELS. Compose a clean creator-style explainer: "
-            "one consistent visual world, a clear subject/background, and room for large separate information "
-            "cards to be composited over it. Plan one card per idea, not a wall of tiny text. Use short exact "
-            "phrases, one key number or claim per card, generous margins, strong hierarchy, and a deliberate "
-            "sequence: hook, evidence/steps, contrast or reveal, payoff, concise CTA when appropriate. Keep "
-            "the main subject visible around cards. Do not ask image models to render readable text; the renderer "
-            "must add typography separately. Avoid unrelated stock people, clutter, and repetitive wallpaper."
-        )
-    else:
-        treatment = "kinetic_typography"
-        instructions = (
-            "LEAD VISUAL TREATMENT: KINETIC TYPOGRAPHY. Let a few large, sharply legible phrases carry the "
-            "message over relevant footage or a restrained animated gradient. Reveal words in timed beats, "
-            "emphasize only the key number/contrast, and vary scale and position with safe margins. Keep each "
-            "screen to one message; use imagery as evidence rather than decoration. No tiny UI, text walls, "
-            "random photos, or constant motion."
-        )
-    return treatment, instructions
+    """Select a format-native visual grammar; never reduce a format to a colour preset."""
+    style = (script.style or "auto").lower()
+    treatments = {
+        "fantasy": ("cinematic_character_film",
+            "Build a continuous fictional film: stable cast and locations, motivated blocking, dialogue coverage, "
+            "reaction shots, cause-and-effect action, prop continuity, cinematic camera language. No fact cards, "
+            "educational overlays, listicle rhythm, generic stock montage or default creator captions."),
+        "story": ("narrative_scene_sequence",
+            "Use a beginning-middle-end visual narrative with recurring subjects, motivated scene changes, "
+            "environmental storytelling, visual clues and a payoff. Do not turn narration into fact cards."),
+        "mystery": ("investigation_evidence_board",
+            "Use an investigation grammar: establish the mystery, show physical clues and locations, connect "
+            "evidence, introduce a plausible misdirection, then reveal. Evidence close-ups and spatial continuity "
+            "matter more than decorative captions."),
+        "adventure": ("adventure_action_coverage",
+            "Use geographic progression, goal-oriented movement, obstacles, wide establishing shots, action "
+            "coverage, consequences and a destination/payoff. Keep screen direction and props consistent."),
+        "comedy": ("comedic_performance_edit",
+            "Use character performance, readable reactions, deliberate pauses, escalating visual callbacks and "
+            "a punchline reveal. Timing and reaction cuts carry the joke; no educational panels."),
+        "dialogue": ("two_character_performance",
+            "Treat this as a performed conversation: alternate speaker coverage, listener reactions, over-shoulders, "
+            "two-shots and motivated blocking. Captions support speech but must not dominate the frame."),
+        "chat": ("messaging_story_interface",
+            "Tell the story through a believable messaging interface. Message timing, sender identity, typing "
+            "rhythm, read states and reveals drive the edit; do not use generic footage montages or fact cards."),
+        "reddit": ("first_person_confessional_story",
+            "Use a first-person confessional visual language: post identity, sequential illustrated incidents, "
+            "clear emotional escalation and an update/payoff. Do not use a facts-video information-card template."),
+        "facts": ("evidence_led_documentary",
+            "Use subject-specific evidence, real-world footage, macro details, comparisons and clear explanatory "
+            "graphics only when needed. Each visual must substantiate the exact spoken claim."),
+        "explainer": ("visual_explanation",
+            "Use demonstrations, diagrams only for mechanisms, labelled comparisons and concrete examples. "
+            "Teach through the visual itself rather than repeating narration in oversized cards."),
+        "quiz": ("interactive_question_reveal",
+            "Use a question-first edit: present a clear challenge, give thinking space, reveal the answer, then "
+            "show the reasoning. Avoid generic fact-list pacing."),
+        "myth": ("claim_vs_evidence",
+            "Visually contrast the popular claim with the available evidence, show what supports or contradicts it, "
+            "and resolve uncertainty honestly. Avoid decorative repeated panels."),
+        "listicle": ("editorial_countdown",
+            "Use a distinct ranked countdown with a clear visual identity for each entry, escalating stakes and "
+            "a strong final item. Do not reuse one shot/card layout for every number."),
+        "news": ("newsroom_visual_report",
+            "Use a restrained news-report grammar: event context, verified locations/objects, timeline, relevant "
+            "documents and consequences. Clearly distinguish confirmed information from uncertainty."),
+        "motivational": ("human_comeback_profile",
+            "Use a human-scale profile: obstacle, effort, setbacks, turning point and earned outcome. Show actions "
+            "and environments, not quote-card montages."),
+        "whatif": ("speculative_visual_simulation",
+            "Show a coherent hypothetical unfolding step by step with visible consequences and consistent world "
+            "rules. Make the hypothetical framing clear; do not disguise it as documentary evidence."),
+        "longform": ("chaptered_documentary_or_story",
+            "Use chapter-level visual progression, varied evidence and establishing/detail shots, meaningful "
+            "transitions and a visual payoff. Never stretch a Short template to fill long-form runtime."),
+        "auto": ("format_selected_per_episode",
+            "Choose a distinct format that fits this episode before designing visuals. Facts are only one possible "
+            "format and must not be the default. Match editing grammar to the selected story, comedy, mystery, "
+            "conversation, adventure, hypothetical or factual approach."),
+    }
+    treatment, instructions = treatments.get(style, treatments["auto"])
+    return treatment, "FORMAT-SPECIFIC VISUAL GRAMMAR: " + instructions
 
 
 def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
