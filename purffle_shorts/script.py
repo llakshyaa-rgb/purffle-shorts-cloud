@@ -638,7 +638,7 @@ def write_script(llm, subject: str, settings: Settings, *, source: str = "niche"
             "a specific matching search_query and image_prompt. Keep each scene concise but meaningful. "
             "Return every required field from the schema; narration must never be blank."
         )
-        data = llm.complete_json(compact_system, compact_user, SCRIPT_SCHEMA, max_tokens=4200, temperature=0.5)
+        data = llm.complete_json(compact_system, compact_user, SCRIPT_SCHEMA, max_tokens=9000 if style == "longform" else 4200, temperature=0.5)
         script = normalize(data, subject, style, settings.language)
     log.info("Script (%s, %d words, %d scenes): %s", style, word_count(script.narration, settings.language),
              len(script.scenes), script.title)
@@ -1297,6 +1297,8 @@ _DEMO_CHAT = [
 
 
 def offline_script(subject: str, settings: Settings, style: str = "facts") -> Script:
+    if style == "longform":
+        raise RuntimeError("Long-form Creator requires a configured AI model; offline demo scripts are intentionally disabled for this format.")
     s = (subject or "").strip()
     if style in MULTI_SPEAKER:
         lines = _DEMO_DIALOGUE if style == "dialogue" else _DEMO_CHAT
