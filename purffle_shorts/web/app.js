@@ -188,7 +188,7 @@ function status() {
   ib.textContent = i.ideas;
 }
 
-const VIEWS = { create: viewCreate, library: viewLibrary, queue: viewQueue, ideas: viewIdeas, clip: viewClip, channel: viewChannel, learning: viewLearning, system: viewSystem };
+const VIEWS = { create: viewCreate, library: viewLibrary, queue: viewQueue, ideas: viewIdeas, clip: viewClip, channel: viewChannel, growth: viewGrowth, learning: viewLearning, system: viewSystem };
 function initStudioMotion() {
   const main = $("#main");
   if (!main || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1369,6 +1369,77 @@ async function viewChannel() {
     : empty("NO DATA YET", "No stats yet", "Publish some videos, then refresh. View counts need a day or two to mean something.")}`;
   paint(main);
   $("#sync").onclick = async () => { try { await post("/api/stats"); toast("Refreshing stats…", "info"); tick(); } catch (e) { toast(esc(e.message), "bad"); } };
+}
+
+// ------------------------------------------------------------------ GROWTH
+function growthProgress(label, value, target, detail, unavailable = false) {
+  const pct = unavailable || value == null ? 0 : Math.max(0, Math.min(100, value / target * 100));
+  return `<div class="growth-goal">
+    <div class="metric-row"><b>${esc(label)}</b><strong>${unavailable || value == null ? "Unavailable" : fmtNum(value)}</strong></div>
+    <div class="track growth-track"><i data-w="${pct}"></i></div>
+    <small>${esc(detail)} · ${unavailable || value == null ? "Connect YouTube Analytics" : pct.toFixed(2) + "% of target"}</small>
+  </div>`;
+}
+async function viewGrowth() {
+  const main = $("#main");
+  main.innerHTML = head("growth", "Growth Manager", "Track monetization progress and decide what Purffle should make next.") + empty("LOADING", "Reading growth metrics…", "");
+  let data;
+  try { data = await get("/api/growth"); }
+  catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (S.view !== "growth") return;
+  drawGrowth(data);
+}
+function drawGrowth(data) {
+  const main = $("#main");
+  if (!main) return;
+  const m = data.metrics || {};
+  const subs = m.subscribers;
+  const hours = m.longform_watch_hours_365d;
+  const shorts = m.shorts_views_90d;
+  const unavailable = subs == null || (hours == null && shorts == null);
+  main.innerHTML = `
+    ${head("growth", "Growth Manager", "A realistic path to monetization: discovery through Shorts, watch time through long-form.", `<button class="btn" id="growth-refresh" type="button">${I.refresh} Refresh progress</button>`)}
+    <div class="banner">${I.info}<p><b>YouTube Studio → Earn is the final authority.</b> These API figures are planning estimates; Shorts views here may not exactly match eligible public Shorts views, and not all watch time qualifies.</p></div>
+    <section class="card">
+      ${sh("01", "Full ad-revenue eligibility")}
+      ${growthProgress("Subscribers", subs, 1000, "1,000 required", subs == null)}
+      ${growthProgress("Public long-form watch hours · last 365 days", hours, 4000, "4,000 valid public hours required", hours == null)}
+      <div class="divider"></div>
+      ${growthProgress("Shorts views · last 90 days", shorts, 10000000, "Alternative route: 10 million valid public Shorts views", shorts == null)}
+      <p class="hint">Shorts-feed watch time does not count toward the 4,000-hour route. The Shorts route is a separate alternative, not an extra requirement.</p>
+    </section>
+    <section class="card">
+      ${sh("02", "Earlier YPP access")}
+      <p class="muted">In eligible countries, the expanded YPP tier generally requires 500 subscribers, 3 public uploads in 90 days, and either 3,000 valid public watch hours in 12 months or 3 million valid public Shorts views in 90 days. This is not full ad-revenue sharing.</p>
+      ${growthProgress("Subscribers", subs, 500, "500 required for earlier access", subs == null)}
+      ${growthProgress("Long-form watch hours · last 365 days", hours, 3000, "Alternative: 3,000 valid hours", hours == null)}
+      ${growthProgress("Shorts views · last 90 days", shorts, 3000000, "Alternative: 3 million valid views", shorts == null)}
+    </section>
+    <section class="card">
+      ${sh("03", "Purffle's publishing strategy")}
+      <div class="grid2">
+        <div class="metric-row"><b>Shorts</b><span>1–2 strong uploads/day</span><small>Discovery, testing hooks and finding topics that earn subscribers.</small></div>
+        <div class="metric-row"><b>Long-form</b><span>1 original video/week</span><small>Start with 6–10 minutes; expand proven ideas into complete stories, not stretched Shorts.</small></div>
+      </div>
+      <p class="hint">Do not scale upload volume just to hit a number. Review retention, returning viewers, subscribers gained and watch time weekly.</p>
+    </section>
+    <section class="card">
+      ${sh("04", "Next steps")}
+      <ol class="steps">
+        <li><div><b>Keep testing Shorts</b><small>Compare gaming, stories, comedy, mysteries and other formats using real channel results.</small></div></li>
+        <li><div><b>Turn proven topics into long-form</b><small>Build a fresh 6–10 minute narrative with new context, scenes and payoff—not a stitched compilation.</small></div></li>
+        <li><div><b>Build repeat viewers</b><small>Use recurring series, consistent quality and clear reasons to come back.</small></div></li>
+        <li><div><b>Check the Earn tab</b><small>Verify eligible public watch hours, valid Shorts views, subscriber count and policy status in YouTube Studio.</small></div></li>
+      </ol>
+    </section>
+    <p class="hint">Last refreshed: ${m.updated_at ? esc(ago(m.updated_at)) : "never"}${m.errors?.length ? " · Some metrics could not be read; reauthorize YouTube read access if needed." : ""}</p>`;
+  paint(main);
+  $("#growth-refresh").onclick = async () => {
+    const button = $("#growth-refresh");
+    button.disabled = true; button.textContent = "Refreshing…";
+    try { drawGrowth(await post("/api/growth/refresh")); toast("Growth metrics refreshed.", "ok"); }
+    catch (e) { toast(esc(e.message), "bad"); button.disabled = false; button.textContent = "Refresh progress"; }
+  };
 }
 
 // ------------------------------------------------------------------ LEARNING
