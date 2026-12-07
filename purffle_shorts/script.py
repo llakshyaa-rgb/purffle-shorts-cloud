@@ -628,10 +628,10 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
     else:
         target_words = max(12, round(target_spoken_seconds * WORDS_PER_SECOND))
 
-    # A correction is not successful merely because the model returned valid JSON.
-    # Require the narration itself to land near the measured-pace word target.
-    min_words = max(1, round(target_words * 0.92))
-    max_words = max(min_words, round(target_words * 1.08))
+    # The word estimate is approximate: voice pacing, pauses and language vary.
+    # Keep a useful guardrail, but leave room for the pipeline's next measured pass.
+    min_words = max(1, round(target_words * 0.82))
+    max_words = max(min_words, round(target_words * 1.18))
     cast = ", ".join(script.cast) if script.cast else "No named cast"
     longform = script.style == "longform"
     system = (
