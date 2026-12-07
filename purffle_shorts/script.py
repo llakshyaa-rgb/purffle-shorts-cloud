@@ -620,7 +620,16 @@ def word_count(text: str, language: str = "en") -> int:
 def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_seconds: float) -> Script:
     """Rewrite an AI-generated script to the measured target runtime while preserving its format and story."""
     target = max(1, int(settings.target_seconds))
-    target_words = max(12, round(max(1, target - 1.0) * WORDS_PER_SECOND))
+    # Calibrate to the measured pace of the selected voice(s), not a generic WPS constant.
+    # Neural voices and multi-speaker lines vary substantially; a fixed estimate can
+    # turn an overlong draft into one that is far too short.
+    current_words = word_count(script.narration, script.language)
+    target_spoken_seconds = max(1.0, target - 1.0)
+    if actual_seconds > 0 and current_words > 0:
+        measured_words_per_second = current_words / actual_seconds
+        target_words = max(12, round(measured_words_per_second * target_spoken_seconds))
+    else:
+        target_words = max(12, round(target_spoken_seconds * WORDS_PER_SECOND))
     cast = ", ".join(script.cast) if script.cast else "No named cast"
     longform = script.style == "longform"
     system = (
@@ -647,7 +656,7 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
         f"FORMAT: {script.style} — {STYLES.get(script.style, script.style)}\n"
         f"TARGET TOTAL VIDEO LENGTH: {target} seconds.\n"
         f"MEASURED CURRENT VOICE LENGTH: {actual_seconds:.1f} seconds.\n"
-        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (main constraint; natural pace matters).\n"
+        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words (main constraint; calibrated to the measured pace of the current voice). Keep the complete narration within 8% of this count unless the language requires a clear adjustment).\n"
         f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}.\n"
         f"CAST (preserve exactly): {cast}.\n"
         + (f"LONG-FORM STRUCTURE: aim for {scene_target} meaningful scenes; retain 3–6 acts and distribute useful detail across the full runtime.\n"
