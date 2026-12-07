@@ -265,3 +265,22 @@ def test_ollama_uses_an_installed_model_when_default_missing(monkeypatch):
     monkeypatch.setattr(L, "ollama_models", lambda url: ["llama3.1:latest"])
     assert L.build_provider("ollama", Settings()).model == "llama3.1"
     assert L.ollama_has(["llama3.1:latest"], "llama3.1") and not L.ollama_has(["llama3.1:8b"], "llama3.1")
+
+def test_openrouter_respects_requested_token_budget(monkeypatch):
+    sess = FakeSession(_ok())
+    monkeypatch.setattr(L, "http", lambda: sess)
+    provider = L.OpenAICompatible(
+        L.PRESETS["openrouter"], "openai/gpt-4o-mini", "k", L.PRESETS["openrouter"].base_url
+    )
+    provider.complete("s", "u", schema={}, max_tokens=4000)
+    assert sess.calls[0]["json"]["max_tokens"] == 4000
+
+
+def test_openrouter_reasoning_model_respects_requested_token_budget(monkeypatch):
+    sess = FakeSession(_ok())
+    monkeypatch.setattr(L, "http", lambda: sess)
+    provider = L.OpenAICompatible(
+        L.PRESETS["openrouter"], "openai/o4-mini", "k", L.PRESETS["openrouter"].base_url
+    )
+    provider.complete("s", "u", schema={}, max_tokens=2500)
+    assert sess.calls[0]["json"]["max_completion_tokens"] == 2500
