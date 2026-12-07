@@ -554,7 +554,11 @@ class Studio:
             target = max(1, int(s.target_seconds))
             # Correct generated narration against measured TTS duration before downloading footage.
             # Never rewrite user-edited scripts, imported scripts, or translated copies.
-            if generated_script and self.llm is not None:
+            # Translated copies reuse the source video's footage and shot map.
+            # Their narration can have a different spoken duration across languages;
+            # do not rewrite a faithful translation with the original script generator.
+            is_translated_copy = media_map is not None
+            if generated_script and self.llm is not None and not is_translated_copy:
                 correction_work = work / "runtime-correction"
                 max_corrections = 3 if script.style == "longform" else 2
                 tolerance = max(12.0, target * 0.06) if script.style == "longform" else DURATION_TOLERANCE_SECONDS
@@ -582,7 +586,7 @@ class Studio:
             # Only enforce a hard runtime gate when Purffle generated the script and
             # has an LLM available to correct it. Offline demos and imported/editor
             # scripts must remain renderable; they cannot be auto-corrected safely.
-            if generated_script and self.llm is not None:
+            if generated_script and self.llm is not None and not is_translated_copy:
                 if script.style == "longform":
                     validate_longform_runtime(total, target)
                 else:
