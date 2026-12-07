@@ -560,7 +560,7 @@ class Studio:
             is_translated_copy = media_map is not None
             if generated_script and self.llm is not None and not is_translated_copy:
                 correction_work = work / "runtime-correction"
-                max_corrections = 3 if script.style == "longform" else 2
+                max_corrections = 4 if script.style == "longform" else 3
                 tolerance = max(12.0, target * 0.06) if script.style == "longform" else DURATION_TOLERANCE_SECONDS
                 for correction in range(max_corrections):
                     if abs(total - target) <= tolerance:
