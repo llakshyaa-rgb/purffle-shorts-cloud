@@ -80,9 +80,9 @@ def test_options_and_doctor(server):
 def test_studio_exposes_only_three_primary_formats(server):
     _, port = server
     body = req(port, "GET", "/static/app.js")[2].decode("utf-8")
-    match = re.search(r"const FORMATS = \\[(.*?)\\n\\];\\nconst MULTI", body, re.S)
+    match = re.search(r"const FORMATS = \[(.*?)\n\];\nconst MULTI", body, re.S)
     assert match
-    formats = re.findall(r'^\\s+\\["([^"]+)", "([^"]+)"', match.group(1), re.M)
+    formats = re.findall(r'^\s+\["([^"]+)", "([^"]+)"', match.group(1), re.M)
     assert formats == [
         ("auto", "Main Hybrid"),
         ("fantasy", "Character Film"),
