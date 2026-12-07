@@ -3,6 +3,7 @@
 import http.client
 import json
 import logging
+import re
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -74,6 +75,20 @@ def test_options_and_doctor(server):
     checks = json.loads(req(port, "GET", "/api/doctor")[2])
     assert any(c["label"] == "Python" for c in checks)
 
+
+
+def test_studio_exposes_only_three_primary_formats(server):
+    _, port = server
+    body = req(port, "GET", "/static/app.js")[2].decode("utf-8")
+    match = re.search(r"const FORMATS = \\[(.*?)\\n\\];\\nconst MULTI", body, re.S)
+    assert match
+    formats = re.findall(r'^\\s+\\["([^"]+)", "([^"]+)"', match.group(1), re.M)
+    assert formats == [
+        ("auto", "Main Hybrid"),
+        ("fantasy", "Character Film"),
+        ("longform", "Long-form Video"),
+    ]
+    assert 'f.style === "auto" ?' in body
 
 def test_form_values_are_validated(server):
     app, _ = server
