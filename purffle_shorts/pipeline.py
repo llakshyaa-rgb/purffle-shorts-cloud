@@ -579,10 +579,14 @@ class Studio:
 
             # A long-form request must never silently become a Short or a materially wrong-length upload.
             target = max(1, int(s.target_seconds))
-            if script.style == "longform":
-                validate_longform_runtime(total, target)
-            else:
-                validate_short_runtime(total, target)
+            # Only enforce a hard runtime gate when Purffle generated the script and
+            # has an LLM available to correct it. Offline demos and imported/editor
+            # scripts must remain renderable; they cannot be auto-corrected safely.
+            if generated_script and self.llm is not None:
+                if script.style == "longform":
+                    validate_longform_runtime(total, target)
+                else:
+                    validate_short_runtime(total, target)
 
             # Captions, visuals and rendering now use the measured final voice track.
             # The requested runtime has already been enforced above.
