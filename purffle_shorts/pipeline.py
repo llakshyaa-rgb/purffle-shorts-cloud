@@ -924,8 +924,12 @@ class Studio:
             visuals_ok = visual_coverage >= 70
             # Unknown scores are not a publishing pass: if Script Doctor could not
             # grade the script, leave the finished render for creator review.
+            # If Script Doctor is explicitly disabled, do not treat the
+            # intentionally absent score as a failed review. A real low score
+            # still blocks publishing whenever review was enabled.
             script_score_ok = (
-                script.score is not None and script.score >= MIN_SCRIPT_SCORE_FOR_PUBLISH
+                s.script_review == "off"
+                or (script.score is not None and script.score >= MIN_SCRIPT_SCORE_FOR_PUBLISH)
             )
             captions_ok = bool(chunks) and all(
                 chunk.end > chunk.start
