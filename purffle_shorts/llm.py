@@ -214,15 +214,20 @@ class OpenAICompatible(Provider):
 
         requested = int(max_tokens)
         if self._is_reasoning_model():
-            # Preserve the 8k minimum for normal requests, but allow compact recovery budgets.
+            # OpenRouter enforces account-credit limits against the requested output budget.
+            # Honour the caller's budget there instead of inflating a 4k script request to 8k.
             payload["max_completion_tokens"] = (
-                max(512, requested) if requested <= 3000 else max(requested, 8000)
+                max(512, requested) if self.name == "openrouter" or requested <= 3000
+                else max(requested, 8000)
             )
         else:
             payload["temperature"] = temperature
-            # Preserve the 12k minimum for normal requests, but allow compact recovery budgets.
+            # OpenRouter charges/validates against max_tokens before generation. Keep its
+            # budget equal to the actual task requirement; retain the larger safety margin
+            # for other providers that support it.
             payload["max_tokens"] = (
-                max(512, requested) if requested <= 3000 else max(requested, 12000)
+                max(512, requested) if self.name == "openrouter" or requested <= 3000
+                else max(requested, 12000)
             )
 
 
