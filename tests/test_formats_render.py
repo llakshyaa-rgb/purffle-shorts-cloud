@@ -118,9 +118,9 @@ def test_translated_copy_reuses_the_footage(fast, monkeypatch, tmp_path):
     searches = []
     real = P.Visuals.for_scenes
     monkeypatch.setattr(P.Visuals, "for_scenes", lambda self, *a, **k: searches.append(a) or real(self, *a, **k))
-    # The deterministic FakeLLM script measures about 21s with the silent TTS fixture;
+    # The deterministic translated FakeLLM script measures about 11s with silent TTS;
     # keep this test focused on translated-footage reuse, not runtime correction.
-    s = fast.with_overrides(offline=False, target_seconds=20, visual_sources=["local"], media_dir=str(tmp_path / "none"))
+    s = fast.with_overrides(offline=False, target_seconds=14, visual_sources=["local"], media_dir=str(tmp_path / "none"))
     studio = P.Studio(s)
     r = studio.make("cats", languages=["es", "en"])
     assert r.ok, r.error
