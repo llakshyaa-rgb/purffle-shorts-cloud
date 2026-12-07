@@ -1376,7 +1376,7 @@ async function viewIdeas() {
   let data;
   try { data = await get("/api/ideas"); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.view !== "ideas") return;
-  const styles = [["", "Any format"], ...FORMATS.filter(([k]) => k !== "auto").map(([k, n]) => [k, n])];
+  const styles = FORMATS.map(([k, n]) => [k, n]);
   main.innerHTML = `
   ${head("ideas", "Ideas", "Plan a week of videos in one go. The autopilot and Create's idea queue always use these first, oldest first.")}
   <div class="grid2">
