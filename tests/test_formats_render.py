@@ -118,7 +118,9 @@ def test_translated_copy_reuses_the_footage(fast, monkeypatch, tmp_path):
     searches = []
     real = P.Visuals.for_scenes
     monkeypatch.setattr(P.Visuals, "for_scenes", lambda self, *a, **k: searches.append(a) or real(self, *a, **k))
-    s = fast.with_overrides(offline=False, visual_sources=["local"], media_dir=str(tmp_path / "none"))
+    # The deterministic FakeLLM script is intentionally short (~11s); keep this test focused
+    # on translated-footage reuse instead of the production runtime-length gate.
+    s = fast.with_overrides(offline=False, target_seconds=10, visual_sources=["local"], media_dir=str(tmp_path / "none"))
     studio = P.Studio(s)
     r = studio.make("cats", languages=["es", "en"])
     assert r.ok, r.error
