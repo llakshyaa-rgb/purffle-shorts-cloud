@@ -475,7 +475,7 @@ def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
                 identity = cast_identity.get(visible_name) or _character_bible(script, visible_name, animation_prompt)
                 character_note = f"\nREUSABLE CHARACTER: {visible_name} — {identity}"
             style_note = (
-                f"\nFORMAT ART-DIRECTION LOCK: {animation_style}. {animation_prompt}. "
+                f"\nANIMATION STYLE LOCK: {animation_style}. FORMAT ART-DIRECTION LOCK: {animation_prompt}. "
                 "Keep this medium and visual grammar consistent within this video, but do not reuse the default "
                 "facts-video composition. The shot must depict its own narrated action and visual purpose. "
                 "Use original designs and avoid generic decorative layouts."
