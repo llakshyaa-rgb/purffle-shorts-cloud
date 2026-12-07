@@ -668,7 +668,7 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
     fitted.score = None
     fitted.rubric = {}
     fitted.review = [
-        f"Runtime correction verified: {fitted_words} words (target {target_words}; allowed {min_words}–{max_words}).",
+        f"Runtime correction requested: approximately {target_words} words based on measured voice pace; final duration is verified after voice generation.",
         "Previous Script Doctor score cleared.",
     ]
     return fitted
