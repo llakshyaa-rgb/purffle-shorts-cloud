@@ -628,10 +628,6 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
     else:
         target_words = max(12, round(target_spoken_seconds * WORDS_PER_SECOND))
 
-    # The word estimate is approximate: voice pacing, pauses and language vary.
-    # Keep a useful guardrail, but leave room for the pipeline's next measured pass.
-    min_words = max(1, round(target_words * 0.82))
-    max_words = max(min_words, round(target_words * 1.18))
     cast = ", ".join(script.cast) if script.cast else "No named cast"
     longform = script.style == "longform"
     system = (
@@ -658,7 +654,7 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
         f"FORMAT: {script.style} — {STYLES.get(script.style, script.style)}\n"
         f"TARGET TOTAL VIDEO LENGTH: {target} seconds.\n"
         f"MEASURED CURRENT VOICE LENGTH: {actual_seconds:.1f} seconds.\n"
-        f"TARGET SPOKEN WORD COUNT: {target_words} words. REQUIRED RANGE: {min_words}–{max_words} words total across every scene. This count is mandatory.\n"
+        f"TARGET SPOKEN WORD COUNT: approximately {target_words} words across all scenes. This is an estimate; prioritize natural narration and preserve all required story information.\n"
         f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}.\n"
         f"CAST (preserve exactly): {cast}.\n"
         + (f"LONG-FORM STRUCTURE: aim for {scene_target} meaningful scenes; retain 3–6 acts and distribute useful detail across the full runtime.\n"
@@ -669,39 +665,6 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
     max_tokens = 9000 if longform else 4000
     data = llm.complete_json(system, user, SCRIPT_SCHEMA, max_tokens=max_tokens, temperature=0.25)
     fitted = normalize(data, script.topic, script.style, script.language)
-    fitted_words = word_count(fitted.narration, fitted.language)
-
-    if not min_words <= fitted_words <= max_words:
-        direction = "expand" if fitted_words < min_words else "condense"
-        retry_system = (
-            "You are a strict script-length editor. Return one complete JSON object matching the supplied schema. "
-            f"The previous rewrite failed its mandatory word-count check. You MUST {direction} the narration while "
-            "preserving the same story, facts, scene order, character identities, format and ending. "
-            "Do not add filler, repetition, unsupported claims or new characters. Keep every scene's visual fields valid."
-        )
-        retry_user = (
-            f"TARGET: {target} seconds of spoken narration.\n"
-            f"MANDATORY TOTAL NARRATION LENGTH: {min_words}–{max_words} words; aim for {target_words}.\n"
-            f"THE LAST RESPONSE HAD {fitted_words} WORDS AND FAILED. "
-            f"Produce at least {min_words} and no more than {max_words} words. "
-            f"{'Develop the existing explanations, actions and dialogue with specific meaningful detail.' if direction == 'expand' else 'Remove redundant wording while retaining all essential story beats.'}\n"
-            f"LANGUAGE: {LANGUAGES.get(script.language, script.language)}. CAST: {cast}.\n"
-            "CURRENT SCRIPT JSON:\n" + json.dumps(fitted.to_dict(), ensure_ascii=False)
-            + "\nReturn only the corrected complete JSON object."
-        )
-        retry_data = llm.complete_json(
-            retry_system, retry_user, SCRIPT_SCHEMA, max_tokens=max_tokens, temperature=0.2
-        )
-        fitted = normalize(retry_data, script.topic, script.style, script.language)
-        fitted_words = word_count(fitted.narration, fitted.language)
-
-    if not min_words <= fitted_words <= max_words:
-        raise RuntimeError(
-            f"Runtime correction could not meet its word-count target: {fitted_words} words; "
-            f"required {min_words}–{max_words} (target {target_words}). "
-            "The script was stopped before footage/rendering rather than producing the wrong duration."
-        )
-
     fitted.score = None
     fitted.rubric = {}
     fitted.review = [
