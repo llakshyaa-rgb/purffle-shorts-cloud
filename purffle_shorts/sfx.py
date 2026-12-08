@@ -84,7 +84,75 @@ def hit(seconds: float = 0.65, rng: random.Random | None = None) -> list[float]:
     return _normalise(out)
 
 
-SOUNDS = {"whoosh": whoosh, "pop": pop, "hit": hit}
+def click(seconds: float = 0.055, rng: random.Random | None = None) -> list[float]:
+    rng = rng or random.Random()
+    n = max(1, int(seconds * RATE))
+    return _normalise([rng.uniform(-1, 1) * math.exp(-i / (RATE * 0.006)) for i in range(n)], PEAK * 0.55)
+
+def sparkle(seconds: float = 0.42, rng: random.Random | None = None) -> list[float]:
+    rng = rng or random.Random()
+    out = []
+    for i in range(int(seconds * RATE)):
+        t = i / RATE
+        tone = sum(math.sin(2 * math.pi * f * t) * math.exp(-t * d) for f, d in ((1320, 7), (1760, 9), (2217, 11)))
+        out.append(tone * (0.65 + 0.35 * math.sin(math.pi * min(1, t / seconds))) )
+    return _normalise(out, PEAK * 0.48)
+
+def boing(seconds: float = 0.38, rng: random.Random | None = None) -> list[float]:
+    out, phase = [], 0.0
+    for i in range(int(seconds * RATE)):
+        t = i / RATE
+        phase += 2 * math.pi * (180 + 520 * math.exp(-t * 8) * abs(math.sin(t * 18))) / RATE
+        out.append(math.sin(phase) * math.exp(-t * 5))
+    return _normalise(out, PEAK * 0.62)
+
+def bass_drop(seconds: float = 0.72, rng: random.Random | None = None) -> list[float]:
+    out, phase = [], 0.0
+    for i in range(int(seconds * RATE)):
+        t = i / RATE
+        phase += 2 * math.pi * (190 * math.exp(-t * 3.8) + 38) / RATE
+        out.append(math.sin(phase) * math.exp(-t * 3.2))
+    return _normalise(out)
+
+def glitch(seconds: float = 0.24, rng: random.Random | None = None) -> list[float]:
+    rng = rng or random.Random()
+    out = []
+    for i in range(int(seconds * RATE)):
+        t = i / RATE
+        gate = 1.0 if int(t * 38) % 3 else 0.12
+        carrier = math.sin(2 * math.pi * (180 + 1250 * ((int(t * 23) % 7) / 7)) * t)
+        out.append((carrier * 0.65 + rng.uniform(-0.35, 0.35)) * gate * math.exp(-t * 2))
+    return _normalise(out, PEAK * 0.55)
+
+def riser(seconds: float = 0.9, rng: random.Random | None = None) -> list[float]:
+    rng = rng or random.Random()
+    out, low, band = [], 0.0, 0.0
+    for i in range(int(seconds * RATE)):
+        p = i / max(1, int(seconds * RATE) - 1)
+        fc = 250 + 3600 * p * p
+        f = 2 * math.sin(math.pi * min(fc, RATE * 0.20) / RATE)
+        x = rng.uniform(-1, 1)
+        low += f * band
+        high = x - low - 0.45 * band
+        band += f * high
+        out.append(band * p * p)
+    return _normalise(out, PEAK * 0.42)
+
+def record_scratch(seconds: float = 0.32, rng: random.Random | None = None) -> list[float]:
+    rng = rng or random.Random()
+    out, phase = [], 0.0
+    for i in range(int(seconds * RATE)):
+        t = i / RATE
+        p = i / max(1, int(seconds * RATE) - 1)
+        phase += 2 * math.pi * (160 + 900 * (0.5 + 0.5 * math.sin(p * math.pi * 5))) / RATE
+        out.append((math.sin(phase) * 0.7 + rng.uniform(-0.3, 0.3)) * (1 - p) ** 1.4)
+    return _normalise(out, PEAK * 0.55)
+
+SOUNDS = {"whoosh": whoosh, "pop": pop, "hit": hit, "click": click, "sparkle": sparkle,
+          "boing": boing, "bass_drop": bass_drop, "glitch": glitch, "riser": riser,
+          "record_scratch": record_scratch}
+ATTACK.update({"click": 0.0, "sparkle": 0.04, "boing": 0.04, "bass_drop": 0.01,
+               "glitch": 0.02, "riser": 0.85, "record_scratch": 0.04})
 
 
 def track(events: list[tuple[float, str]], total: float, dest: Path, *, volume: float = 1.0,
@@ -124,9 +192,13 @@ def events_for(*, scene_starts: list[float], message_starts: list[float] | None 
     if message_starts:
         ev += [(t, "pop") for t in message_starts]
         return ev
+    rng = random.Random(int(sum(int(t * 1000) for t in scene_starts) + len(scene_starts) * 7919))
+    palette = ("whoosh", "click", "sparkle", "bass_drop", "glitch", "boing", "record_scratch", "riser")
     last = -9.0
-    for t in scene_starts:
-        if t - last >= min_gap:
-            ev.append((t, "whoosh"))
-            last = t
+    for i, t in enumerate(scene_starts):
+        if t - last < min_gap:
+            continue
+        kind = palette[(i + rng.randrange(len(palette))) % len(palette)]
+        ev.append((t, kind))
+        last = t
     return ev
