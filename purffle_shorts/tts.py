@@ -509,9 +509,15 @@ def synthesize_lines(lines: list[tuple[str, str]], out_dir: Path, settings: Sett
     from dataclasses import replace
     out_dir.mkdir(parents=True, exist_ok=True)
     language = settings.language.split("-")[0]
-    # Resolve the primary Edge voice explicitly. An empty tts_voice otherwise lets
-    # _edge choose its default invisibly, making reliable cross-voice fallback impossible.
-    voice_a = _pick_voice(settings, EDGE_VOICES.get(language, EDGE_VOICES["en"]))
+    # Resolve Edge's default explicitly so its alternate-voice fallback is reliable.
+    # Other engines must keep a blank default here: _openai/_elevenlabs/_kokoro
+    # each resolve their own native default, and an Edge voice ID is invalid there.
+    if settings.tts_engine == "edge":
+        voice_a = _pick_voice(settings, EDGE_VOICES.get(language, EDGE_VOICES["en"]))
+    elif settings.tts_voice.strip():
+        voice_a = _pick_voice(settings, "")
+    else:
+        voice_a = ""
     voice_b = second_voice(settings)
     # Keep one stable base voice per episode. Character timbre is processed below, so
     # speakers C–F must be valid too rather than crashing on cfg[speaker].
