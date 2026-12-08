@@ -504,7 +504,10 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
             f"fade=t=in:st=0:d=0.16:alpha=1,"
             f"fade=t=out:st={max(0.0, end-start-0.22):.3f}:d=0.22:alpha=1[{label}]"
         )
-        overlay(label, f"x={px}:y={py}:enable='between(t,{start:.3f},{end:.3f})':eof_action=pass",
+        # Cards enter with a short directional slide, then gently float.
+        x_expr = f"{px}+24*(1-min(1,max(0,(t-{start:.3f})/0.18)))"
+        y_expr = f"{py}+2*sin(2*PI*(t-{start:.3f})/1.25)"
+        overlay(label, f"x='{x_expr}':y='{y_expr}':enable='between(t,{start:.3f},{end:.3f})':eof_action=pass",
                 f"vcreatorpanel{pi}")
         idx += 1
     # Listicle step badges: one numbered cue at the start of each point, above the caption band.
@@ -518,7 +521,10 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
             f"fade=t=in:st=0:d=0.12:alpha=1,"
             f"fade=t=out:st={max(0.0, end-start-0.16):.3f}:d=0.16:alpha=1[{label}]"
         )
-        overlay(label, f"x={px}:y={py}:enable='between(t,{start:.3f},{end:.3f})':eof_action=pass",
+        # Badges pop in with a small, quick bounce.
+        x_expr = f"{px}+8*(1-min(1,max(0,(t-{start:.3f})/0.12)))"
+        y_expr = f"{py}+5*(1-min(1,max(0,(t-{start:.3f})/0.12)))"
+        overlay(label, f"x='{x_expr}':y='{y_expr}':enable='between(t,{start:.3f},{end:.3f})':eof_action=pass",
                 f"vnumberbadge{bi}")
         idx += 1
 
