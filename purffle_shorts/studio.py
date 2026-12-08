@@ -418,10 +418,13 @@ class StudioServer:
                         p["privacy"] = s.privacy
                         # Auto Creator must try to improve weak drafts, not merely score them.
                         # Keep the user's other settings while making the review mode actionable.
+                        # Hybrid and Character Film should move quickly through review;
+                        # long-form gets one extra editorial pass because it carries a full episode.
+                        review_rounds = 2 if s.style == "longform" else 1
                         s = replace(
                             s,
                             script_review="rewrite",
-                            script_review_rounds=max(2, s.script_review_rounds),
+                            script_review_rounds=review_rounds,
                             script_target_score=max(80, min(90, s.script_target_score)),
                         )
                         log.info(
