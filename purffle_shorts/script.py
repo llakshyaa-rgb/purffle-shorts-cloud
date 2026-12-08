@@ -1013,7 +1013,43 @@ def review_prompt(script: Script, settings: Settings, rewrite: bool, checks: lis
     words, n_scenes = scene_plan(script.style, settings.target_seconds)
     lang = LANGUAGES.get(script.language, script.language)
     draft = {k: v for k, v in script.to_dict().items() if k not in ("style", "language", "score", "review", "rubric")}
-    system = ("You are an expert long-form YouTube story editor. Protect structure, depth, clarity and retention across the entire video. " if script.style == "longform" else "You are a ruthless YouTube Shorts retention editor. For Shorts, viewers decide quickly and swipe away at any slow moment. ") + "You reply with a single JSON object and nothing else."
+    if script.style == "longform":
+        system = (
+            "You are a senior long-form YouTube episode editor. Judge the video as a complete standalone episode: "
+            "thesis, chapter progression, evidence, depth, transitions, visual coverage and conclusion. "
+        )
+        format_review = """LONG-FORM EDITORIAL CHECK:
+- Is there one compelling central question or thesis that sustains the entire episode?
+- Do the chapters add distinct information and build on one another instead of repeating the same point?
+- Does the video provide meaningful depth, concrete examples and context rather than stretching a Short?
+- Are transitions natural, visual beats varied and the final conclusion genuinely earned?
+- Keep this a horizontal long-form episode; never convert it into a Short or copy a recent Short's angle.
+"""
+    elif script.style == "fantasy":
+        system = (
+            "You are a feature-quality short-film script editor and storyboard supervisor. "
+            "Judge the draft as a complete character-driven film, not a narrated Short. "
+        )
+        format_review = """CHARACTER FILM EDITORIAL CHECK:
+- Does the film have a clear protagonist, character wants, relationships, conflict, turning points, climax and emotional resolution?
+- Does every character have a distinct voice and a believable reason to speak? Dialogue must sound like people responding to one another, not explaining the plot to the audience.
+- Audit character identity, costume, props, geography, screen direction and time continuity across every shot.
+- Does each important action unfold in filmable cause-and-effect beats, with speaker-focused dialogue shots and meaningful reactions?
+- Preserve the closed speaking cast and reusable character descriptions. No narrator, voice-over, unnamed extras or unrelated portrait montage.
+"""
+    else:
+        system = (
+            "You are a sharp YouTube Shorts editor and creative director. "
+            "Judge the draft as one complete, fast-moving short built around a single strong idea. "
+        )
+        format_review = """MAIN HYBRID EDITORIAL CHECK:
+- Does the opening immediately establish an interesting moment, question or promise without a generic intro?
+- Is the chosen treatment genuinely right for this topic (story, mystery, comedy, dialogue, gaming, what-if, quiz or explainer)?
+- Does each beat move the idea forward, with concise natural narration and a clear payoff inside the Short runtime?
+- Are the visual instructions specific, varied and directly synchronized to the narration without unnecessary shot complexity?
+- Keep the established Main Hybrid structure; do not turn it into a Character Film or Long-form episode.
+"""
+    system += "Reply with a single JSON object and nothing else."
     rubric = "\n".join(f"- {k}: {why}" for k, (_, why) in RUBRIC.items())
     found = ("Automatic checks already found:\n" + "\n".join(f"- {c}" for c in checks) + "\n") if checks else ""
     learning = (
@@ -1073,7 +1109,7 @@ Grade it in "rubric" with a whole number from 0 to 10 for each of:
 {rubric}
 Be strict and calibrated: 5 is average quality for the selected format, 8 is excellent, 10 is exceptional and rare.
 List the concrete problems in "issues" (max 5, short sentences, most important first).
-{found}{task}"""
+{format_review}{found}{task}"""
     return system, user
 
 
