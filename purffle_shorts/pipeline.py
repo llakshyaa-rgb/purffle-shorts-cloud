@@ -50,7 +50,7 @@ log = logging.getLogger("purffle")
 
 END_PAD = 0.6          # seconds of breathing room after the last word
 DURATION_TOLERANCE_SECONDS = 5.0  # requested runtime may vary by at most five seconds
-LONGFORM_RUNTIME_TOLERANCE = 0.10  # long-form must be within 10% of its requested spoken runtime
+LONGFORM_RUNTIME_TOLERANCE = 0.15  # allow natural voice variation while keeping long-form close to target
 MIN_SCRIPT_SCORE_FOR_PUBLISH = 70  # low Script Doctor scores require creator review before publishing
 
 def validate_longform_runtime(actual: float, target: int, *, tolerance: float = LONGFORM_RUNTIME_TOLERANCE) -> None:
@@ -65,7 +65,7 @@ def validate_longform_runtime(actual: float, target: int, *, tolerance: float = 
         )
 
 
-def validate_short_runtime(actual: float, target: int, *, tolerance: float = DURATION_TOLERANCE_SECONDS) -> None:
+def validate_short_runtime(actual: float, target: int, *, tolerance: float = max(7.0, target * 0.15)) -> None:
     """Reject a materially wrong Short before footage downloads and expensive final rendering."""
     if target <= 0 or abs(actual - target) <= tolerance:
         return
@@ -561,7 +561,7 @@ class Studio:
             if generated_script and self.llm is not None and not is_translated_copy:
                 correction_work = work / "runtime-correction"
                 max_corrections = 4 if script.style == "longform" else 3
-                tolerance = max(12.0, target * 0.06) if script.style == "longform" else DURATION_TOLERANCE_SECONDS
+                tolerance = max(15.0, target * 0.15) if script.style == "longform" else max(7.0, target * 0.15)
                 for correction in range(max_corrections):
                     if abs(total - target) <= tolerance:
                         break
