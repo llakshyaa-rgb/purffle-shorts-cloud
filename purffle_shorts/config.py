@@ -311,7 +311,7 @@ class Settings:
             llm_model=_env("LLM_MODEL"),
             llm_base_url=_env("LLM_BASE_URL"),
             llm_api_key=_env("LLM_API_KEY"),
-            llm_fallbacks=[p.lower() for p in _list(_env("LLM_FALLBACKS"))],
+            llm_fallbacks=[p.lower() for p in _list(_env("LLM_FALLBACKS")) if p.lower() != "openrouter"],
             llm_temperature=_float("LLM_TEMPERATURE", d.llm_temperature),
             anthropic_effort=_env("ANTHROPIC_EFFORT").lower(),
             script_review=_env("SCRIPT_REVIEW", d.script_review).lower(),
