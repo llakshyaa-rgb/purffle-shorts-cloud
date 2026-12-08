@@ -26,6 +26,15 @@ _PROVIDER_ROUTE_NEXT: dict[tuple[str, ...], int] = {}
 _PROVIDER_COOLDOWN_LOCK = threading.Lock()
 _PROVIDER_COOLDOWN_SECONDS = 90
 
+CLOUDFLARE_POOL = ("cloudflare_gemma", "cloudflare_glm", "cloudflare_gpt_oss", "cloudflare_llama")
+TASK_PROVIDER = {
+    "script": "cloudflare_gemma",
+    "visual": "cloudflare_glm",
+    "planning": "cloudflare_llama",
+    "review": "cloudflare_gpt_oss",
+    "vision": "cloudflare_llama",
+}
+
 
 def _provider_key(provider: Provider) -> str:
     return f"{getattr(provider, 'name', '')}:{getattr(provider, 'model', '')}"
@@ -79,6 +88,14 @@ PRESETS: dict[str, Preset] = {p.name: p for p in [
            "claude-opus-5-5", kind="anthropic"),
     Preset("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
            ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "gemini-2.5-flash", schema_mode=True),
+    Preset("cloudflare_gemma", "Cloudflare Workers AI (Gemma 4)", "", ("CLOUDFLARE_API_TOKEN",),
+           "@cf/google/gemma-4-26b-a4b-it", kind="cloudflare"),
+    Preset("cloudflare_glm", "Cloudflare Workers AI (GLM-4.7 Flash)", "", ("CLOUDFLARE_API_TOKEN",),
+           "@cf/zai-org/glm-4.7-flash", kind="cloudflare"),
+    Preset("cloudflare_gpt_oss", "Cloudflare Workers AI (GPT-OSS 20B)", "", ("CLOUDFLARE_API_TOKEN",),
+           "@cf/openai/gpt-oss-20b", kind="cloudflare"),
+    Preset("cloudflare_llama", "Cloudflare Workers AI (Llama 4 Scout)", "", ("CLOUDFLARE_API_TOKEN",),
+           "@cf/meta/llama-4-scout-17b-16e-instruct", kind="cloudflare"),
     Preset("groq", "Groq (Llama, fast)", "https://api.groq.com/openai/v1", ("GROQ_API_KEY",),
            "llama-3.3-70b-versatile"),
     Preset("apinex", "APInex (OpenAI-compatible free models)", "https://api.apinex.bond/v1",
@@ -95,7 +112,7 @@ PRESETS: dict[str, Preset] = {p.name: p for p in [
     Preset("custom", "Any OpenAI-compatible URL (LLM_BASE_URL)", "", ("LLM_API_KEY",), ""),
 ]}
 
-AUTO_ORDER = ["openai", "anthropic", "gemini", "groq", "apinex", "deepseek", "mistral", "together", "xai"]
+AUTO_ORDER = [*CLOUDFLARE_POOL, "openai", "anthropic", "gemini", "groq", "apinex", "deepseek", "mistral", "together", "xai"]
 
 # Claude models whose requests get server-side refusal fallbacks ("default" routing) by default.
 _CLAUDE_FALLBACK_MODELS = {"claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
@@ -104,6 +121,8 @@ _CLAUDE_DEFAULT_EFFORT = {"claude-opus-5-5": "high"}
 
 
 def _key_for(preset: Preset, settings: Settings) -> str:
+    if preset.kind == "cloudflare":
+        return settings.cloudflare_api_token if settings.cloudflare_account_id else ""
     if preset.name == "custom":
         return settings.llm_api_key
     for env in preset.key_envs:
@@ -230,42 +249,63 @@ class OpenAICompatible(Provider):
         return bool(re.match(r"^(o\d|gpt-5)", self.model.split("/")[-1]))
 
     def complete(self, system, user, *, schema=None, temperature=0.9, max_tokens=4000) -> str:
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        }
+        is_cloudflare = self.preset.kind == "cloudflare"
+        is_responses = self.preset.name == "cloudflare_gpt_oss"
+        requested = max(512, int(max_tokens))
 
-        requested = int(max_tokens)
-        if self._is_reasoning_model():
-            payload["max_completion_tokens"] = max(512, requested) if requested <= 3000 else max(requested, 8000)
+        if is_responses:
+            # GPT-OSS has a dedicated Responses endpoint on Workers AI.
+            payload: dict[str, Any] = {
+                "model": self.model,
+                "input": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+                "reasoning": {"effort": "low"},
+                "max_output_tokens": requested,
+                "store": False,
+            }
+            endpoint = f"{self.base_url}/responses"
         else:
-            payload["temperature"] = temperature
-            payload["max_tokens"] = max(512, requested) if requested <= 3000 else max(requested, 12000)
+            payload = {
+                "model": self.model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            }
+            if is_cloudflare:
+                payload["temperature"] = temperature
+                payload["max_tokens"] = requested
+                if self.preset.name in ("cloudflare_gemma", "cloudflare_glm"):
+                    payload["chat_template_kwargs"] = {
+                        "enable_thinking": False,
+                        "clear_thinking": True,
+                    }
+            elif self._is_reasoning_model():
+                payload["max_completion_tokens"] = requested if requested <= 3000 else max(requested, 8000)
+            else:
+                payload["temperature"] = temperature
+                payload["max_tokens"] = requested if requested <= 3000 else max(requested, 12000)
+            if schema and self._schema_mode:
+                payload["response_format"] = {
+                    "type": "json_schema",
+                    "json_schema": {"name": "reply", "schema": schema, "strict": True},
+                }
+            elif schema is not None and self._json_mode:
+                payload["response_format"] = {"type": "json_object"}
+            endpoint = f"{self.base_url}/chat/completions"
 
-
-        if schema and self._schema_mode:
-            # Strict structured output: the reply is guaranteed to have exactly the keys and types asked for.
-            payload["response_format"] = {"type": "json_schema",
-                                          "json_schema": {"name": "reply", "schema": schema, "strict": True}}
-        elif schema is not None and self._json_mode:
-            payload["response_format"] = {"type": "json_object"}
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         try:
-            # Local models may legitimately need several minutes; bound remote requests.
-            timeout = 600 if self.preset.local else 90
-            r = http().post(f"{self.base_url}/chat/completions", json=payload, headers=headers, timeout=timeout)
+            timeout = 600 if self.preset.local else 120
+            r = http().post(endpoint, json=payload, headers=headers, timeout=timeout)
             raise_for_status(r, f"{self}")
         except PermanentError as e:
             fmt = payload.get("response_format", {}).get("type")
-            text = str(e).lower()
-            named = any(k in text for k in ("response_format", "json_schema", "schema", "structured"))
-            # Strict schemas are newer: a plain "bad request" from an endpoint in that mode is worth one retry
-            # without it (an auth error would fail the same way and is reported as such).
-            generic = fmt == "json_schema" and ("http 400" in text or "http 422" in text)
+            error_text = str(e).lower()
+            named = any(k in error_text for k in ("response_format", "json_schema", "schema", "structured"))
+            generic = fmt == "json_schema" and ("http 400" in error_text or "http 422" in error_text)
             if fmt and (named or generic):
-                # The endpoint (or this model) can't do it: step down to JSON mode, then to prompt + parser.
                 if fmt == "json_schema":
                     self._schema_mode = False
                     log.info("%s: no strict JSON schema support; using JSON mode", self)
@@ -273,26 +313,43 @@ class OpenAICompatible(Provider):
                     self._json_mode = False
                 return self.complete(system, user, schema=schema, temperature=temperature, max_tokens=max_tokens)
             raise
-        data = r.json()
-        try:
-            choice = data["choices"][0]
-            message = choice["message"]
-            content = message.get("content")
-            finish_reason = choice.get("finish_reason")
-        except (KeyError, IndexError, TypeError) as e:
-            raise LLMError(f"{self}: unexpected response {str(data)[:200]}") from e
 
-        # Providers may truncate even when given the restored output budget. Surface this to
-        # complete_json, which can issue compact recovery for free routes.
+        data = r.json()
+        if is_responses:
+            finish_reason = data.get("status")
+            if finish_reason == "incomplete" or data.get("incomplete_details"):
+                raise LLMError(f"{self}: Responses API output was incomplete: {data.get('incomplete_details')}")
+            content = data.get("output_text")
+            if not content:
+                parts = []
+                for item in data.get("output") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    for part in item.get("content") or []:
+                        if isinstance(part, dict) and part.get("type") in ("output_text", "text"):
+                            parts.append(part.get("text") or "")
+                content = "".join(parts)
+        else:
+            try:
+                choice = data["choices"][0]
+                message = choice["message"]
+                content = message.get("content")
+                finish_reason = choice.get("finish_reason")
+            except (KeyError, IndexError, TypeError) as e:
+                raise LLMError(f"{self}: unexpected response {str(data)[:300]}") from e
+            if isinstance(content, list):
+                content = "".join(
+                    part.get("text", "") for part in content if isinstance(part, dict)
+                )
         if finish_reason == "length":
-            budget = payload.get("max_tokens", payload.get("max_completion_tokens", max_tokens))
+            budget = payload.get("max_tokens", payload.get("max_completion_tokens", payload.get("max_output_tokens", max_tokens)))
+            raise LLMError(f"{self}: output truncated by provider (finish_reason=length, requested max_tokens={budget})")
+        if not isinstance(content, str) or not content.strip():
             raise LLMError(
-                f"{self}: output truncated by provider (finish_reason=length, requested max_tokens={budget}); "
-                "use compact JSON recovery instead of repeating the same long request"
+                f"{self}: empty final answer (finish_reason={finish_reason}); "
+                "reasoning-only output is not accepted as a completed response"
             )
-        if not content:
-            raise LLMError(f"{self}: empty reply (finish_reason={finish_reason})")
-        return content
+        return content.strip()
 
     def complete_vision(self, system, user, images, *, schema=None, temperature=0.2, max_tokens=5000) -> str:
         """OpenAI-compatible multimodal request; images are small base64 JPEG samples."""
@@ -307,6 +364,8 @@ class OpenAICompatible(Provider):
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
         }
+        if self.preset.kind == "cloudflare" and self.preset.name in ("cloudflare_gemma", "cloudflare_glm"):
+            payload["chat_template_kwargs"] = {"enable_thinking": False, "clear_thinking": True}
         if self._is_reasoning_model():
             payload["max_completion_tokens"] = max(512, int(max_tokens))
         else:
@@ -451,7 +510,12 @@ def build_provider(name: str, settings: Settings, model: str = "") -> Provider:
     if preset.kind == "anthropic":
         return AnthropicProvider(model, key, settings.anthropic_effort)
     base_url = preset.base_url
-    if name == "custom":
+    if preset.kind == "cloudflare":
+        if not settings.cloudflare_account_id or not key:
+            raise LLMConfigError("Cloudflare Workers AI needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in .env")
+        base_url = ("https://api.cloudflare.com/client/v4/accounts/"
+                    f"{settings.cloudflare_account_id}/ai/v1")
+    elif name == "custom":
         base_url = settings.llm_base_url
         if not base_url or not model:
             raise LLMConfigError("LLM_PROVIDER=custom needs LLM_BASE_URL and LLM_MODEL")
@@ -475,9 +539,10 @@ class LLM:
     def __init__(self, settings: Settings):
         self.settings = settings
         primary = resolve_provider_name(settings)
-        # Instantiate only registered providers; obsolete names in older .env files
-        # are ignored and can never enter the routing chain.
+        # Keep explicit fallbacks, then register all four Cloudflare specialists when configured.
         names = [primary] + [n for n in settings.llm_fallbacks if n != primary and n in PRESETS]
+        if settings.cloudflare_account_id and settings.cloudflare_api_token:
+            names.extend(n for n in CLOUDFLARE_POOL if n not in names)
         self.providers: list[Provider] = []
         for n in names:
             try:
@@ -491,8 +556,15 @@ class LLM:
     def label(self) -> str:
         return str(self.providers[0])
 
-    def _provider_order(self) -> list[Provider]:
-        """Rotate independent tasks across configured providers, skipping overloaded ones."""
+    def _provider_order(self, task: str = "") -> list[Provider]:
+        """Use the designated specialist first, then the remaining providers as failovers."""
+        preferred = TASK_PROVIDER.get(task)
+        if preferred and any(p.name == preferred for p in self.providers):
+            ordered = [p for p in self.providers if p.name == preferred]
+            ordered += [p for p in self.providers if p.name != preferred]
+            now = time.monotonic()
+            ready = [p for p in ordered if _PROVIDER_COOLDOWNS.get(_provider_key(p), 0) <= now]
+            return ready or [min(ordered, key=lambda p: _PROVIDER_COOLDOWNS.get(_provider_key(p), 0))]
         if len(self.providers) < 2:
             return list(self.providers)
         pool = tuple(_provider_key(p) for p in self.providers)
@@ -511,7 +583,7 @@ class LLM:
                              max_tokens: int = 5000, temperature: float = 0.2) -> dict[str, Any]:
         """Try configured multimodal providers; caller can fall back to transcript-only analysis."""
         errors = []
-        for provider in self._provider_order():
+        for provider in self._provider_order("vision"):
             method = getattr(provider, "complete_vision", None)
             if not callable(method):
                 continue
@@ -526,11 +598,12 @@ class LLM:
                        ["the selected provider has no multimodal endpoint"]))
 
     def complete_json(self, system: str, user: str, schema: dict | None = None,
-                      max_tokens: int = 4000, temperature: float | None = None) -> dict[str, Any]:
+                      max_tokens: int = 4000, temperature: float | None = None,
+                      task: str = "") -> dict[str, Any]:
         """``temperature`` overrides LLM_TEMPERATURE for this call (low for grading, where repeatability matters)."""
         errors = []
         temp = self.settings.llm_temperature if temperature is None else temperature
-        for p in self._provider_order():
+        for p in self._provider_order(task):
             def _call(p=p):
                 provider_name = getattr(p, "name", "").lower()
                 model_name = getattr(p, "model", "").lower()

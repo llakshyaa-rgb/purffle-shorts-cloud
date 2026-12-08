@@ -79,7 +79,7 @@ def plan_ideas(llm, settings: Settings, history: History, count: int = 10, niche
         if searches:
             log.info("Planning with %d real YouTube searches", len(searches))
     system, user = plan_prompt(settings, count, niches, avoid, insights, searches)
-    data = llm.complete_json(system, user, IDEAS_SCHEMA, max_tokens=6000)
+    data = llm.complete_json(system, user, IDEAS_SCHEMA, max_tokens=6000, task="planning")
     seen = {a.lower() for a in avoid}
     saved = []
     for idea in data.get("ideas") or []:

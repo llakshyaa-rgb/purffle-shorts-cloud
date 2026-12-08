@@ -703,7 +703,7 @@ def fit_script_to_runtime(llm, script: Script, settings: Settings, actual_second
         + "\n\nReturn the corrected complete script now. Do not explain the edits."
     )
     max_tokens = 9000 if longform else 4000
-    data = llm.complete_json(system, user, SCRIPT_SCHEMA, max_tokens=max_tokens, temperature=0.25)
+    data = llm.complete_json(system, user, SCRIPT_SCHEMA, max_tokens=max_tokens, temperature=0.25, task="script")
     fitted = normalize(data, script.topic, script.style, script.language)
     fitted.score = None
     fitted.rubric = {}
@@ -720,7 +720,7 @@ def write_script(llm, subject: str, settings: Settings, *, source: str = "niche"
     if llm is None:
         return offline_script(subject, settings, style)
     system, user = build_prompt(subject, style, settings, avoid or [], context, insights, keywords, creative_brief)
-    data = llm.complete_json(system, user, SCRIPT_SCHEMA, max_tokens=9000 if style == "longform" else 4000)
+    data = llm.complete_json(system, user, SCRIPT_SCHEMA, max_tokens=9000 if style == "longform" else 4000, task="script")
     try:
         script = normalize(data, subject, style, settings.language)
     except (ValueError, TypeError, AttributeError) as first_error:
@@ -744,7 +744,7 @@ def write_script(llm, subject: str, settings: Settings, *, source: str = "niche"
             "a specific matching search_query and image_prompt. Keep each scene concise but meaningful. "
             "Return every required field from the schema; narration must never be blank."
         )
-        data = llm.complete_json(compact_system, compact_user, SCRIPT_SCHEMA, max_tokens=9000 if style == "longform" else 4200, temperature=0.5)
+        data = llm.complete_json(compact_system, compact_user, SCRIPT_SCHEMA, max_tokens=9000 if style == "longform" else 4200, temperature=0.5, task="script")
         script = normalize(data, subject, style, settings.language)
     log.info("Script (%s, %d words, %d scenes): %s", style, word_count(script.narration, settings.language),
              len(script.scenes), script.title)
@@ -1116,7 +1116,7 @@ List the concrete problems in "issues" (max 5, short sentences, most important f
 def _grade(llm, script: Script, settings: Settings, channel_insights: str = "") -> tuple[int | None, dict[str, int], list[str]]:
     system, user = review_prompt(script, settings, rewrite=False, checks=lint_script(script, settings),
                                  channel_insights=channel_insights)
-    data = llm.complete_json(system, user, SCORE_SCHEMA, max_tokens=2000, temperature=REVIEW_TEMPERATURE)
+    data = llm.complete_json(system, user, SCORE_SCHEMA, max_tokens=2000, temperature=REVIEW_TEMPERATURE, task="review")
     score, rubric = _score_of(data)
     return score, rubric, [str(i).strip() for i in data.get("issues") or [] if str(i).strip()][:5]
 
@@ -1141,7 +1141,7 @@ def _enforce_story_payoff(llm, script: Script, settings: Settings,
     system, user = review_prompt(script, settings, rewrite=True, checks=forced_checks,
                                      channel_insights=channel_insights)
     try:
-        data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=9000 if script.style == "longform" else 5000, temperature=REVIEW_TEMPERATURE)
+        data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=9000 if script.style == "longform" else 5000, temperature=REVIEW_TEMPERATURE, task="review")
         if not isinstance(data.get("script"), dict):
             return script, score, rubric, issues
         candidate = normalize(data["script"], script.topic, script.style, script.language)
@@ -1194,7 +1194,7 @@ def review_script(llm, script: Script, settings: Settings, insights: str = "") -
         system, user = review_prompt(best, settings, rewrite=True, checks=lint_script(best, settings),
                                      channel_insights=insights)
         try:
-            data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=9000 if script.style == "longform" else 5000, temperature=REVIEW_TEMPERATURE)
+            data = llm.complete_json(system, user, REVIEW_SCHEMA, max_tokens=9000 if script.style == "longform" else 5000, temperature=REVIEW_TEMPERATURE, task="review")
         except Exception as e:
             log.warning("Script Doctor skipped: %s", e)
             break
@@ -1276,7 +1276,7 @@ Rules:
 - emphasis: the same key words in {lang}, copied exactly from your translated narration.
 - Hashtags and tags in {lang} where people search in {lang}, otherwise English.
 Return the same JSON structure."""
-    data = llm.complete_json(system, user, SCRIPT_SCHEMA, temperature=0.4)  # faithful, not creative
+    data = llm.complete_json(system, user, SCRIPT_SCHEMA, temperature=0.4, task="script")  # faithful, not creative
     out = normalize(data, script.topic, script.style, language)
     if len(out.scenes) != len(script.scenes):
         raise ValueError(f"translation to {language} has {len(out.scenes)} scenes, expected {len(script.scenes)}")
@@ -1324,7 +1324,7 @@ Description: {script.description}
 Write them the way a native creator in that language would (not word for word), and keep names and numbers
 exact. Title: max 90 characters, no hashtags, no quotes. Description: the same sentences, no hashtags.
 Return JSON: {{"items": [{{"language": code, "title": ..., "description": ...}}, ...]}} with the codes above."""
-    data = llm.complete_json(system, user, LOCALIZE_SCHEMA, max_tokens=4000, temperature=0.3)
+    data = llm.complete_json(system, user, LOCALIZE_SCHEMA, max_tokens=4000, temperature=0.3, task="script")
     out: dict[str, dict[str, str]] = {}
     for item in data.get("items") or []:
         if not isinstance(item, dict):
