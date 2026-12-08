@@ -717,28 +717,41 @@ class Studio:
             # are consumed by media selection, while camera/sound choices are applied downstream.
             # Reuse local scene-direction rules; do not make a second LLM request
             # after the script has already been generated and reviewed.
-            director_llm = None
-            director_plan = direct_scenes(script, None)
-            apply_to_script(script, director_plan)
-            director_payload = {
-                "version": 1,
-                "title": script.title,
-                "topic": script.topic,
-                "mode": "llm" if director_llm is not None else "local_fallback",
-                "visual_treatment": (director_plan[0].get("visual_treatment") if director_plan else "kinetic_typography"),
-                "scenes": director_plan,
-            }
-            (folder / "director.json").write_text(
-                json.dumps(director_payload, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            (folder / "director_notes.md").write_text(
-                director_notes_markdown(script, director_plan), encoding="utf-8"
-            )
-            (folder / "script.json").write_text(
-                json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
-            )
-            log.info("Creative Director: planned %d scenes; notes saved to director_notes.md",
-                     len(director_plan))
+            director_plan = []
+            try:
+                director_plan = direct_scenes(script, None)
+                # Advisory only: failure to add optional direction must never stop a video.
+                try:
+                    apply_to_script(script, director_plan)
+                except Exception as exc:
+                    log.warning("Creative Director suggestions skipped; keeping original prompts: %s",
+                                redact(exc))
+                director_payload = {
+                    "version": 1,
+                    "title": script.title,
+                    "topic": script.topic,
+                    "mode": "local_advisory",
+                    "visual_treatment": (director_plan[0].get("visual_treatment") if director_plan else "none"),
+                    "scenes": director_plan,
+                }
+                (folder / "director.json").write_text(
+                    json.dumps(director_payload, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+                (folder / "director_notes.md").write_text(
+                    director_notes_markdown(script, director_plan), encoding="utf-8"
+                )
+                log.info("Creative Director: added optional ideas for %d scenes", len(director_plan))
+            except Exception as exc:
+                # Direction, notes and metadata are non-essential production extras.
+                director_plan = []
+                log.warning("Creative Director skipped; continuing with the original script and visuals: %s",
+                            redact(exc))
+            try:
+                (folder / "script.json").write_text(
+                    json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+            except Exception as exc:
+                log.warning("Updated script metadata could not be saved; continuing: %s", redact(exc))
             # Per-scene rationale stays in director_notes.md and is shown only when requested in Studio.
 
             # A chat story's picture is mostly the phone screen: more cuts behind it would only cost time.
