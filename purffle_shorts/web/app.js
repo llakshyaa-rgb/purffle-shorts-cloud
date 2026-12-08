@@ -1216,6 +1216,8 @@ const openLogs = new Set();
 function viewQueue() {
   $("#main").innerHTML = `${head("queue", "Queue", "Recent jobs at a glance. Older runs and their full logs stay available when you need them.")}<div class="queue-tools"><span class="hint">Showing the latest 7 jobs</span><button class="btn ghost" type="button" data-job-history>${I.doc}See more past logs</button></div><div class="jobs" id="jobs"></div>`;
   drawJobs();
+  // Fetch the current server snapshot on every Queue visit, including direct page reloads.
+  tick();
 }
 function updateQueueLive() {
   const box = $("#jobs");
