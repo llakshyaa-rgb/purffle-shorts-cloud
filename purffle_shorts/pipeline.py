@@ -134,50 +134,96 @@ ProgressFn = Callable[[str, int, str], None]
 
 
 class StageClock:
-    """How long each stage takes on this machine: a moving average per stage, scaled to the video's length
-    and kept in the history database, so progress bars and ETAs follow real time instead of a fixed table."""
+    """Format-aware stage timings. Editorial/AI stages stay duration-independent; media
+    stages scale with runtime, and each format learns from its own successful jobs."""
 
-    KEY = "stage_seconds"
+    KEY = "stage_seconds_v2"
+    CEILINGS = {"topic": 15.0, "script": 60.0, "review": 60.0, "voice": 120.0,
+                "footage": 180.0, "captions": 30.0, "render": 300.0,
+                "check": 20.0, "upload": 240.0, "translate": 240.0}
+    PROFILES = {
+        "hybrid": {"topic": 8.0, "script": 35.0, "review": 35.0, "voice": 35.0,
+                   "footage": 75.0, "captions": 8.0, "render": 100.0, "check": 8.0,
+                   "upload": 45.0, "translate": 70.0},
+        "film": {"topic": 8.0, "script": 45.0, "review": 45.0, "voice": 45.0,
+                 "footage": 110.0, "captions": 8.0, "render": 150.0, "check": 10.0,
+                 "upload": 45.0, "translate": 70.0},
+        "longform": {"topic": 10.0, "script": 60.0, "review": 60.0, "voice": 45.0,
+                     "footage": 110.0, "captions": 12.0, "render": 150.0, "check": 12.0,
+                     "upload": 60.0, "translate": 90.0},
+    }
+    MEDIA_STAGES = {"voice", "footage", "captions", "render"}
 
     def __init__(self, history: History, target_seconds: int):
         self.history = history
-        self.scale = max(0.25, target_seconds / 40)
+        self.target_seconds = max(1, int(target_seconds))
+        self.profile = "hybrid"
+        self.stage_scale = 1.0
+        self.avg: dict[str, float] = {}
+        self.set_profile("hybrid", self.target_seconds)
+
+    @staticmethod
+    def _profile(style: str) -> str:
+        if style == "longform":
+            return "longform"
+        if style == "fantasy":
+            return "film"
+        return "hybrid"
+
+    def set_profile(self, style: str, target_seconds: int | None = None) -> None:
+        self.profile = self._profile(style)
+        if target_seconds is not None:
+            self.target_seconds = max(1, int(target_seconds))
+        # Only production workload grows with runtime. Scriptwriting, review and setup
+        # remain bounded regardless of whether the requested video is 40 seconds or 10 minutes.
+        self.stage_scale = max(0.5, self.target_seconds / 40) if self.profile == "longform" else (
+            1.0 if self.profile == "hybrid" else 1.35
+        )
+        key = f"{self.KEY}:{self.profile}"
         try:
-            self.avg: dict[str, float] = json.loads(history.get_meta(self.KEY) or "{}")
-        except ValueError:
+            self.avg = json.loads(self.history.get_meta(key) or "{}")
+            if not isinstance(self.avg, dict):
+                self.avg = {}
+        except (ValueError, TypeError):
             self.avg = {}
 
     @property
     def learned(self) -> bool:
         return {"voice", "render"} <= set(self.avg)
 
+    def _scale(self, stage: str) -> float:
+        if stage not in self.MEDIA_STAGES:
+            return 1.0
+        if self.profile == "longform":
+            return self.stage_scale
+        if self.profile == "film":
+            return self.stage_scale if stage in {"footage", "render"} else 1.0
+        return 1.0
+
     def expected(self, stage: str) -> float:
         if stage == "done":
             return 0.0
-        # Old stalled requests must not poison every future ETA. These ceilings affect
-        # estimates only; they never interrupt or shorten the actual production stage.
-        ceilings = {"topic": 15.0, "script": 60.0, "review": 60.0, "voice": 60.0,
-                    "footage": 120.0, "captions": 20.0, "render": 240.0,
-                    "check": 15.0, "upload": 240.0, "translate": 240.0}
-        learned = self.avg.get(stage, DEFAULT_SECONDS.get(stage, 2.0))
-        return min(max(learned, DEFAULT_SECONDS.get(stage, 2.0) * 0.35),
-                   ceilings.get(stage, 30.0)) * self.scale
+        defaults = self.PROFILES[self.profile]
+        base = defaults.get(stage, DEFAULT_SECONDS.get(stage, 2.0))
+        learned = self.avg.get(stage, base)
+        ceiling = self.CEILINGS.get(stage, 30.0)
+        floor = min(base * 0.35, ceiling)
+        return min(max(float(learned), floor), ceiling) * self._scale(stage)
 
     def record(self, stage: str, seconds: float) -> None:
         if stage not in DEFAULT_SECONDS or seconds <= 0:
             return
-        raw = seconds / self.scale
-        # Ignore extreme stalls as timing samples; expected() also clamps older bad values.
-        ceilings = {"topic": 15.0, "script": 60.0, "review": 60.0, "voice": 60.0,
-                    "footage": 120.0, "captions": 20.0, "render": 240.0,
-                    "check": 15.0, "upload": 240.0, "translate": 240.0}
-        if raw > ceilings.get(stage, 30.0) * 1.5:
-            log.info("Ignoring unusually long %s timing sample (%.1fs) for ETA learning", stage, seconds)
+        scale = self._scale(stage)
+        raw = seconds / max(0.01, scale)
+        if raw > self.CEILINGS.get(stage, 30.0) * 1.5:
+            log.info("Ignoring unusually long %s timing sample (%.1fs) for %s ETA learning",
+                     stage, seconds, self.profile)
             return
-        self.avg[stage] = round(raw if stage not in self.avg else 0.7 * self.avg[stage] + 0.3 * raw, 2)
+        self.avg[stage] = round(raw if stage not in self.avg else
+                                0.7 * float(self.avg[stage]) + 0.3 * raw, 2)
         try:
-            self.history.set_meta(self.KEY, json.dumps(self.avg, sort_keys=True))
-        except Exception:  # timing statistics are a nicety
+            self.history.set_meta(f"{self.KEY}:{self.profile}", json.dumps(self.avg, sort_keys=True))
+        except Exception:
             log.debug("could not save stage timings", exc_info=True)
 
 
@@ -545,6 +591,9 @@ class Studio:
             else:
                 script, pick, writer = self.draft(topic, source=source, style=style, url=url, document=document,
                                                 creative_brief=creative_brief)
+            # Switch the live estimate to the script's resolved format before media
+            # production. Auto Creator can resolve to a different format on every job.
+            self.clock.set_profile(script.style, s.target_seconds)
             return self.produce(script, pick, writer, upload=upload, t0=t0, generated_script=writes,
                                 languages=languages, state=state)
         except (youtube.NotAuthorized, LLMConfigError, KeyboardInterrupt):
