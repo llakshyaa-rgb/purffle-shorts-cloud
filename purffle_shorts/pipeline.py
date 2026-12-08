@@ -504,19 +504,17 @@ class Studio:
         log.info("Topic [%s]: %s", pick.source, pick.subject)
         try:
             self._step("script", pick.subject)
-            # Reuse the channel report saved by Analytics refresh; never fetch Analytics here.
+            # Read the precomputed creator snapshot only. Stats refresh performs the
+            # expensive channel/creative analysis separately, outside this video job.
             from .learning import read_learning
             learning = read_learning(self.history)
-            # The saved report already contains analytics.insights(). Add only a compact,
-            # local creative read so new uploads can inform the next script without repeating
-            # the same performance report or making another network request.
             manual_notes = str(learning.get("manual_notes") or "").strip()
             saved_report = str(learning.get("notes") or "").strip()
-            creative_notes = analytics.creative_insights(self.history, limit=2).strip()
+            creative_notes = str(learning.get("creative_notes") or "").strip()
             insights = "\n\n".join(part for part in (
                 ("CREATOR NOTES:\n" + manual_notes[:1200]) if manual_notes else "",
                 ("SAVED CHANNEL REPORT:\n" + saved_report[:2200]) if saved_report else "",
-                ("RECENT CREATIVE PATTERNS:\n" + creative_notes[:2200]) if creative_notes else "",
+                ("PRECOMPUTED CREATIVE PATTERNS:\n" + creative_notes[:2200]) if creative_notes else "",
             ) if part)
             style = style or pick.style or None
             # Resolve the timing profile as soon as Auto Creator has chosen its editorial
