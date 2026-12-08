@@ -230,6 +230,7 @@ def _format_rules(style: str, target_seconds: int = 40) -> str:
             "- For factual/documentary topics, distinguish verified facts from uncertainty, never invent sources, quotes, statistics, dates or events. For gaming topics, respect the exact game's canon and label fan theories/speculation. For fiction, maintain causal logic and character continuity.\n"
             "- Use visual variety across the whole video: establishing shots, details, maps, gameplay-like shots, diagrams, character reactions and relevant illustrative footage. Every image_prompt and search_query must match the spoken beat; avoid generic repeated filler visuals.\n"
             "- Make the ending deliver the title's promise and leave a clear takeaway or emotional payoff. A subscribe request is optional and must be natural, never a substitute for the conclusion.\n"
+            "- The topic comes from the same shared channel topic pool used by Main Hybrid and Character Film. Treat it as a starting subject, not a script to recycle: choose a distinct long-form central question, thesis, narrative angle, examples and chapter progression. Never copy a Short's hook, title wording, scene sequence or narration. Build a deeper, standalone video that adds genuinely new detail and value.\n"
         )
     if style == "gaming":
         return (
