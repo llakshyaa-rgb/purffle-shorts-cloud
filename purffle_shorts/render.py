@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import ffmpeg, sfx
+from .effects import filter_for
 from .config import Settings
 from .media import MediaItem
 from .overlays import OverlayPlan
@@ -94,9 +95,11 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
         drift_w, drift_h = int(W * 1.08) // 2 * 2, int(H * 1.08) // 2 * 2
         float_x = f"(iw-ow)*(0.5+0.30*sin(t*0.42))"
         float_y = f"(ih-oh)*(0.5+0.26*cos(t*0.34))"
+        effect_filter = filter_for(item)
         float_vf = (f"scale={drift_w}:{drift_h}:force_original_aspect_ratio=increase:flags=lanczos,"
                     f"crop={drift_w}:{drift_h},"
-                    f"crop={W}:{H}:x='{float_x}':y='{float_y}',setsar=1,fps={F}{grade}")
+                    f"crop={W}:{H}:x='{float_x}':y='{float_y}',setsar=1,fps={F}{grade}"
+                    f"{',' + effect_filter if effect_filter else ''}")
         ffmpeg.run([*pre, "-i", str(item.path), "-t", f"{seconds:.3f}", "-an",
                     "-vf", float_vf, *enc, "-frames:v", str(frames), str(out)],
                    label=f"segment {idx} (camera float)", progress=progress, duration=seconds)
@@ -142,12 +145,16 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
             motion_scale = 1.25 if android else 2.0
             motion_w = max(W, int(W * motion_scale) // 2 * 2)
             motion_h = max(H, int(H * motion_scale) // 2 * 2)
+            effect_filter = filter_for(item)
             vf = (f"scale={motion_w}:{motion_h}:force_original_aspect_ratio=increase,crop={motion_w}:{motion_h},"
-                  f"zoompan=z='{zoom}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={F},setsar=1{grade}")
+                  f"zoompan=z='{zoom}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={F},setsar=1{grade}"
+                  f"{',' + effect_filter if effect_filter else ''}")
             ffmpeg.run(["-i", str(item.path), "-vf", vf, *enc, "-frames:v", str(frames), str(out)],
                        label=f"segment {idx} (ken burns)", progress=progress, duration=seconds)
         else:
-            ffmpeg.run(["-loop", "1", "-framerate", str(F), "-i", str(item.path), "-vf", f"{cover}{grade}",
+            effect_filter = filter_for(item)
+            vf = f"{cover}{grade}" + (f",{effect_filter}" if effect_filter else "")
+            ffmpeg.run(["-loop", "1", "-framerate", str(F), "-i", str(item.path), "-vf", vf,
                         *enc, "-frames:v", str(frames), str(out)], label=f"segment {idx} (still)", progress=progress, duration=seconds)
         return out
 
@@ -382,6 +389,9 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
                 vf = (f"fps={F},scale={W}:{H}:force_original_aspect_ratio=increase:flags=bicubic,"
                       f"crop={W}:{H},setsar=1{_grade(settings)},trim=duration={lengths[i]:.3f},"
                       "setpts=PTS-STARTPTS,format=yuv420p")
+            effect_filter = filter_for(item)
+            if effect_filter:
+                vf += "," + effect_filter
             f.append(f"[{i}:v]{vf}[s{i}]")
         else:
             f.append(f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={F},format=yuv420p[s{i}]")
