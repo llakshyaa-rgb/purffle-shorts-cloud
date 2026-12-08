@@ -475,12 +475,11 @@ class LLM:
     def __init__(self, settings: Settings):
         self.settings = settings
         primary = resolve_provider_name(settings)
-        names = [primary] + [n for n in settings.llm_fallbacks if n != primary]
+        # Instantiate only registered providers; obsolete names in older .env files
+        # are ignored and can never enter the routing chain.
+        names = [primary] + [n for n in settings.llm_fallbacks if n != primary and n in PRESETS]
         self.providers: list[Provider] = []
         for n in names:
-            if n not in PRESETS:
-                log.warning("Ignoring unknown LLM fallback '%s'", n)
-                continue
             try:
                 self.providers.append(build_provider(n, settings, settings.llm_model if n == primary else ""))
             except LLMError as e:
