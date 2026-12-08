@@ -154,12 +154,26 @@ class StageClock:
     def expected(self, stage: str) -> float:
         if stage == "done":
             return 0.0
-        return self.avg.get(stage, DEFAULT_SECONDS.get(stage, 2.0)) * self.scale
+        # Old stalled requests must not poison every future ETA. These ceilings affect
+        # estimates only; they never interrupt or shorten the actual production stage.
+        ceilings = {"topic": 15.0, "script": 60.0, "review": 60.0, "voice": 60.0,
+                    "footage": 120.0, "captions": 20.0, "render": 240.0,
+                    "check": 15.0, "upload": 240.0, "translate": 240.0}
+        learned = self.avg.get(stage, DEFAULT_SECONDS.get(stage, 2.0))
+        return min(max(learned, DEFAULT_SECONDS.get(stage, 2.0) * 0.35),
+                   ceilings.get(stage, 30.0)) * self.scale
 
     def record(self, stage: str, seconds: float) -> None:
         if stage not in DEFAULT_SECONDS or seconds <= 0:
             return
         raw = seconds / self.scale
+        # Ignore extreme stalls as timing samples; expected() also clamps older bad values.
+        ceilings = {"topic": 15.0, "script": 60.0, "review": 60.0, "voice": 60.0,
+                    "footage": 120.0, "captions": 20.0, "render": 240.0,
+                    "check": 15.0, "upload": 240.0, "translate": 240.0}
+        if raw > ceilings.get(stage, 30.0) * 1.5:
+            log.info("Ignoring unusually long %s timing sample (%.1fs) for ETA learning", stage, seconds)
+            return
         self.avg[stage] = round(raw if stage not in self.avg else 0.7 * self.avg[stage] + 0.3 * raw, 2)
         try:
             self.history.set_meta(self.KEY, json.dumps(self.avg, sort_keys=True))
@@ -402,7 +416,22 @@ class Studio:
                 raise
             except Exception as e:
                 last = e
-                log.warning("Voice engine '%s' failed: %s", eng, e)
+                log.warning("Voice engine '%s' failed: %s", eng, str(e) or type(e).__name__)
+                # If the selected Edge voice is temporarily unavailable, try the
+                # configured alternate voice before declaring the whole video failed.
+                if eng == "edge" and not lines:
+                    alternate = tts.second_voice(s)
+                    if alternate and alternate != s.tts_voice:
+                        try:
+                            log.info("Voice: retrying with alternate Edge voice %s", alternate)
+                            alternate_cfg = replace(s, tts_voice=alternate)
+                            return tts.synthesize(script.narration, work / "voice-alternate", alternate_cfg)
+                        except tts.Cancelled:
+                            raise
+                        except Exception as alternate_error:
+                            last = alternate_error
+                            log.warning("Alternate Edge voice failed: %s",
+                                        str(alternate_error) or type(alternate_error).__name__)
         raise RuntimeError(f"All voice engines failed: {last}")
 
     # ------------------------------------------------------------------ script only
