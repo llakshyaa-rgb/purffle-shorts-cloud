@@ -378,6 +378,9 @@ def _align(audio: Path, settings: Settings, text: str = "") -> tuple[list[Word],
 # ------------------------------------------------------------------------------------------ voice cache
 CACHED_ENGINES = {"edge", "openai", "elevenlabs", "kokoro", "coqui"}
 CACHE_LIMIT_MB = 400
+_CACHE_PRUNE_EVERY = 24
+_cache_write_count = 0
+_cache_write_lock = threading.Lock()
 
 
 def _cache_dir(text: str, settings: Settings, engine: str) -> Path | None:
@@ -397,7 +400,7 @@ def _cache_load(d: Path | None) -> Speech | None:
     try:
         meta = json.loads((d / "speech.json").read_text(encoding="utf-8"))
         audio = d / meta["audio"]
-        if not audio.exists():
+        if not audio.is_file() or audio.stat().st_size == 0:
             return None
         os.utime(d / "speech.json")  # most recently used: kept longest
         return Speech(audio=audio, words=[Word(*w) for w in meta["words"]], duration=float(meta["duration"]),
@@ -407,16 +410,30 @@ def _cache_load(d: Path | None) -> Speech | None:
 
 
 def _cache_store(d: Path | None, sp: Speech) -> None:
+    global _cache_write_count
     if d is None:
         return
     try:
         d.mkdir(parents=True, exist_ok=True)
         name = "audio" + sp.audio.suffix
-        shutil.copyfile(sp.audio, d / name)
-        meta = {"audio": name, "words": [[w.text, w.start, w.end] for w in sp.words], "duration": sp.duration,
-                "engine": sp.engine, "voice": sp.voice, "timing": sp.timing}
-        (d / "speech.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        if random.random() < 0.1:
+        # Publish complete files atomically so concurrent jobs never read partial cache data.
+        suffix = f".{os.getpid()}.{threading.get_ident()}.tmp"
+        audio_tmp, meta_tmp = d / (name + suffix), d / ("speech.json" + suffix)
+        try:
+            shutil.copyfile(sp.audio, audio_tmp)
+            os.replace(audio_tmp, d / name)
+            meta = {"audio": name, "words": [[w.text, w.start, w.end] for w in sp.words],
+                    "duration": sp.duration, "engine": sp.engine, "voice": sp.voice, "timing": sp.timing}
+            meta_tmp.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+            os.replace(meta_tmp, d / "speech.json")
+        finally:
+            audio_tmp.unlink(missing_ok=True)
+            meta_tmp.unlink(missing_ok=True)
+        # A full cache walk is expensive; prune periodically, not on random requests.
+        with _cache_write_lock:
+            _cache_write_count += 1
+            prune = _cache_write_count % _CACHE_PRUNE_EVERY == 0
+        if prune:
             _cache_prune(d.parent.parent)
     except OSError as e:
         log.debug("voice cache write failed: %s", e)
@@ -574,7 +591,9 @@ def synthesize_lines(lines: list[tuple[str, str]], out_dir: Path, settings: Sett
             voice_filter += f",asetrate=48000*{pitch},aresample=48000,atempo={tempo:.5f},volume={loudness}"
         ffmpeg.run(["-i", str(sp.audio), "-af", voice_filter,
                     "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)], label="line")
-        dur = ffmpeg.duration(wav)
+        # atrim defines the retained interval; pitch changes are tempo-compensated.
+        # Avoid spawning ffprobe once per dialogue line just to rediscover this duration.
+        dur = max(0.0, cut1 - cut0)
         starts.append(t)
         words += [Word(w.text, round(w.start - cut0 + t, 3), round(w.end - cut0 + t, 3), speaker) for w in sp.words]
         listing.append(f"file '{wav.name}'")
