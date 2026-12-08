@@ -45,7 +45,7 @@ STYLES = {
     "comedy": "An original funny short built around a relatable setup, escalating complications, specific character behavior and a strong natural punchline. Do not force factual trivia into the joke.",
     "whatif": "Explore one imaginative hypothetical scenario step by step. Clearly label it as hypothetical, keep consequences internally consistent, and make the ending surprising but plausible within the premise.",
     "adventure": "An original short adventure with a protagonist, a clear goal, obstacles, consequential choices, vivid action and a complete payoff. This is fiction unless the prompt explicitly asks for a true story.",
-    "longform": "A complete 6–10 minute YouTube video: a deeply developed story, documentary, gaming essay, investigation or explainer with a strong opening, clear chapters, meaningful progression and a satisfying conclusion. Choose the format that best fits the topic; never pad or repeat."
+    "longform": "A complete horizontal long-form YouTube video at the requested runtime: a deeply developed story, documentary, gaming essay, investigation or explainer with a strong opening, purposeful chapters, meaningful progression, concrete examples and a satisfying conclusion. Choose the format that best fits the topic; never pad or repeat."
 }
 MULTI_SPEAKER = {"dialogue", "chat", "fantasy"}
 CARD_STYLES = {"reddit"}
@@ -224,9 +224,9 @@ def scene_count_bounds(style: str, target_seconds: int) -> tuple[int, int]:
 def _format_rules(style: str, target_seconds: int = 40) -> str:
     if style == "longform":
         return (
-            "- This is a STANDARD HORIZONTAL YOUTUBE VIDEO, not a Short. Write a complete, original 6–10 minute video with a natural spoken runtime matching the requested target. Aim for roughly 1,000–1,600 spoken words for 6–10 minutes, adjusted to the exact requested duration and natural speaking pace. Do not compress the topic into a short summary, and do not pad with repetition.\n"
+            f"- This is a STANDARD HORIZONTAL YOUTUBE VIDEO, not a Short. Write a complete, original video for the requested {target_seconds}-second runtime (about {target_seconds / 60:.1f} minutes), aiming for roughly {scene_plan(style, target_seconds)[0]} spoken words at a natural pace. Do not compress the topic into a short summary, and do not pad with repetition.\n"
             "- Build a proper long-form structure: immediate specific hook; establish the central question or promise; give necessary context; develop 3–6 distinct chapters/acts with escalating detail, examples, evidence or story turns; connect sections with natural transitions; resolve the central promise in a satisfying ending. No generic 'welcome back' intro, no filler recap, no fake cliffhangers.\n"
-            "- Use around one scene per 6–12 seconds (roughly 40–80 scenes for 7–10 minutes), with one coherent visual beat per scene. Scenes must cover the whole narration; do not put the entire chapter in one scene or split every sentence mechanically.\n"
+            "- Use around one scene per 6–12 seconds, with one coherent visual beat per scene. Scenes must cover the whole narration; do not put the entire chapter in one scene or split every sentence mechanically.\n"
             "- For factual/documentary topics, distinguish verified facts from uncertainty, never invent sources, quotes, statistics, dates or events. For gaming topics, respect the exact game's canon and label fan theories/speculation. For fiction, maintain causal logic and character continuity.\n"
             "- Use visual variety across the whole video: establishing shots, details, maps, gameplay-like shots, diagrams, character reactions and relevant illustrative footage. Every image_prompt and search_query must match the spoken beat; avoid generic repeated filler visuals.\n"
             "- Make the ending deliver the title's promise and leave a clear takeaway or emotional payoff. A subscribe request is optional and must be natural, never a substitute for the conclusion.\n"
@@ -247,11 +247,12 @@ def _format_rules(style: str, target_seconds: int = 40) -> str:
         )
     if style == "fantasy":
         return (
+            "- Treat this as a complete short film, not a narrated story or a sequence of unrelated AI pictures. Before drafting, decide the premise/logline, protagonist, character relationships, what each person wants, the central conflict, the turning points, climax and emotional resolution. Every scene must advance that film.\n"
             "- Invent a fresh cast for this exact prompt and episode. Add characters only when they improve plot, stakes, mystery, conflict, or payoff; never reuse a default cast or fill slots with generic roles. Use as many meaningful speaking characters as the story needs, normally 3–6 when appropriate, with speaker IDs A–F. Give each character a distinct name, appearance, goal, relationship, and reason to be present.\n"
             "- Create a CHARACTER BIBLE before drafting. Define each main character's species, approximate age, face, eyes, hair/fur/scales, build, clothing/armor, signature prop, and color palette. Keep these details unchanged throughout the Short.\n- CLOSED CAST ONLY: every visible person or creature must be one of the named speaking characters in cast A–F, and every cast member must speak at least one line in this video. No unnamed extras, crowds, guards, villagers, passers-by, silhouettes, background faces, newly invented characters, or silent recurring characters. Never add a character merely to decorate a frame. If a beat needs a reaction, use a cast member who has a spoken line elsewhere in the story.\n"
             "- Every relevant image_prompt must begin with: REUSABLE CHARACTER: NAME — [fixed appearance, outfit, palette, signature prop] then a new line: SHOT: [the exact action and camera framing for this scene]. Repeat the identical identity description whenever that character reappears; change the shot to match the story beat. Never use random real-person photos or unrelated stock portraits as canonical characters.\n"
             "- ZERO NARRATION OR VOICE-OVER. Every spoken line is direct dialogue spoken by a visible character to another character, or a short natural self-directed line if alone. Never narrate events or describe what the viewer can already see. Show time passing visually and reveal backstory through believable dialogue. If a beat cannot be expressed naturally as dialogue, show it silently.\n"
-            "- Each scene contains one concise, natural line spoken by the character in its speaker field. A is cast[0], B is cast[1], C is cast[2], D is cast[3], E is cast[4], and F is cast[5]. Every named speaker must have a cast entry, and dialogue must respond to what others just said or did.\n"
+            "- Each scene contains one concise, performable line spoken by the character in its speaker field. Give each character a recognizable speaking style and emotional range; dialogue must respond to what others just said or did, reveal personality or change the situation. Avoid exposition dumps and characters explaining things they both already know.\n"
             "- Follow the user's actual topic and intent; do not force a preset plot onto every fantasy prompt. For an open-ended hidden-dragon-child/family-origin prompt, a possible arc is ordinary home and unusual child, visual growth over time, an external danger, the parents revealing they are dragons through direct dialogue, the child making a consequential choice, and an emotional payoff. For other topics, invent an equally specific arc faithful to the requested premise.\n"
             "- Storyboard a filmable chain of cause and effect: establish location and characters, trigger, reaction, decision, physical action, consequence, and payoff. If a dagger is thrown, show the throw, its path or impact when important, and the target's reaction in consecutive shots. Track props, positions, and movement. No random portraits or disconnected mood images.\n"
             "- SEQUENTIAL CINEMATIC FANTASY (priority): this is a tiny film, not a slideshow. Choose one consistent visual medium and style for the entire video (cinematic 3D animated fantasy unless the prompt clearly calls for another style). Every shot must continue the exact moment, location, cast, and action established by the previous shot. Never introduce a new face, outfit, creature, weapon, room, or visual style without a story reason. Keep the mysterious character visually consistent while withholding only the identity details the plot intends to conceal.\n"
@@ -285,23 +286,62 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
                  insights: str = "", keywords: str = "", creative_brief: str = "") -> tuple[str, str]:
     lang = LANGUAGES.get(settings.language, settings.language)
     words, n_scenes = scene_plan(style, settings.target_seconds)
-    system = (
-        "You are an exceptional human-sounding short-form scriptwriter, storyteller, and line editor. "
-        "Your scripts feel clear, specific, emotionally engaging, and effortless to understand when heard once. "
-        "You build a coherent spoken script before dividing it into scenes. Every sentence has a purpose; "
-        "no robotic phrasing, empty hype, unexplained jargon, filler, or disconnected fact-dumps. "
-        "You reply with one valid JSON object and nothing else."
-    )
+    if style == "longform":
+        system = (
+            "You are an experienced long-form YouTube documentary writer, researcher and story editor. "
+            "Design a complete episode with a strong thesis, chapter progression, evidence, examples and a real conclusion. "
+            "Write for spoken delivery and plan the visual storyboard as you write. Never pad or recycle a Short."
+        )
+    elif style == "fantasy":
+        system = (
+            "You are a screenwriter, dialogue writer and film storyboard artist creating an original short character film. "
+            "Build a causal, emotionally satisfying film with consistent characters, motivated dialogue and filmable shots. "
+            "Write the complete story before dividing it into scenes; every scene must advance the film."
+        )
+    else:
+        system = (
+            "You are an exceptional human-sounding YouTube Shorts writer, storyteller and line editor. "
+            "Choose the strongest editorial treatment for the subject, then build one coherent short with a sharp hook, "
+            "clear progression, useful scene-by-scene visual direction and a satisfying payoff. "
+            "Write for natural spoken delivery; no robotic phrasing, empty hype, unexplained jargon, filler or fact-dumps."
+        )
+    system += " Reply with one valid JSON object and nothing else."
     avoid_block = ""
     if avoid:
-        avoid_block = "Do NOT repeat any of these recent videos:\n" + "\n".join(f"- {a}" for a in avoid[:40]) + "\n\n"
+        avoid_block = (
+            "RECENT CHANNEL VIDEOS — SHARED ACROSS HYBRID, CHARACTER FILM AND LONG-FORM:\n"
+            "Do not duplicate their exact premise, central question, title, hook or story beats. "
+            "A broad niche or related subject may be revisited only when this video has a genuinely different "
+            "angle and adds new value; do not treat an entire niche as forbidden.\n"
+            + "\n".join(f"- {a}" for a in avoid[:40]) + "\n\n"
+        )
     ctx = f"Background information (use it, don't invent beyond it):\n{context.strip()}\n\n" if context else ""
     ins = f"{insights.strip()}\n\n" if insights else ""
     ins += f"{keywords.strip()}\n\n" if keywords else ""
     brief = (f"CREATOR CREATIVE DIRECTION (follow unless it conflicts with factual accuracy or safety):\n{creative_brief.strip()[:1000]}\n\n" if creative_brief.strip() else "")
+    # All three formats draw from the same channel-wide topic sources and recent-video history.
+    # Hybrid remains the fast default; Character Film and Long-form receive their own deeper contracts.
+    shared_topic_rules = """SHARED CHANNEL TOPIC POOL:
+- Main Hybrid, Character Film and Long-form all draw topics from the same channel-wide sources, niche settings and idea queue. Format changes the treatment, not the topic-source universe.
+- Treat the assigned subject as the topic seed. Do not silently switch to an unrelated subject or invent a different trend.
+- Check the recent-video list across ALL three formats. Avoid repeating an exact topic, premise, central question, title or story. Related subjects are allowed when the angle, question, examples and viewer payoff are clearly different.
+- Long-form may expand a subject that appeared in a Short, but it must become a separate episode with a new thesis, structure and substantial additional value.
+"""
     hybrid_rules = ""
+    if style not in ("fantasy", "longform"):
+        hybrid_rules = """MAIN HYBRID — FAST, COMPLETE SHORT:
+- This is the channel's default Hybrid Short, not a miniature Character Film and not a compressed long-form episode. Finish one complete idea in the requested Short runtime.
+- First choose the best treatment for THIS subject (story, mystery, comedy, dialogue, gaming, adventure, what-if, quiz or explainer). Do not force the same treatment onto every topic and do not force facts into fiction or comedy.
+- Plan the hook, the central promise/question, the sequence of beats and the final payoff before writing. Start close to the interesting moment; no greetings, generic introductions or slow setup.
+- Give the viewer a clear progression: hook -> context/setup -> development or complication -> reveal/answer/payoff. Every beat must add information, emotion, action or tension. End the promised idea; do not stop at a teaser.
+- Write natural spoken narration or the selected native dialogue/chat format. No stage directions inside spoken lines, no repeated points, no filler and no fake suspense.
+- Make every scene directly editable: one concise spoken beat, one distinct visible moment, a specific English search_query and a ready-to-use image_prompt. The visual must show the exact person, object, action, place, evidence or reaction being discussed—not a generic mood image.
+- Keep visual variety and continuity. Use establishing shots, close details, reactions, process views and meaningful changes where they fit; do not request a new image just to create an arbitrary camera cut.
+- Match pacing to the subject and voice. Keep scenes compact but meaningful, preserve the full story and requested runtime, and avoid unnecessary production complexity.
+- Finish with the strongest natural reveal, answer, punchline, emotional beat or takeaway for the selected treatment. No automatic subscribe line or forced part-two ending.
+"""
     if style == "auto":
-        hybrid_rules = """HYBRID STORY + FACTS QUALITY BAR — VARIETY FIRST:
+        hybrid_rules += """HYBRID STORY + FACTS QUALITY BAR — VARIETY FIRST:
 - Choose the single best format for this subject before writing: true story, fictional mini-story, mystery, comedy, conversation, adventure, hypothetical scenario, quiz, or factual explanation.
 - Build around ONE clear central question, conflict, mystery or premise; do not turn every topic into a facts list.
 - Do NOT default to facts, statistics, science explanations, countdowns, or myth-busting. Facts are optional and should appear only when they genuinely improve this particular video.
@@ -320,7 +360,7 @@ Format: {STYLES[style]}
 Audience: {settings.audience}
 Language: {lang} for narration, title, hook_text, cast and description. search_query and image_prompt are ALWAYS English.
 
-{ctx}{ins}{brief}{hybrid_rules}{avoid_block}Rules:
+{ctx}{ins}{brief}{shared_topic_rules}{hybrid_rules}{avoid_block}Rules:
 - LENGTH AIM: write about {words} spoken words for a {settings.target_seconds}-second video, using a natural pace and a complete story. Avoid finishing substantially early, but never pad or damage the writing to hit an exact count. The measured voice duration will guide any small adjustment. Aim for {n_scenes} scenes; acceptable range is {scene_count_bounds(style, settings.target_seconds)[0]}–{scene_count_bounds(style, settings.target_seconds)[1]}. Scene count is a real visual-editing requirement, not a suggestion to ignore. {"For long-form, use roughly one meaningful visual beat per 6–12 seconds, with chapter-level progression and enough shots to cover the full narration." if style == "longform" else "For a 30–60 second Short, do NOT compress the entire script into 3–5 oversized scene boxes. Use roughly one scene per 2–3 seconds where the narration supports it: usually one sentence or one compact spoken beat per scene."} Keep the full narration length; divide it across more scenes instead of cutting text. Each scene needs its own specific visible action, evidence, reaction, transition, or payoff. Do not create empty/filler scenes, split every clause mechanically, or combine distinct visual beats into one box.
 {_format_rules(style, settings.target_seconds)}- For fantasy scenes, use speaker A–F as real character attribution, not a single narrator placeholder; map each letter to the matching cast entry. Every fantasy image_prompt must start with a reusable character identity line and a separate exact-shot line. Keep every named character recognizable whenever they reappear, with story-specific identity details; show physical action, meaningful reactions, and consequences in consecutive shots. Pixabay may provide reference candidates but is not an AI image generator. Prefer the configured AI image provider for original reference portraits; never substitute unrelated stock people for original characters. Keep the central conflict resolved before an optional sequel tease.
 - Scene 1 is the hook: make a specific, vivid opening that stops the scroll in under 2 seconds. NEVER default to "Did you know?" or repeat a generic hook formula. Vary openings naturally: an unusual concrete detail, a counterintuitive claim, a vivid moment, a sharp question, a tiny mystery, or a direct scene-setting line. Use "Did you know?" only when it is genuinely the best fit, and never in consecutive/recent videos if avoid titles or insights suggest it was used.
