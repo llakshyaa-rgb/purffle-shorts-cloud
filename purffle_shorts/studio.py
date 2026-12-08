@@ -392,7 +392,11 @@ class StudioServer:
                         ok = False
                     else:
                         record = self.studio.history.get(int(p["id"]))
-                        if not record or record.get("approval_status") != "approved":
+                        if record and record.get("mature_tone"):
+                            job.message = "Dark & Mature projects are private-only and cannot be published."
+                            job.result = {"error": job.message, "id": int(p["id"]), "private_only": True}
+                            ok = False
+                        elif not record or record.get("approval_status") != "approved":
                             job.message = "Creator approval required. Review the video in Library and approve it before publishing."
                             job.result = {"error": job.message, "id": int(p["id"]), "approval_required": True}
                             ok = False
@@ -633,6 +637,8 @@ class StudioServer:
         rec = self.studio.history.get(vid)
         if not rec or not rec.get("video_path") or not Path(rec["video_path"]).is_file():
             return False
+        if rec.get("mature_tone"):
+            return False
         self.studio.history.set_approval(vid, approved)
         return True
 
@@ -642,6 +648,8 @@ class StudioServer:
         rec = self.studio.history.get(vid)
         if not rec or not rec.get("video_path") or not Path(rec["video_path"]).is_file():
             raise ValueError("Video file is missing; render it again before scheduling.")
+        if rec.get("mature_tone"):
+            raise ValueError("Dark & Mature projects are private-only and cannot be scheduled or published.")
         if rec.get("youtube_id"):
             raise ValueError("This video is already on YouTube; edit its schedule on YouTube Studio.")
         raw = (value or "").strip()
@@ -1102,6 +1110,8 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 rec = h.get(int(m.group(1)))
                 if not rec:
                     return self._json({"error": "video not found"}, 404)
+                if rec.get("mature_tone"):
+                    return self._json({"error": "Dark & Mature projects are private-only and cannot be published."}, 403)
                 if rec.get("approval_status") != "approved":
                     return self._json({"error": "Creator approval required. Approve this video in Library before publishing."}, 409)
                 if not rec.get("video_path") or not Path(rec["video_path"]).is_file():
