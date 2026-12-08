@@ -1092,6 +1092,11 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 return self._json({"ok": True})
             m = re.fullmatch(r"/api/videos/(\d+)/approval", path)
             if m:
+                target = h.get(int(m.group(1)))
+                if not target:
+                    return self._json({"error": "video not found"}, 404)
+                if target.get("mature_tone"):
+                    return self._json({"error": "Dark & Mature projects are private-only and cannot be approved for publishing."}, 403)
                 approved = body.get("approved") is True
                 if not app.approve_video(int(m.group(1)), approved):
                     return self._json({"error": "video or local file not found"}, 404)
