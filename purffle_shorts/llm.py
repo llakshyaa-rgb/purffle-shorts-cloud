@@ -11,6 +11,8 @@ import json
 import logging
 import os
 import re
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +20,35 @@ from .config import Settings
 from .utils import PermanentError, http, raise_for_status, with_retries
 
 log = logging.getLogger("purffle")
+
+# Process-wide cooldowns stop parallel Studio jobs piling onto an overloaded endpoint.
+_PROVIDER_COOLDOWNS: dict[str, float] = {}
+_PROVIDER_COOLDOWN_LOCK = threading.Lock()
+_PROVIDER_COOLDOWN_SECONDS = 90
+
+
+def _provider_key(provider: Provider) -> str:
+    return f"{getattr(provider, 'name', '')}:{getattr(provider, 'model', '')}"
+
+
+def _is_transient_provider_error(error: BaseException) -> bool:
+    message = str(error).lower()
+    return any(term in message for term in (
+        "http 408", "http 429", "http 502", "http 503", "http 504",
+        "rate limit", "temporarily unavailable", "overloaded", "high demand",
+        "timed out", "timeout", "connection error", "connection reset",
+        "server disconnected",
+    ))
+
+
+def _cool_provider(provider: Provider, error: BaseException) -> None:
+    if not _is_transient_provider_error(error):
+        return
+    key = _provider_key(provider)
+    with _PROVIDER_COOLDOWN_LOCK:
+        _PROVIDER_COOLDOWNS[key] = time.monotonic() + _PROVIDER_COOLDOWN_SECONDS
+    log.warning("%s temporarily paused for %ds after a transient failure; routing work to another provider",
+                provider, _PROVIDER_COOLDOWN_SECONDS)
 
 
 class LLMError(RuntimeError):
@@ -481,6 +512,8 @@ class LLM:
         primary = resolve_provider_name(settings)
         names = [primary] + [n for n in settings.llm_fallbacks if n != primary]
         self.providers: list[Provider] = []
+        self._route_lock = threading.Lock()
+        self._next_provider = 0
         for n in names:
             if n not in PRESETS:
                 log.warning("Ignoring unknown LLM fallback '%s'", n)
@@ -496,11 +529,27 @@ class LLM:
     def label(self) -> str:
         return str(self.providers[0])
 
+    def _provider_order(self) -> list[Provider]:
+        """Rotate independent tasks across configured providers, skipping overloaded ones."""
+        if len(self.providers) < 2:
+            return list(self.providers)
+        with self._route_lock:
+            start = self._next_provider % len(self.providers)
+            self._next_provider = (start + 1) % len(self.providers)
+        rotated = self.providers[start:] + self.providers[:start]
+        now = time.monotonic()
+        with _PROVIDER_COOLDOWN_LOCK:
+            ready = [p for p in rotated if _PROVIDER_COOLDOWNS.get(_provider_key(p), 0) <= now]
+        # If all providers are cooling down, try the one nearest to recovery.
+        if not ready:
+            ready = [min(rotated, key=lambda p: _PROVIDER_COOLDOWNS.get(_provider_key(p), 0))]
+        return ready
+
     def complete_vision_json(self, system: str, user: str, images: list[dict], schema: dict | None = None,
                              max_tokens: int = 5000, temperature: float = 0.2) -> dict[str, Any]:
         """Try configured multimodal providers; caller can fall back to transcript-only analysis."""
         errors = []
-        for provider in self.providers:
+        for provider in self._provider_order():
             method = getattr(provider, "complete_vision", None)
             if not callable(method):
                 continue
@@ -508,6 +557,7 @@ class LLM:
                 raw = method(system, user, images, schema=schema, max_tokens=max_tokens, temperature=temperature)
                 return extract_json(raw)
             except Exception as exc:
+                _cool_provider(provider, exc)
                 errors.append(f"{provider}: {exc}")
                 log.warning("Visual analysis provider %s unavailable: %s", provider, exc)
         raise LLMError("No configured provider completed visual analysis: " + "; ".join(errors or
@@ -518,7 +568,7 @@ class LLM:
         """``temperature`` overrides LLM_TEMPERATURE for this call (low for grading, where repeatability matters)."""
         errors = []
         temp = self.settings.llm_temperature if temperature is None else temperature
-        for p in self.providers:
+        for p in self._provider_order():
             def _call(p=p):
                 provider_name = getattr(p, "name", "").lower()
                 model_name = getattr(p, "model", "").lower()
@@ -605,20 +655,13 @@ class LLM:
                             f"initial error: {parse_error}; recovery error: {recovery_error}"
                         ) from recovery_error
             try:
-                # Gemini free-tier capacity can briefly return 503/429 during peak demand.
-                # Give it a longer recovery window before advancing to the configured fallback;
-                # PermanentError (auth, invalid model/request, etc.) still bypasses retries.
-                is_gemini = getattr(p, "name", "").lower() == "gemini"
-                result = with_retries(
-                    _call,
-                    attempts=4 if is_gemini else 2,
-                    base_delay=8 if is_gemini else 3,
-                    label=f"LLM {p}",
-                )
+                # Keep retries short so overloaded endpoints hand off to another provider.
+                result = with_retries(_call, attempts=2, base_delay=2, label=f"LLM {p}")
                 if p is not self.providers[0]:
                     log.info("Used fallback LLM %s", p)
                 return result
-            except Exception as e:  # try the next provider
+            except Exception as e:  # cool transient failures and try the next provider
+                _cool_provider(p, e)
                 errors.append(f"{p}: {e}")
                 log.warning("LLM %s failed: %s", p, e)
         raise LLMError("All LLM providers failed:\n  " + "\n  ".join(errors))
