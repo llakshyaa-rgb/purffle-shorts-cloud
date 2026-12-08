@@ -572,14 +572,27 @@ class Studio:
                         total, target, correction + 1, max_corrections,
                     )
                     self._step("script", f"Correcting script to measured runtime ({correction + 1}/{max_corrections})")
-                    script = fit_script_to_runtime(self.llm, script, s, speech.duration)
+                    correction_dir = correction_work / f"attempt-{correction + 1}"
+                    correction_dir.mkdir(parents=True, exist_ok=True)
+                    # Runtime correction is an optimization, never a prerequisite for a usable video.
+                    # Keep the current script/audio unless both the rewrite and its replacement voice
+                    # are ready; temporary provider outages must not discard a complete narration.
+                    try:
+                        corrected_script = fit_script_to_runtime(self.llm, script, s, speech.duration)
+                        corrected_speech = self._speak(corrected_script, correction_dir, s)
+                        trim_trailing_voice_silence(corrected_speech, correction_dir)
+                    except Cancelled:
+                        raise
+                    except Exception as exc:
+                        log.warning(
+                            "Runtime correction %d skipped; keeping the current usable script and voice: %s",
+                            correction + 1, redact(exc),
+                        )
+                        break
+                    script, speech = corrected_script, corrected_speech
                     (folder / "script.json").write_text(
                         json.dumps(script.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
                     )
-                    correction_dir = correction_work / f"attempt-{correction + 1}"
-                    correction_dir.mkdir(parents=True, exist_ok=True)
-                    speech = self._speak(script, correction_dir, s)
-                    trim_trailing_voice_silence(speech, correction_dir)
                     total = round(speech.duration + end_pad, 3)
                     log.info("Runtime correction %d measured %.1fs (target %ss)", correction + 1, total, target)
 
