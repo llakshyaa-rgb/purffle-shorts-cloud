@@ -1222,7 +1222,7 @@ function viewQueue() {
 function updateQueueLive() {
   const box = $("#jobs");
   if (!box) return;
-  const cards = new Map($("[data-job-card]", box).map(card => [Number(card.dataset.jobCard), card]));
+  const cards = new Map($$("[data-job-card]", box).map(card => [Number(card.dataset.jobCard), card]));
   // Only rebuild when the queue's structure changes (new/removed jobs or a status transition).
   // Normal SSE progress/log events update existing nodes in place, preventing the log pane from flashing.
   if (cards.size !== S.jobs.length || S.jobs.some(j => {
