@@ -133,7 +133,7 @@ def test_free_route_truncation_uses_short_recovery_prompt(monkeypatch):
 
     session = SequenceSession()
     monkeypatch.setattr(L, "http", lambda: session)
-    provider = L.OpenAICompatible(L.PRESETS["openrouter"], "openrouter/free", "k", "https://x/v1")
+    provider = L.OpenAICompatible(L.PRESETS["apinex"], "free/deepseek-v4.1-flash", "k", "https://x/v1")
     chain = object.__new__(L.LLM)
     chain.settings, chain.providers = Settings(), [provider]
     long_user = "Subject: Falling sensation\nFormat: auto\nAudience: general\nLanguage: English\n" + ("LONG ORIGINAL PROMPT " * 1000)
