@@ -87,10 +87,12 @@ def choose_effects(script: Any, shots: list[Any], media: list[Any]) -> list[dict
         scene_index = int(getattr(shot, "index", 0))
         scene = getattr(script, "scenes", [])[scene_index] if scene_index < len(getattr(script, "scenes", [])) else None
         words = (str(getattr(scene, "narration", "")) + " " + str(getattr(scene, "search_query", ""))).lower()
-        # Let some shots breathe. More stylised formats get more frequent treatments.
-        chance = 0.58 if style in {"comedy", "gaming", "fantasy", "story", "mystery"} else 0.43
+        # Effects are accents, not a per-shot quota. Keep most footage clean.
+        # A little more room is allowed for visually heightened genres, but even
+        # those should have long stretches of natural footage.
+        chance = 0.24 if style in {"comedy", "gaming", "fantasy", "story", "mystery"} else 0.14
         if scene_index == 0:
-            chance = 0.72
+            chance = 0.30 if style in {"comedy", "gaming", "fantasy", "story", "mystery"} else 0.20
         if rng.random() > chance:
             selected.append({"id": "clean", "name": "Clean shot", "filter": ""})
             continue
@@ -109,9 +111,13 @@ def choose_effects(script: Any, shots: list[Any], media: list[Any]) -> list[dict
         categories = [x for x in categories if x not in recent[-2:] and x != previous] or [x[0] for x in _FAMILIES]
         category = rng.choice(categories)
         family = next(x for x in _FAMILIES if x[0] == category)
-        strength, multiplier = rng.choice(_STRENGTHS[:3])  # bold is intentionally rare
-        if rng.random() < 0.12:
-            strength, multiplier = _STRENGTHS[3]
+        # Prefer subtle looks. Bold treatment is an occasional highlight, never
+        # the default; clean shots remain the dominant visual rhythm.
+        strength, multiplier = rng.choices(
+            _STRENGTHS,
+            weights=(58, 30, 10, 2),
+            k=1,
+        )[0]
         selected.append({
             "id": f"{category}_{strength}",
             "name": f"{family[1]} · {strength.title()}",
