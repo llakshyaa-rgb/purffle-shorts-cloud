@@ -70,7 +70,9 @@ def _scaled_filter(effect: dict[str, Any]) -> str:
     expression = str(effect.get("filter", ""))
     # The family expressions are deliberately pre-authored. Strength variants remain
     # separately selectable presets; keeping the expression stable avoids invalid FFmpeg math.
-    return expression if value >= 0.99 else expression
+    contrast = 0.90 + 0.10 * value
+    saturation = 0.85 + 0.15 * value
+    return f"{expression},eq=contrast={contrast:.3f}:saturation={saturation:.3f}"
 
 def choose_effects(script: Any, shots: list[Any], media: list[Any]) -> list[dict[str, str]]:
     """Choose one restrained look per selected shot, with context and repetition control."""
@@ -114,6 +116,7 @@ def choose_effects(script: Any, shots: list[Any], media: list[Any]) -> list[dict
             "id": f"{category}_{strength}",
             "name": f"{family[1]} · {strength.title()}",
             "filter": family[2],
+            "strength": multiplier,
         })
         previous = category
         recent.append(category)
