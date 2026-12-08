@@ -59,8 +59,10 @@ def _encode_args(settings: Settings, final: bool) -> list[str]:
     if enc == "h264_nvenc":
         return ["-c:v", enc, "-preset", "p5", "-rc", "vbr", "-cq", str(settings.crf), "-b:v", "0",
                 "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    android = bool(os.environ.get("ANDROID_ROOT") or os.environ.get("ANDROID_DATA"))
+    threads = "4" if android else "2"
     return ["-c:v", "libx264", "-preset", settings.preset, "-crf", str(settings.crf), "-profile:v", "high",
-            "-pix_fmt", "yuv420p", "-g", str(settings.fps * 2), "-threads", "2"]
+            "-pix_fmt", "yuv420p", "-g", str(settings.fps * 2), "-threads", threads]
 
 
 def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Settings, work: Path,
@@ -552,7 +554,8 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
     f.append(f"[{last}]format=yuv420p[vout]")
 
     def args(encode: list[str]) -> list[str]:
-        return ["-filter_complex_threads", "1", *inputs, "-filter_complex", ";".join(f), "-map", "[vout]", "-map", f"{audio_i}:a",
+        filter_threads = "3" if android else "1"
+        return ["-filter_complex_threads", filter_threads, *inputs, "-filter_complex", ";".join(f), "-map", "[vout]", "-map", f"{audio_i}:a",
                 *encode, "-r", str(F), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                 "-t", f"{total:.3f}", "-movflags", "+faststart", str(out.resolve())]
     # Android keeps the configured CRF (normally 21) instead of forcing a softer CRF 24.
