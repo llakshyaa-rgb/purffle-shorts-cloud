@@ -342,11 +342,11 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
 """
     if style == "auto":
         hybrid_rules += """HYBRID STORY + FACTS QUALITY BAR — VARIETY FIRST:
-- Choose the single best format for this subject before writing: true story, fictional mini-story, mystery, comedy, conversation, adventure, hypothetical scenario, quiz, or factual explanation.
+- Choose the single best narrated format for this subject before writing: true story, fictional mini-story, mystery, comedy, adventure, hypothetical scenario, quiz, or factual explanation. Main Hybrid must remain one narrator-led video; do not turn it into multi-character dialogue, a text-message chat, or a Character Film.
 - Build around ONE clear central question, conflict, mystery or premise; do not turn every topic into a facts list.
 - Do NOT default to facts, statistics, science explanations, countdowns, or myth-busting. Facts are optional and should appear only when they genuinely improve this particular video.
-- A video may be entirely fictional, funny, emotional, suspenseful, conversational, imaginative, or factual. Do not insert a lesson or fact just to make every video educational.
-- Keep one clear premise and a satisfying beginning, development and ending. Match the voice, visuals aligned with the spoken line, and pacing to the chosen format.
+- A video may be entirely fictional, funny, emotional, suspenseful, imaginative, or factual, but it must still be told by one narrator. Do not insert a lesson or fact just to make every video educational.
+- Keep one clear premise and a satisfying beginning, development and ending. Match the narrator voice, visuals and pacing to the chosen treatment. Never use character-specific voice turns, chat-message UI or dialogue-only scenes in Main Hybrid.
 - If the premise is fictional or hypothetical, make that clear where needed; never present invented events or evidence as real.
 - Never invent statistics, quotes, dates, studies or citations when making factual claims.
 - End with the strongest natural payoff for the chosen format, not a forced fact or generic engagement-bait line.
