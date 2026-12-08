@@ -47,7 +47,7 @@ const G = {
 };
 
 const FORMATS = [
-  ["auto", "Main Hybrid", "The complete all-purpose format: stories, mysteries, adventures, comedy, dialogue, chat and confessional stories, gaming, facts, explainers, quizzes, myth checks, countdowns, motivational stories, news and what-if scenarios. Character Film and Long-form have their own dedicated formats."],
+  ["auto", "Main Hybrid", "The complete all-purpose narrated format: stories, mysteries, adventures, comedy, confessional stories, gaming, facts, explainers, quizzes, myth checks, countdowns, motivational stories, news and what-if scenarios. Character Film owns multi-character dialogue, character voices and cinematic cast continuity; Long-form has its own dedicated format."],
   ["fantasy", "Character Film", "A dialogue-led cinematic film with a closed speaking cast, consistent character designs and scene-by-scene visual continuity. Requires a configured AI image provider.", true],
   ["longform", "Long-form Video", "A complete 6–10 minute horizontal YouTube video with chapters, deeper storytelling, more scenes and a proper ending.", true],
 ];
@@ -71,7 +71,7 @@ const store = {
 };
 
 async function get(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { cache: "no-store" });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data;
