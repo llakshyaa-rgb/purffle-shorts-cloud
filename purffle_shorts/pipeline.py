@@ -65,17 +65,19 @@ def validate_longform_runtime(actual: float, target: int, *, tolerance: float = 
         )
 
 
-def validate_short_runtime(actual: float, target: int, *, tolerance: float = max(7.0, target * 0.15)) -> None:
-    """Reject a materially wrong Short before footage downloads and expensive final rendering."""
-    if target <= 0 or abs(actual - target) <= tolerance:
+def validate_short_runtime(actual: float, target: int, *, tolerance: float | None = None) -> None:
+    """Report a Short's runtime variance without discarding a complete, usable story."""
+    if target <= 0:
         return
-    relation = "longer" if actual > target else "shorter"
-    raise RuntimeError(
-        f"Voice runtime is {actual:.1f}s, {abs(actual - target):.1f}s {relation} than the "
-        f"requested {target}s (allowed ±{tolerance:.0f}s). Stopped before footage/rendering "
-        "so Purffle does not spend another long run producing the wrong duration. "
-        "Shorten or expand the script and retry."
-    )
+    allowed = max(7.0, target * 0.15) if tolerance is None else max(0.0, float(tolerance))
+    delta = abs(actual - target)
+    if delta > allowed:
+        relation = "longer" if actual > target else "shorter"
+        log.warning(
+            "Keeping the complete Short: voice runtime is %.1fs, %.1fs %s than the "
+            "%ss target (normal variation ±%.0fs).",
+            actual, delta, relation, target, allowed,
+        )
 
 
 def trimmed_voice_duration(duration: float, silences: list[tuple[float, float]], *,
