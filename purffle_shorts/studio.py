@@ -283,7 +283,12 @@ class StudioServer:
             "script_review": _choice(p.get("review"), ("off", "score", "rewrite")),
             # Per-video visibility is explicit and defaults to private.
             "privacy": _choice(p.get("privacy"), ("private", "public"), "private"),
+            "mature_tone": bool(p.get("mature_tone", False)),
         }
+        if ov.get("mature_tone"):
+            # Mature-theme projects are private-only and cannot auto-publish.
+            ov["upload"] = False
+            ov["privacy"] = "private"
         if p.get("duration"):
             try:
                 duration_cap = 600 if ov.get("style") == "longform" else (300 if ov.get("style") == "fantasy" else 170)
