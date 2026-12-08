@@ -75,7 +75,7 @@ class Preset:
     base_url: str
     key_envs: tuple[str, ...]
     default_model: str
-    kind: str = "openai"          # openai (chat/completions compatible) | anthropic
+    kind: str = "openai"          # openai (chat/completions compatible) | anthropic | cloudflare
     json_mode: bool = True        # supports response_format={"type":"json_object"}
     local: bool = False
     schema_mode: bool = False     # supports strict response_format={"type":"json_schema"} (exact keys and types)
@@ -277,7 +277,6 @@ class OpenAICompatible(Provider):
                 if self.preset.name in ("cloudflare_gemma", "cloudflare_glm"):
                     payload["chat_template_kwargs"] = {
                         "enable_thinking": False,
-                        "clear_thinking": True,
                     }
             elif self._is_reasoning_model():
                 payload["max_completion_tokens"] = requested if requested <= 3000 else max(requested, 8000)
@@ -365,7 +364,7 @@ class OpenAICompatible(Provider):
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
         }
         if self.preset.kind == "cloudflare" and self.preset.name in ("cloudflare_gemma", "cloudflare_glm"):
-            payload["chat_template_kwargs"] = {"enable_thinking": False, "clear_thinking": True}
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         if self._is_reasoning_model():
             payload["max_completion_tokens"] = max(512, int(max_tokens))
         else:
