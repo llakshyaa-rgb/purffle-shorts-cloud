@@ -365,122 +365,49 @@ def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
 
 
 def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
-    """Apply the director's visual choices to the actual media prompts."""
-    fantasy_refs: dict[str, str] = {}
-    if script.style == "fantasy":
-        # Preserve the generated character bible instead of replacing it with generic archetypes.
-        # The exact identity text is reused across every shot of the same named character.
-        for name in script.cast[:6]:
-            for source_scene in script.scenes:
-                source_prompt = str(getattr(source_scene, "image_prompt", "") or "")
-                for line in source_prompt.splitlines():
-                    marker = "REUSABLE CHARACTER:"
-                    if marker not in line.upper():
-                        continue
-                    identity = line[line.upper().find(marker) + len(marker):].strip()
-                    if identity.lower().startswith(name.lower()):
-                        identity = identity[len(name):].lstrip(" —-:;")
-                        if identity:
-                            fantasy_refs[name] = identity[:600]
-                            break
-                if name in fantasy_refs:
-                    break
-            if name not in fantasy_refs:
-                # Deterministic per-episode designs: if the script model omits a character bible,
-                # do not reuse the same red-mage/silver-elf pair in every video.
-                looks = (
-                    "young adult human spell-thief, one dark braid threaded with copper rings, amber eyes, soot-black leather coat, rust-red scarf, a brass key on a chain",
-                    "young adult elven duelist, cropped white hair, dark green eyes, charcoal scale armor, one broken silver ear cuff, narrow black-steel sword",
-                    "weathered dwarf engineer, braided ash-brown beard, one cloudy eye, indigo work leathers, bronze shoulder plates, a compact rune-powered hand tool",
-                    "young adult desert ranger, warm brown skin, shaved sides and long black topknot, turquoise eyes, sand-colored layered wraps, cobalt sash, curved moonsteel blade",
-                    "elderly witch with deep umber skin, silver locs bound in bone beads, pale gold eyes, plum velvet coat, crow-feather mantle, a carved rowan staff",
-                    "young half-orc guardian, olive-green skin, one ivory tusk, close-cropped dark hair, moss-green cloak over worn iron armor, a round shield with a cracked sun emblem",
-                    "androgynous sky-islander scout, freckled face, storm-grey eyes, wind-tangled auburn hair, cream flight jacket, indigo harness, brass spyglass",
-                    "small ancient dragon with deep jade scales, a chipped left horn, molten-gold eyes, soot-dark wing tips, a blue ceremonial collar with one missing gem",
-                )
-                seed_text = f"{script.topic}|{name}|{len(fantasy_refs)}".casefold()
-                seed = sum((index + 1) * ord(char) for index, char in enumerate(seed_text))
-                look = looks[seed % len(looks)]
-                fantasy_refs[name] = f"original fictional character; {look}; cinematic live-action fantasy realism; exact same face, costume, colors and props in every shot"
-    animation_style, animation_prompt = _animation_style(script)
-    cast_identity = {}
-    if script.style != "fantasy":
-        for cast_name in script.cast[:6]:
-            cast_identity[cast_name] = _character_bible(script, cast_name, animation_prompt)
+    """Add optional creative suggestions without replacing the script's own visual prompts.
 
-    for scene, beat in zip(script.scenes, plan):
-        prompt = str(beat.get("visual_prompt", "")).strip()
-        mode = str(beat.get("visual_mode", "illustration")).strip().lower()
-        prefix = {
-            "gradient": "ABSTRACT GRADIENT BACKGROUND: ",
-            "diagram": "DIAGRAM / EXPLANATORY GRAPHIC: ",
-            "illustration": "ORIGINAL DRAWN ILLUSTRATION: ",
-            "symbolic": "SYMBOLIC VISUAL METAPHOR: ",
-            "footage": "REAL-WORLD DOCUMENTARY FOOTAGE: ",
-            "photo": "REALISTIC EDITORIAL PHOTOGRAPH: ",
-        }.get(mode, "")
-        if script.style == "fantasy" and mode == "footage":
-            prefix = "FANTASY CINEMATIC FOOTAGE: "
-            prompt = prompt.removeprefix("FANTASY CINEMATIC FOOTAGE: ").strip()
-        elif script.style == "gaming" and mode == "footage":
-            prefix = "GAMEPLAY NATIVE FOOTAGE: "
-        if prompt:
-            shot_notes = (f" Shot direction: {beat.get('framing', 'medium').replace('_', ' ')} framing, "
-                          f"{beat.get('angle', 'eye_level').replace('_', ' ')} angle, "
-                          f"{beat.get('lens', 'natural_50mm').replace('_', ' ')}, "
-                          f"camera {beat.get('camera', 'static').replace('_', ' ')}. "
-                          f"Lighting: {beat.get('lighting', 'motivated cinematic lighting')}. "
-                          f"Emotional beat: {beat.get('emotion', 'curiosity')}. "
-                          f"Continuity anchor: {beat.get('continuity_anchor', '')}.")
-            if mode == "gradient":
-                scene.image_prompt = prefix + prompt + shot_notes
-                continue
-            character = str(beat.get("character", "none")).strip().lower()
-            character_note = ""
-            if script.style == "fantasy":
-                # Scene speaker A/B maps to cast order. Use the same model-sheet wording
-                # throughout the episode to make identity drift less likely.
-                raw_speaker = str(getattr(scene, "speaker", "A")).upper()
-                speaker_index = ord(raw_speaker) - ord("A") if len(raw_speaker) == 1 and raw_speaker in "ABCDEF" else 0
-                visible_name = script.cast[speaker_index] if speaker_index < len(script.cast) else (script.cast[0] if script.cast else "the protagonist")
-                # Keep identity and shot instructions on separate lines so the media layer can
-                # cache the canonical identity key while generating a different action each time.
-                prompt = prompt.removeprefix("FANTASY CINEMATIC FOOTAGE: ").strip()
-                visible_names = [visible_name]                # When a shot includes the other named lead, carry that character's fixed
-                # identity too; otherwise the generator tends to invent a new face in two-shots.
-                scene_context = " ".join((
-                    prompt,
-                    str(getattr(scene, "narration", "") or ""),
-                    str(getattr(scene, "search_query", "") or ""),
-                ))
-                for candidate in script.cast[:6]:
-                    if candidate not in visible_names and re.search(r"\b" + re.escape(candidate) + r"\b", scene_context, re.IGNORECASE):
-                        visible_names.append(candidate)
-                identity_lines = "\n".join(
-                    f"REUSABLE CHARACTER: {name} — {fantasy_refs.get(name, name + ' — original fictional fantasy character; stable design')}"
-                    for name in visible_names
+    The director is advisory: the original prompt remains the source of truth, and a missing
+    or partial suggestion never makes a scene invalid.
+    """
+    if not plan:
+        return
+    for index, scene in enumerate(script.scenes):
+        if index >= len(plan) or not isinstance(plan[index], dict):
+            continue
+        beat = plan[index]
+        original = str(getattr(scene, "image_prompt", "") or "").strip()
+        suggestions = []
+        prompt = str(beat.get("visual_prompt") or "").strip()
+        if prompt and prompt.casefold() not in original.casefold():
+            suggestions.append(prompt[:700])
+        mode = str(beat.get("visual_mode") or "").strip().lower()
+        if mode in MODES:
+            suggestions.append(f"Optional visual approach: {mode}.")
+        camera = str(beat.get("camera") or "").strip().lower()
+        if camera in CAMERAS and camera != "static":
+            suggestions.append(f"Optional camera idea: {camera.replace('_', ' ')}.")
+        framing = str(beat.get("framing") or "").strip().lower()
+        if framing:
+            suggestions.append(f"Possible framing: {framing.replace('_', ' ')}.")
+        emotion = str(beat.get("emotion") or "").strip()
+        if emotion:
+            suggestions.append(f"Possible mood: {emotion[:100]}.")
+        # Keep character continuity as a suggestion only when the script already names a cast.
+        if script.style == "fantasy" and script.cast:
+            raw_speaker = str(getattr(scene, "speaker", "A")).upper()
+            speaker_index = ord(raw_speaker) - ord("A") if len(raw_speaker) == 1 and raw_speaker in "ABCDEF" else 0
+            if speaker_index < len(script.cast):
+                suggestions.append(
+                    f"Character continuity reference: {script.cast[speaker_index]} remains the same "
+                    "fictional character as in the other scenes."
                 )
-                character_note = (
-                    f"{identity_lines}\n"
-                    f"SHOT: {prompt}. Preserve every listed character's exact established identity; only pose, expression and action change. "
-                    "No unrelated people, extra faces, or stock-photo substitutions."
-                )
-            elif character in CHARACTERS and character != "none":
-                identity = cast_identity.get(character) or _character_bible(script, character, animation_prompt)
-                character_note = f"\nREUSABLE CHARACTER: {character} — {identity}"
-            elif script.cast and script.style not in ("facts", "explainer", "news", "quiz", "myth"):
-                raw_speaker = str(getattr(scene, "speaker", "A")).upper()
-                speaker_index = ord(raw_speaker) - ord("A") if len(raw_speaker) == 1 and raw_speaker in "ABCDEF" else 0
-                visible_name = script.cast[speaker_index] if speaker_index < len(script.cast) else script.cast[0]
-                identity = cast_identity.get(visible_name) or _character_bible(script, visible_name, animation_prompt)
-                character_note = f"\nREUSABLE CHARACTER: {visible_name} — {identity}"
-            style_note = (
-                f"\nANIMATION STYLE LOCK: {animation_style}. FORMAT ART-DIRECTION LOCK: {animation_prompt}. "
-                "Keep this medium and visual grammar consistent within this video, but do not reuse the default "
-                "facts-video composition. The shot must depict its own narrated action and visual purpose. "
-                "Use original designs and avoid generic decorative layouts."
-            )
-            scene.image_prompt = ((prefix + character_note) if script.style == "fantasy" else (prefix + prompt + character_note)) + style_note + shot_notes
+        if suggestions:
+            # Never discard the writer's original image prompt or make optional direction mandatory.
+            scene.image_prompt = (original + "\\nOPTIONAL CREATIVE DIRECTOR IDEAS (use only if helpful): "
+                                  + " ".join(suggestions))[:2600] if original else (
+                                      "Optional creative direction (adapt freely): " + " ".join(suggestions)
+                                  )[:2600]
 
 
 
