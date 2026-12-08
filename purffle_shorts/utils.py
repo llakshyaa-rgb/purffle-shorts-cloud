@@ -70,7 +70,7 @@ def with_retries(
             if CANCEL.is_set():
                 raise Cancelled(label) from e
             if i == attempts:
-                log.error("%s failed after %d attempts: %s", label, attempts, redact(e))
+                log.error("%s failed after %d attempts: %s", label, attempts, (redact(e) or type(e).__name__))
                 raise
             wait = base_delay * (2 ** (i - 1)) + random.uniform(0, 0.5)
             log.warning("%s attempt %d/%d failed: %s — retrying in %.1fs", label, i, attempts, redact(e), wait)
