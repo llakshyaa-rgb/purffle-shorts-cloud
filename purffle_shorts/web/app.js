@@ -153,7 +153,7 @@ async function boot() {
   }
   const i = S.info;
   S.form = Object.assign({
-    mode: "topic", topic: "", url: "", creative_brief: "", style: "auto", language: i.language, duration: i.duration,
+    mode: "topic", topic: "", url: "", creative_brief: "", style: "auto", language: i.language, duration: i.duration, mature_tone: false,
     aspect: ["9:16", "16:9", "1:1", "4:5", "2:3", "3:2", "3:4", "21:9"].includes(i.aspect) ? i.aspect : "9:16", caption_style: i.caption_style,
     caption_position: i.caption_position, grade: "random", transition: "random", review: i.review, tts: i.tts,
     voice: "", voice_b: "", provider: "", model: "", also_langs: (i.also_languages || []).join(", "), music: true,
@@ -493,7 +493,7 @@ function payload(extra = {}) {
     also_langs: f.also_langs, music: f.music, upload: f.upload && S.info.upload && !f.offline,
     privacy: f.privacy === "public" ? "public" : "private", offline: f.offline,
     visual_mode: f.visual_mode || "match", visuals: f.visuals, background: f.background || "", layout: f.layout, sfx: f.sfx !== false,
-    emphasis: f.emphasis !== false, emoji: f.emoji !== false,
+    emphasis: f.emphasis !== false, emoji: f.emoji !== false, mature_tone: f.mature_tone === true,
   };
   if (f.mode === "topic") p.topic = f.topic.trim();
   if (f.creative_brief && f.creative_brief.trim()) p.creative_brief = f.creative_brief.trim().slice(0, 1000);
@@ -578,6 +578,7 @@ function drawForm() {
       <div class="field"><label>Length</label><div class="range-row"><button class="btn ghost sm" type="button" data-duration-step="-1" aria-label="Decrease length">−</button><input type="range" min="${f.style === "longform" ? 360 : 15}" max="${f.style === "longform" ? 600 : f.style === "fantasy" ? 300 : 170}" step="5" data-f="duration" value="${f.duration}" aria-label="Length in seconds"><button class="btn ghost sm" type="button" data-duration-step="1" aria-label="Increase length">+</button><output id="dur-out">${f.duration >= 60 ? Math.floor(f.duration/60) + "m " + (f.duration%60 ? f.duration%60 + "s" : "") : f.duration+"s"}</output></div></div>
     </div>
     <div class="field"><label>Aspect</label>${seg("aspect", [["9:16", '<i class="shape s916"></i>9:16 Short'], ["16:9", '<i class="shape s169"></i>16:9 YouTube'], ["1:1", '<i class="shape s11"></i>1:1 Square'], ["4:5", '<i class="shape s45"></i>4:5 Feed'], ["2:3", '<i class="shape s23"></i>2:3 Portrait'], ["3:2", '<i class="shape s32"></i>3:2 Photo'], ["3:4", '<i class="shape s34"></i>3:4 Portrait'], ["21:9", '<i class="shape s219"></i>21:9 Cinema']], f.aspect)}</div>
+    <label class="switch"><input type="checkbox" data-f="mature_tone"${f.mature_tone ? " checked" : ""}><span>Dark & mature themes<small>Optional psychological horror, crime, dark comedy, strong language and non-graphic intensity. No sexual content. Publishing is disabled for these renders.</small></span></label>
     <div class="grid2">
       <div class="field"><label>Voice engine</label>${sel("tts", o.tts.map(t => [t, { edge: "Microsoft neural (free)", openai: "OpenAI", elevenlabs: "ElevenLabs", kokoro: "Kokoro (local)", coqui: "Coqui (local)", system: "System voice" }[t] || t]), f.tts)}</div>
       <div class="field"><label>${multi ? "Voice A" : "Voice"}</label><input type="text" data-f="voice" list="voices" value="${esc(f.voice)}" placeholder="automatic for the language"></div>
@@ -635,7 +636,7 @@ function drawForm() {
   <div class="go-row publish-row">
     <button class="btn" id="draft-btn" type="button">${I.pen}Draft the script first</button>
     <div class="publish-controls">
-      <label class="switch publish-switch"><input type="checkbox" data-f="upload"${f.upload ? " checked" : ""}${S.info.upload ? "" : " disabled"}><span>Publish after render<small>${S.info.upload ? publishTo() : "Publishing disabled in .env"}</small></span></label>
+      <label class="switch publish-switch"><input type="checkbox" data-f="upload"${f.upload ? " checked" : ""}${S.info.upload && !f.mature_tone ? "" : " disabled"}><span>Publish after render<small>${f.mature_tone ? "Disabled for dark & mature projects" : S.info.upload ? publishTo() : "Publishing disabled in .env"}</small></span></label>
       ${f.upload && S.info.upload && !f.offline ? `<label class="field privacy-field"><span>Visibility</span>${sel("privacy", [["private", "Private"], ["public", "Public"]], f.privacy || "private")}</label>` : ""}
     </div>
     <button class="btn rec" id="make-btn" type="button"><span class="dot"></span>Create video<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} ↵</kbd></button>
@@ -747,7 +748,8 @@ function bindForm() {
       S.form[el.dataset.f] = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value;
       if (el.dataset.f === "duration") $("#dur-out").textContent = +el.value >= 60 ? Math.floor(+el.value/60) + "m " + (+el.value%60 ? (+el.value%60) + "s" : "") : el.value + "s";
       if (el.dataset.f === "language" || el.dataset.f === "tts") loadVoices();
-      if (el.dataset.f === "upload") { saveForm(); return drawForm(); }
+      if (el.dataset.f === "mature_tone" && el.checked) S.form.upload = false;
+      if (el.dataset.f === "mature_tone" || el.dataset.f === "upload") { saveForm(); return drawForm(); }
       if (el.dataset.f === "background") { saveForm(); return drawForm(); }
     }
     saveForm();
