@@ -562,8 +562,11 @@ class LLM:
             ordered = [p for p in self.providers if p.name == preferred]
             ordered += [p for p in self.providers if p.name != preferred]
             now = time.monotonic()
-            ready = [p for p in ordered if _PROVIDER_COOLDOWNS.get(_provider_key(p), 0) <= now]
-            return ready or [min(ordered, key=lambda p: _PROVIDER_COOLDOWNS.get(_provider_key(p), 0))]
+            with _PROVIDER_COOLDOWN_LOCK:
+                ready = [p for p in ordered if _PROVIDER_COOLDOWNS.get(_provider_key(p), 0) <= now]
+                if ready:
+                    return ready
+                return [min(ordered, key=lambda p: _PROVIDER_COOLDOWNS.get(_provider_key(p), 0))]
         if len(self.providers) < 2:
             return list(self.providers)
         pool = tuple(_provider_key(p) for p in self.providers)
@@ -583,6 +586,10 @@ class LLM:
         """Try configured multimodal providers; caller can fall back to transcript-only analysis."""
         errors = []
         for provider in self._provider_order("vision"):
+            # Workers AI GPT-OSS uses the Responses API for text, not this chat-completions
+            # vision route. GLM-4.7 Flash is text-only here; don't waste requests on it.
+            if getattr(provider, "name", "") in ("cloudflare_gpt_oss", "cloudflare_glm"):
+                continue
             method = getattr(provider, "complete_vision", None)
             if not callable(method):
                 continue
@@ -677,17 +684,38 @@ class LLM:
                 try:
                     return extract_json(text)
                 except LLMError as parse_error:
-                    if not is_free_route:
-                        raise
-                    try:
-                        return compact_recovery(parse_error)
-                    except Exception as recovery_error:
-                        # The same malformed/truncated free-route response will not improve by
-                        # replaying the exact same two prompts. Advance to the next provider.
-                        raise PermanentError(
-                            f"{p}: invalid JSON and compact recovery failed; "
-                            f"initial error: {parse_error}; recovery error: {recovery_error}"
-                        ) from recovery_error
+                    if is_free_route:
+                        try:
+                            return compact_recovery(parse_error)
+                        except Exception as recovery_error:
+                            # Do not replay a known-bad free route indefinitely; advance to failover.
+                            raise PermanentError(
+                                f"{p}: invalid JSON and compact recovery failed; "
+                                f"initial error: {parse_error}; recovery error: {recovery_error}"
+                            ) from recovery_error
+                    # Cloudflare models sometimes wrap otherwise-complete JSON in prose or fences.
+                    # Retry once with the entire original brief and an explicit JSON-only reminder;
+                    # never trim scenes, runtime, or creative instructions.
+                    if getattr(p, "preset", None) and p.preset.kind == "cloudflare":
+                        retry_system = (
+                            system.rstrip()
+                            + "\n\nFORMAT CORRECTION: Your previous answer was not valid JSON. "
+                              "Regenerate the COMPLETE answer for the original request. Return exactly "
+                              "one valid JSON object matching the supplied schema, with every required "
+                              "field complete. Do not use Markdown fences or commentary. Do not shorten "
+                              "the requested content or omit any sections."
+                        )
+                        retry_text = p.complete(
+                            retry_system, user, schema=schema if schema is not None else {},
+                            max_tokens=max_tokens, temperature=temp
+                        )
+                        try:
+                            return extract_json(retry_text)
+                        except LLMError as retry_error:
+                            raise PermanentError(
+                                f"{p}: JSON remained invalid after one full-brief format retry: {retry_error}"
+                            ) from retry_error
+                    raise
             try:
                 # Keep retries short so overloaded endpoints hand off to another provider.
                 result = with_retries(_call, attempts=2, base_delay=2, label=f"LLM {p}")
