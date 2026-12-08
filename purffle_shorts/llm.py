@@ -1,8 +1,7 @@
-"""Pluggable LLMs: any OpenAI-compatible endpoint plus native Anthropic Claude, with a fallback chain.
+"""Pluggable LLMs: OpenAI-compatible endpoints plus native Anthropic Claude, with a fallback chain.
 
 Pick one with LLM_PROVIDER (or --provider) and LLM_MODEL (or --model). With LLM_PROVIDER=auto the
-first provider whose API key is present is used. LLM_FALLBACKS=anthropic,gemini adds backups that
-are tried in order when the primary fails.
+first supported provider whose API key is present is used. LLM_FALLBACKS adds optional backups.
 """
 
 from __future__ import annotations
@@ -82,8 +81,6 @@ PRESETS: dict[str, Preset] = {p.name: p for p in [
            ("GEMINI_API_KEY", "GOOGLE_API_KEY"), "gemini-2.5-flash", schema_mode=True),
     Preset("groq", "Groq (Llama, fast)", "https://api.groq.com/openai/v1", ("GROQ_API_KEY",),
            "llama-3.3-70b-versatile"),
-    Preset("openrouter", "OpenRouter (hundreds of models)", "https://openrouter.ai/api/v1",
-           ("OPENROUTER_API_KEY",), "openai/gpt-4o-mini", schema_mode=True),
     Preset("apinex", "APInex (OpenAI-compatible free models)", "https://api.apinex.bond/v1",
            ("APINEX_API_KEY",), "free/deepseek-v4.1-flash", schema_mode=False),
     Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", ("DEEPSEEK_API_KEY",), "deepseek-chat"),
@@ -98,7 +95,7 @@ PRESETS: dict[str, Preset] = {p.name: p for p in [
     Preset("custom", "Any OpenAI-compatible URL (LLM_BASE_URL)", "", ("LLM_API_KEY",), ""),
 ]}
 
-AUTO_ORDER = ["openai", "anthropic", "gemini", "groq", "apinex", "openrouter", "deepseek", "mistral", "together", "xai"]
+AUTO_ORDER = ["openai", "anthropic", "gemini", "groq", "apinex", "deepseek", "mistral", "together", "xai"]
 
 # Claude models whose requests get server-side refusal fallbacks ("default" routing) by default.
 _CLAUDE_FALLBACK_MODELS = {"claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
@@ -163,7 +160,7 @@ def resolve_provider_name(settings: Settings) -> str:
         return "ollama"
     raise LLMConfigError(
         "No LLM is configured. Set one API key in .env (OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, "
-        "GROQ_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, MISTRAL_API_KEY, ...), run Ollama locally, "
+        "GROQ_API_KEY, APINEX_API_KEY, DEEPSEEK_API_KEY, MISTRAL_API_KEY, ...), run Ollama locally, "
         "or try the no-key demo:  python -m purffle_shorts demo"
     )
 
@@ -227,13 +224,7 @@ class OpenAICompatible(Provider):
         self.name, self.preset, self.model = preset.name, preset, model
         self.api_key, self.base_url = api_key, base_url.rstrip("/")
         self._json_mode = preset.json_mode
-        # OpenRouter's rotating :free routes often reject/under-generate strict schemas.
-        # Use ordinary JSON mode for free routes unless the operator explicitly opts in.
-        free_route = preset.name == "openrouter" and (
-            "/free" in model.lower() or model.lower().endswith(":free")
-        )
-        schema_default = "false" if free_route else "true"
-        self._schema_mode = preset.schema_mode and os.getenv("LLM_JSON_SCHEMA", schema_default).lower() not in ("0", "false")
+        self._schema_mode = preset.schema_mode and os.getenv("LLM_JSON_SCHEMA", "true").lower() not in ("0", "false")
 
     def _is_reasoning_model(self) -> bool:
         return bool(re.match(r"^(o\d|gpt-5)", self.model.split("/")[-1]))
@@ -246,21 +237,10 @@ class OpenAICompatible(Provider):
 
         requested = int(max_tokens)
         if self._is_reasoning_model():
-            # OpenRouter enforces account-credit limits against the requested output budget.
-            # Honour the caller's budget there instead of inflating a 4k script request to 8k.
-            payload["max_completion_tokens"] = (
-                max(512, requested) if self.name == "openrouter" or requested <= 3000
-                else max(requested, 8000)
-            )
+            payload["max_completion_tokens"] = max(512, requested) if requested <= 3000 else max(requested, 8000)
         else:
             payload["temperature"] = temperature
-            # OpenRouter charges/validates against max_tokens before generation. Keep its
-            # budget equal to the actual task requirement; retain the larger safety margin
-            # for other providers that support it.
-            payload["max_tokens"] = (
-                max(512, requested) if self.name == "openrouter" or requested <= 3000
-                else max(requested, 12000)
-            )
+            payload["max_tokens"] = max(512, requested) if requested <= 3000 else max(requested, 12000)
 
 
         if schema and self._schema_mode:
@@ -272,19 +252,9 @@ class OpenAICompatible(Provider):
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        if self.name == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/Chamanrajragu/purffle-shorts"
-            headers["X-Title"] = "PurffleShorts"
         try:
-            # Local models may legitimately need several minutes. A free OpenRouter route,
-            # however, must not hold a cloud video job hostage for 3 minutes per attempt.
-            # Bound these requests so the provider fallback can run and failures stay actionable.
-            if self.preset.local:
-                timeout = 600
-            elif self.name == "openrouter" and ("/free" in self.model.lower() or self.model.lower().endswith(":free")):
-                timeout = 45
-            else:
-                timeout = 90
+            # Local models may legitimately need several minutes; bound remote requests.
+            timeout = 600 if self.preset.local else 90
             r = http().post(f"{self.base_url}/chat/completions", json=payload, headers=headers, timeout=timeout)
             raise_for_status(r, f"{self}")
         except PermanentError as e:
@@ -312,8 +282,8 @@ class OpenAICompatible(Provider):
         except (KeyError, IndexError, TypeError) as e:
             raise LLMError(f"{self}: unexpected response {str(data)[:200]}") from e
 
-        # Providers may truncate even when given the restored 12k budget. Surface this to
-        # complete_json, which can issue compact recovery for free OpenRouter routes.
+        # Providers may truncate even when given the restored output budget. Surface this to
+        # complete_json, which can issue compact recovery for free routes.
         if finish_reason == "length":
             budget = payload.get("max_tokens", payload.get("max_completion_tokens", max_tokens))
             raise LLMError(
@@ -350,13 +320,7 @@ class OpenAICompatible(Provider):
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        if self.name == "openrouter":
-            headers["HTTP-Referer"] = "https://github.com/Chamanrajragu/purffle-shorts"
-            headers["X-Title"] = "PurffleShorts"
-        is_free_route = self.name == "openrouter" and (
-            "/free" in self.model.lower() or self.model.lower().endswith(":free")
-        )
-        timeout = 600 if self.preset.local else 45 if is_free_route else 90
+        timeout = 600 if self.preset.local else 90
         try:
             response = http().post(f"{self.base_url}/chat/completions", json=payload,
                                    headers=headers, timeout=timeout)
@@ -572,7 +536,7 @@ class LLM:
                 provider_name = getattr(p, "name", "").lower()
                 model_name = getattr(p, "model", "").lower()
                 is_free_route = (
-                    provider_name in ("openrouter", "apinex")
+                    provider_name == "apinex"
                     and ("/free" in model_name or model_name.startswith("free/")
                          or model_name.endswith(":free"))
                 )
