@@ -46,6 +46,7 @@ VIDEO_COLUMNS = {
     "parent_id": "INTEGER",        # the original video when this one is a translated copy
     "views": "INTEGER", "likes": "INTEGER", "comments": "INTEGER", "stats_at": "TEXT",
     "approval_status": "TEXT NOT NULL DEFAULT 'pending'",
+    "mature_tone": "INTEGER NOT NULL DEFAULT 0",
     "approved_at": "TEXT",
     "average_view_duration": "REAL",
     "average_view_percentage": "REAL",
