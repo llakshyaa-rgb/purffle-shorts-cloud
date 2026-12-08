@@ -578,7 +578,7 @@ function drawForm() {
       <div class="field"><label>Length</label><div class="range-row"><button class="btn ghost sm" type="button" data-duration-step="-1" aria-label="Decrease length">−</button><input type="range" min="${f.style === "longform" ? 360 : 15}" max="${f.style === "longform" ? 600 : f.style === "fantasy" ? 300 : 170}" step="5" data-f="duration" value="${f.duration}" aria-label="Length in seconds"><button class="btn ghost sm" type="button" data-duration-step="1" aria-label="Increase length">+</button><output id="dur-out">${f.duration >= 60 ? Math.floor(f.duration/60) + "m " + (f.duration%60 ? f.duration%60 + "s" : "") : f.duration+"s"}</output></div></div>
     </div>
     <div class="field"><label>Aspect</label>${seg("aspect", [["9:16", '<i class="shape s916"></i>9:16 Short'], ["16:9", '<i class="shape s169"></i>16:9 YouTube'], ["1:1", '<i class="shape s11"></i>1:1 Square'], ["4:5", '<i class="shape s45"></i>4:5 Feed'], ["2:3", '<i class="shape s23"></i>2:3 Portrait'], ["3:2", '<i class="shape s32"></i>3:2 Photo'], ["3:4", '<i class="shape s34"></i>3:4 Portrait'], ["21:9", '<i class="shape s219"></i>21:9 Cinema']], f.aspect)}</div>
-    <label class="switch"><input type="checkbox" data-f="mature_tone"${f.mature_tone ? " checked" : ""}><span>Dark & mature themes<small>Optional psychological horror, crime, dark comedy, strong language and non-graphic intensity. No sexual content. Publishing is disabled for these renders.</small></span></label>
+    <label class="switch"><input type="checkbox" data-f="mature_tone"${f.mature_tone ? " checked" : ""}><span>Dark & mature themes<small>Optional psychological horror, crime, dark comedy, strong language and non-graphic intensity. Only this video becomes private-only; your publishing settings for other videos stay unchanged.</small></span></label>
     <div class="grid2">
       <div class="field"><label>Voice engine</label>${sel("tts", o.tts.map(t => [t, { edge: "Microsoft neural (free)", openai: "OpenAI", elevenlabs: "ElevenLabs", kokoro: "Kokoro (local)", coqui: "Coqui (local)", system: "System voice" }[t] || t]), f.tts)}</div>
       <div class="field"><label>${multi ? "Voice A" : "Voice"}</label><input type="text" data-f="voice" list="voices" value="${esc(f.voice)}" placeholder="automatic for the language"></div>
@@ -748,8 +748,19 @@ function bindForm() {
       S.form[el.dataset.f] = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value;
       if (el.dataset.f === "duration") $("#dur-out").textContent = +el.value >= 60 ? Math.floor(+el.value/60) + "m " + (+el.value%60 ? (+el.value%60) + "s" : "") : el.value + "s";
       if (el.dataset.f === "language" || el.dataset.f === "tts") loadVoices();
-      if (el.dataset.f === "mature_tone" && el.checked) S.form.upload = false;
-      if (el.dataset.f === "mature_tone" || el.dataset.f === "upload") { saveForm(); return drawForm(); }
+      if (el.dataset.f === "mature_tone") {
+        if (el.checked) {
+          // Preserve the user's publish choice for ordinary videos; only this job is private-only.
+          S.form.upload_before_mature = S.form.upload === true;
+          S.form.upload = false;
+        } else {
+          S.form.upload = S.form.upload_before_mature === true;
+          delete S.form.upload_before_mature;
+        }
+        saveForm();
+        return drawForm();
+      }
+      if (el.dataset.f === "upload") { saveForm(); return drawForm(); }
       if (el.dataset.f === "background") { saveForm(); return drawForm(); }
     }
     saveForm();
