@@ -21,6 +21,7 @@ from pathlib import Path
 from . import analytics, crosspost, ffmpeg, notify, seo, sfx, topics, tts, youtube
 from .config import Settings
 from .creative_director import apply_to_script
+from .effects import choose_effects
 from .creative_director import direct as direct_scenes
 from .creative_director import notes_markdown as director_notes_markdown
 from .history import History, now_iso
@@ -839,6 +840,12 @@ class Studio:
                         break
 
                 credits = visuals.credits
+            # Choose a broad, episode-seeded visual treatment for selected shots; keep clean shots too.
+            effect_plan = choose_effects(script, shots, media)
+            for item, effect in zip(media, effect_plan):
+                item.extra["purffle_effect"] = effect
+            active_effects = sum(1 for effect in effect_plan if effect.get("filter"))
+            log.info("Visual Effects: %d/%d shots styled from a 120-preset library", active_effects, len(effect_plan))
             # Carry director choices with each shot so the renderer can use them.
             for st, item in zip(shots, media):
                 if 0 <= st.index < len(director_plan):
