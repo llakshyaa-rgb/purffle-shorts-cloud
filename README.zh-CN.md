@@ -37,7 +37,7 @@ PurffleShorts 是一款面向无人出镜频道的 YouTube Shorts 自动化工�
 
 ## 功能特性
 
-- **支持任意 AI 模型**：OpenAI GPT、Anthropic Claude、Google Gemini、DeepSeek、Mistral、xAI Grok、Groq、OpenRouter、Together AI、Ollama 和 LM Studio（本地运行，免费），或任何兼容 OpenAI 的 API。在 `LLM_FALLBACKS` 中列出备用服务商后，主服务商失败时会按顺序尝试。在支持的服务商（OpenAI、Gemini、OpenRouter、Ollama、LM Studio、Claude）上，回复会严格按照 JSON Schema 返回。
+- **支持任意 AI 模型**：OpenAI GPT、Anthropic Claude、Google Gemini、DeepSeek、Mistral、xAI Grok、Groq、OpenRouter、Together AI、Ollama 和 LM Studio（本地运行，免费），或任何兼容 OpenAI 的 API。在 `LLM_FALLBACKS` 中列出备用服务商后，主服务商失败时会按顺序尝试。在支持的服务商（OpenAI、Gemini、Ollama、LM Studio、Claude）上，回复会严格按照 JSON Schema 返回。
 - **Script Doctor**：由第二轮 AI 从六个方面给每个脚本打分（开头钩子、好奇心、节奏、具体程度、结尾回报、准确性），列出薄弱之处并加以改写。改写后的版本会再打一次分，只有不低于原稿时才会采用，所以 0 到 100 分的留存分数始终属于你最终拿到的那份脚本。自动检查（开头太长、废话和口头禅、没有行动号召、没有具体数字）的结果也会交给审稿环节。
 - **322 种免费神经网络语音，覆盖 75 种语言**，带词级时间戳，无需密钥。对话和聊天故事可使用两个不同的声音。
 - **每句话都有画面**：来自 Pexels 或 Pixabay 的素材库视频（可免费申请密钥）、AI 图片，或你自己的媒体文件夹。每个候选素材都会按其自身描述与场景的匹配程度打分。
