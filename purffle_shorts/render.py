@@ -93,8 +93,20 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
         # the crop room to drift in both axes without exposing borders or changing the scene.
         # Keep the motion slow and small so it feels like a camera breathing, not a distracting shake.
         drift_w, drift_h = int(W * 1.08) // 2 * 2, int(H * 1.08) // 2 * 2
-        float_x = f"(iw-ow)*(0.5+0.30*sin(t*0.42))"
-        float_y = f"(ih-oh)*(0.5+0.26*cos(t*0.34))"
+        camera = str(item.extra.get("director_camera", "")).lower()
+        # Give moving footage real shot-to-shot camera language, not one identical drift.
+        motions = {
+            "push_in": ("(iw-ow)*(0.5+0.12*sin(t*0.22))", "(ih-oh)*0.5"),
+            "pull_out": ("(iw-ow)*(0.5-0.12*sin(t*0.22))", "(ih-oh)*0.5"),
+            "pan_left": ("(iw-ow)*(0.82-0.18*min(1,t/3))", "(ih-oh)*0.5"),
+            "pan_right": ("(iw-ow)*(0.18+0.18*min(1,t/3))", "(ih-oh)*0.5"),
+            "tilt_up": ("(iw-ow)*0.5", "(ih-oh)*(0.82-0.18*min(1,t/3))"),
+            "tilt_down": ("(iw-ow)*0.5", "(ih-oh)*(0.18+0.18*min(1,t/3))"),
+            "shake": ("(iw-ow)*(0.5+0.045*sin(t*17))", "(ih-oh)*(0.5+0.04*cos(t*19))"),
+            "static": ("(iw-ow)*0.5", "(ih-oh)*0.5"),
+        }
+        float_x, float_y = motions.get(camera, (
+            "(iw-ow)*(0.5+0.22*sin(t*0.42))", "(ih-oh)*(0.5+0.18*cos(t*0.34))"))
         effect_filter = filter_for(item)
         float_vf = (f"scale={drift_w}:{drift_h}:force_original_aspect_ratio=increase:flags=lanczos,"
                     f"crop={drift_w}:{drift_h},"
