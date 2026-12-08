@@ -562,7 +562,9 @@ class Studio:
             is_translated_copy = media_map is not None
             if generated_script and self.llm is not None and not is_translated_copy:
                 correction_work = work / "runtime-correction"
-                max_corrections = 4 if script.style == "longform" else 3
+                # Shorts need at most one measured-runtime adjustment; long-form keeps
+                # extra room because its narration target is much larger.
+                max_corrections = 4 if script.style == "longform" else 1
                 tolerance = max(15.0, target * 0.15) if script.style == "longform" else max(7.0, target * 0.15)
                 for correction in range(max_corrections):
                     if abs(total - target) <= tolerance:
@@ -661,12 +663,12 @@ class Studio:
                 media = _media_for(shots, media_map)
                 credits = set(credits or ())
             else:
-                # AI images cost money or are rate-limited: the extra shots of a scene reuse its picture with a
-                # new camera move instead of asking for another one.
-                # Character Film generates a fresh keyframe for each camera setup.
-                # Ordinary Auto Creator keeps its one-image-per-scene fast path unchanged.
+                # Generate one keyframe per narrated scene for every format. Character Film
+                # keeps its continuity prompts and speaker-focused coverage, while extra camera
+                # cuts reuse that scene's keyframe with a new camera move instead of another
+                # expensive image-generation request.
                 character_film = script.style == "fantasy"
-                wanted = list(shots) if character_film else [st for st in shots if st.part == 0]
+                wanted = [st for st in shots if st.part == 0]
                 coverage = (
                     "medium close-up, speaker face clearly visible, natural eye-line",
                     "tight expressive face close-up, mouth unobstructed",
