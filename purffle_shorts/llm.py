@@ -23,6 +23,7 @@ log = logging.getLogger("purffle")
 
 # Process-wide cooldowns stop parallel Studio jobs piling onto an overloaded endpoint.
 _PROVIDER_COOLDOWNS: dict[str, float] = {}
+_PROVIDER_ROUTE_NEXT: dict[tuple[str, ...], int] = {}
 _PROVIDER_COOLDOWN_LOCK = threading.Lock()
 _PROVIDER_COOLDOWN_SECONDS = 90
 
@@ -512,8 +513,6 @@ class LLM:
         primary = resolve_provider_name(settings)
         names = [primary] + [n for n in settings.llm_fallbacks if n != primary]
         self.providers: list[Provider] = []
-        self._route_lock = threading.Lock()
-        self._next_provider = 0
         for n in names:
             if n not in PRESETS:
                 log.warning("Ignoring unknown LLM fallback '%s'", n)
@@ -533,12 +532,12 @@ class LLM:
         """Rotate independent tasks across configured providers, skipping overloaded ones."""
         if len(self.providers) < 2:
             return list(self.providers)
-        with self._route_lock:
-            start = self._next_provider % len(self.providers)
-            self._next_provider = (start + 1) % len(self.providers)
-        rotated = self.providers[start:] + self.providers[:start]
-        now = time.monotonic()
+        pool = tuple(_provider_key(p) for p in self.providers)
         with _PROVIDER_COOLDOWN_LOCK:
+            start = _PROVIDER_ROUTE_NEXT.get(pool, 0) % len(self.providers)
+            _PROVIDER_ROUTE_NEXT[pool] = (start + 1) % len(self.providers)
+            rotated = self.providers[start:] + self.providers[:start]
+            now = time.monotonic()
             ready = [p for p in rotated if _PROVIDER_COOLDOWNS.get(_provider_key(p), 0) <= now]
         # If all providers are cooling down, try the one nearest to recovery.
         if not ready:
