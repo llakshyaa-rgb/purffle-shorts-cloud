@@ -537,6 +537,10 @@ class Studio:
                     # This is intentionally random rather than performance-locked: channel
                     # analytics must not trap Auto Creator in one high-performing factual format.
                     style = random.choice(candidates)
+            # Auto-selected styles are resolved above. Set the clock again here so
+            # script/review timings are learned under the actual format, not Hybrid.
+            if style:
+                self.clock.set_profile(style, s.target_seconds)
             keywords = list(pick.keywords or [])
             if s.seo_keywords and self.llm is not None and not s.offline and not keywords:
                 try:
