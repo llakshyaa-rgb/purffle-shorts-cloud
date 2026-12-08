@@ -639,9 +639,11 @@ def render_video(settings: Settings, media: list[MediaItem], scene_durations: li
     if direct_media:
         log.info("Android Fast Render: %d image/video shots go straight into one final encode (no per-shot MP4 intermediates)",
                  len(media))
-    # One FFmpeg process at a time on Android: each encoder is already capped at two threads,
-    # so parallel segment jobs only compete for CPU, memory bandwidth and thermal headroom.
-    workers = 1 if android else max(1, min(2, len(media)))
+    # Android: prepare up to three independent scene segments concurrently. Each FFmpeg
+    # encoder is capped at two threads, keeping the total bounded while overlapping scene work.
+    # Count the optional background as a worker too, so the pool never launches a fourth process.
+    segment_count = len(media) + (1 if background is not None else 0)
+    workers = max(1, min(3, segment_count)) if android else max(1, min(2, len(media)))
     # FFmpeg's -progress stream reports encoded media time while each shot is being built.
     # Aggregate the concurrent shot fractions so the Studio bar moves during long individual shots.
     progress_lock = threading.Lock()
