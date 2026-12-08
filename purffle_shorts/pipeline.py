@@ -6,6 +6,7 @@ whole line, optionally followed by translated copies that reuse the same footage
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import copy
 import json
 import logging
@@ -884,6 +885,31 @@ class Studio:
                 if sc.emoji and not chat and not (card and k == 0):
                     emoji.append((tm.start + 0.05, min(tm.end, tm.start + 1.65), sc.emoji))
             creator_panels = []
+            # Comedy is an accent, not a forced layer: only explicitly comedic/gaming
+            # videos receive one or two short reaction cards, never serious explainers.
+            if script.style in {"comedy", "gaming"} and not chat and not card:
+                joke_pool = [
+                    ("THE PLAN", "Everything was under control.", "Narrator: it was not."),
+                    ("SMOOTH MOVE", "A flawless strategy.", "Apart from the part that failed."),
+                    ("PLOT TWIST", "Nobody saw that coming.", "Especially the person doing it."),
+                    ("CONFIDENCE", "100% confidence.", "Approximately 4% preparation."),
+                    ("EXPERT MODE", "That looked intentional.", "Let's go with that."),
+                    ("QUICK UPDATE", "The situation has changed.", "The situation is now worse."),
+                    ("BIG BRAIN", "A truly advanced technique.", "Peer review is pending."),
+                    ("MISSION STATUS", "Technically still a success.", "Terms and conditions apply."),
+                ]
+                joke_rng = random.Random(int(hashlib.sha256((script.topic + "|visual-jokes").encode()).hexdigest()[:8], 16))
+                eligible = [i for i, (scene, tm) in enumerate(zip(script.scenes, timeline))
+                            if tm.end - tm.start >= 2.4 and len((scene.narration or "").split()) >= 5]
+                joke_count = min(2, len(eligible))
+                if joke_count:
+                    for joke_i in sorted(joke_rng.sample(eligible, joke_count)):
+                        tm = timeline[joke_i]
+                        kicker, title, body = joke_rng.choice(joke_pool)
+                        start = min(tm.end - 1.35, tm.start + max(0.35, (tm.end - tm.start) * 0.48))
+                        end = min(tm.end - 0.08, start + 1.15)
+                        if end > start + 0.55:
+                            creator_panels.append((start, end, kicker, title, body))
             number_badges = []
             if script.style == "listicle" and not chat and not card:
                 for scene_time in timeline:
