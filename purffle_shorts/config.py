@@ -122,6 +122,7 @@ class Settings:
     target_seconds: int = 40
     channel_name: str = "PurffleStudios"
     audience: str = "curious general audience"
+    mature_tone: bool = False       # optional non-sexual mature themes; publishing is disabled per job
     rss_feeds: list[str] = field(default_factory=list)   # for TOPIC_SOURCES=rss
     also_languages: list[str] = field(default_factory=list)  # e.g. es,hi -> a translated copy of every video
 
