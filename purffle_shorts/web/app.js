@@ -1678,9 +1678,9 @@ function drawLearning(data) {
   root.innerHTML = `
     <section class="card">
       ${sh("01", "Learn from YouTube", `<span class="chip">${fmtNum(data.tracked_videos || 0)} tracked</span>`)}
-      <p class="muted">Refresh pulls current channel statistics and available average-view metrics. YouTube retention reports can lag; missing metrics stay marked as unavailable rather than guessed.</p>
-      <div class="go-row learning-actions"><button class="btn" id="learning-refresh" type="button">${I.refresh} Refresh performance + notes</button></div>
-      <p class="hint" id="learning-status">${data.updated_at ? `Last refreshed ${esc(ago(data.updated_at))}. Updated ${fmtNum(data.stats_updated || 0)} video records.` : "No saved learning run yet. Refresh now, or let Auto Creator refresh before making its first video."}</p>
+      <p class="muted">Refresh stats here first. Purffle builds and saves its creator report in the background; new videos then reuse that snapshot without fetching analytics or re-analysing old videos during generation. YouTube average-view metrics can lag and are never guessed.</p>
+      <div class="go-row learning-actions"><button class="btn" id="learning-refresh" type="button">${I.refresh} Refresh stats + build creator report</button></div>
+      <p class="hint" id="learning-status">${data.updated_at ? `Last refreshed ${esc(ago(data.updated_at))}. Updated ${fmtNum(data.stats_updated || 0)} video records.` : "No saved creator report yet. Refresh stats here before your next video; generation will use the saved report without waiting for analytics."}</p>
       <div class="kpis">
         <div class="kpi"><small>With view counts</small><b>${fmtNum(data.videos_with_stats || 0)}</b></div>
         <div class="kpi"><small>With average-view %</small><b>${fmtNum(data.videos_with_retention || 0)}</b></div>
