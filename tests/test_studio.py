@@ -379,6 +379,20 @@ def test_mature_projects_are_private_only_and_cannot_be_approved_or_scheduled(se
     assert safe.upload is False and safe.privacy == "private"
 
 
+def test_mature_video_upload_is_blocked_inside_pipeline_even_when_upload_enabled(settings, tmp_path):
+    from purffle_shorts.pipeline import Studio
+
+    video = tmp_path / "mature-private.mp4"
+    video.write_bytes(b"private test video")
+    history = ST.StudioServer(settings).studio.history
+    vid = history.add_video(
+        title="Private mature-theme test", status="rendered", folder=str(tmp_path),
+        video_path=str(video), mature_tone=1,
+    )
+    pipeline = Studio(settings.with_overrides(upload=True))
+    assert pipeline.upload_record(vid) == "private-only"
+
+
 def test_manual_schedule_rejects_past_times_and_missing_files(server, tmp_path):
     from datetime import datetime, timedelta
 
