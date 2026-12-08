@@ -283,7 +283,7 @@ class StudioServer:
             "script_review": _choice(p.get("review"), ("off", "score", "rewrite")),
             # Per-video visibility is explicit and defaults to private.
             "privacy": _choice(p.get("privacy"), ("private", "public"), "private"),
-            "mature_tone": bool(p.get("mature_tone", False)),
+            "mature_tone": p.get("mature_tone") is True,
         }
         if ov.get("mature_tone"):
             # Mature-theme projects are private-only and cannot auto-publish.
@@ -352,6 +352,9 @@ class StudioServer:
             if isinstance(p.get(key), bool):
                 ov[field_name] = p[key]
         s = s.with_overrides(**ov)
+        if s.mature_tone:
+            # Disable the publishing pipeline itself, not only the UI control.
+            s = replace(s, upload=False, privacy="private")
         if p.get("offline"):
             s = replace(s, offline=True)
         return s
