@@ -841,12 +841,12 @@ class Studio:
                         break
 
                 credits = visuals.credits
-            # Choose a broad, episode-seeded visual treatment for selected shots; keep clean shots too.
+            # Sparse, episode-seeded treatments: clean footage is the default.
             effect_plan = choose_effects(script, shots, media)
             for item, effect in zip(media, effect_plan):
                 item.extra["purffle_effect"] = effect
             active_effects = sum(1 for effect in effect_plan if effect.get("filter"))
-            log.info("Visual Effects: %d/%d shots styled from a 120-preset library", active_effects, len(effect_plan))
+            log.info("Visual accents: %d/%d shots treated; remaining shots stay clean", active_effects, len(effect_plan))
             # Carry director choices with each shot so the renderer can use them.
             for st, item in zip(shots, media):
                 if 0 <= st.index < len(director_plan):
@@ -885,9 +885,10 @@ class Studio:
                 if sc.emoji and not chat and not (card and k == 0):
                     emoji.append((tm.start + 0.05, min(tm.end, tm.start + 1.65), sc.emoji))
             creator_panels = []
-            # Comedy is an accent, not a forced layer: only explicitly comedic/gaming
-            # videos receive one or two short reaction cards, never serious explainers.
-            if script.style in {"comedy", "gaming"} and not chat and not card:
+            # Comedy cards are optional punctuation, not a required feature of every
+            # comedy/gaming upload. Most videos get none; a few get one well-spaced beat.
+            if (script.style in {"comedy", "gaming"} and not chat and not card
+                    and random.Random(int(hashlib.sha256((script.topic + "|joke-gate").encode()).hexdigest()[:8], 16)).random() < 0.38):
                 joke_pool = [
                     ("THE PLAN", "Everything was under control.", "Narrator: it was not."),
                     ("SMOOTH MOVE", "A flawless strategy.", "Apart from the part that failed."),
@@ -901,7 +902,7 @@ class Studio:
                 joke_rng = random.Random(int(hashlib.sha256((script.topic + "|visual-jokes").encode()).hexdigest()[:8], 16))
                 eligible = [i for i, (scene, tm) in enumerate(zip(script.scenes, timeline))
                             if tm.end - tm.start >= 2.4 and len((scene.narration or "").split()) >= 5]
-                joke_count = min(2, len(eligible))
+                joke_count = min(1, len(eligible))
                 if joke_count:
                     for joke_i in sorted(joke_rng.sample(eligible, joke_count)):
                         tm = timeline[joke_i]
