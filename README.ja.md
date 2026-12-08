@@ -37,7 +37,7 @@ PurffleShorts は、顔出しなしのチャンネル向けの YouTube Shorts �
 
 ## 機能
 
-- **どの AI モデルでも使える：** OpenAI GPT、Anthropic Claude、Google Gemini、DeepSeek、Mistral、xAI Grok、Groq、OpenRouter、Together AI、Ollama と LM Studio（ローカルで無料）、または任意の OpenAI 互換 API に対応します。`LLM_FALLBACKS` に予備のプロバイダーを指定しておけば、メインが失敗したときに順番に試します。対応しているプロバイダー（OpenAI、Gemini、Ollama、LM Studio、Claude）では、応答が厳密な JSON スキーマに沿って返されます。
+- **どの AI モデルでも使える：** OpenAI GPT、Anthropic Claude、Google Gemini、DeepSeek、Mistral、xAI Grok、Groq、Together AI、Ollama と LM Studio（ローカルで無料）、または任意の OpenAI 互換 API に対応します。`LLM_FALLBACKS` に予備のプロバイダーを指定しておけば、メインが失敗したときに順番に試します。対応しているプロバイダー（OpenAI、Gemini、Ollama、LM Studio、Claude）では、応答が厳密な JSON スキーマに沿って返されます。
 - **Script Doctor：** 2 回目の AI パスが各台本を 6 つの観点（フック、好奇心、テンポ、具体性、オチ、正確さ）で採点し、弱い点を挙げたうえで書き直します。書き直した台本はもう一度採点され、元の点数以上のときだけ採用されるので、0〜100 点の視聴維持スコアは常に実際に使われる台本のものです。自動チェック（長すぎるフック、つなぎ言葉、行動の呼びかけがない、具体的な数字がない）の結果もレビューに渡されます。
 - **75 言語に対応した 322 種類の無料ニューラル音声**を単語単位のタイミング付きで利用でき、キーは不要です。対話動画とチャットストーリーでは 2 つの声を使います。
 - **すべての文に映像素材：** Pexels または Pixabay のストック動画（無料キー）、AI 画像、または自分のメディアフォルダーから用意します。候補ごとに、素材自体の説明がシーンとどれだけ合っているかで点数を付けます。
