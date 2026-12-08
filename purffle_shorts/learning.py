@@ -22,7 +22,9 @@ def read_learning(history: History) -> dict:
         data = {}
     manual = history.get_meta(MANUAL_KEY) or ""
     data["manual_notes"] = manual
-    data["prompt_notes"] = "\n\n".join(x for x in (str(data.get("notes") or ""), manual.strip()) if x)
+    data["prompt_notes"] = "\n\n".join(x for x in (
+        str(data.get("notes") or ""), manual.strip()
+    ) if x)
     return data
 
 
@@ -32,7 +34,11 @@ def save_manual_notes(history: History, notes: str) -> dict:
 
 
 def refresh_learning(settings: Settings, history: History, *, sync: bool = True) -> dict:
-    """Refresh channel stats and persist a compact, inspectable summary for future scripts."""
+    """Refresh channel data and precompute every creator insight outside video generation.
+
+    The saved snapshot is deliberately the only performance/creative analysis consumed by
+    the script pipeline. A video job never calls YouTube Analytics or re-analyses old scripts.
+    """
     updated = analytics.sync_stats(settings, history) if sync else 0
     rows = [r for r in history.recent(1000) if r.get("youtube_id")]
     with_stats = [r for r in rows if r.get("views") is not None]
@@ -40,6 +46,10 @@ def refresh_learning(settings: Settings, history: History, *, sync: bool = True)
     mature = history.results()
     evidence = analytics.insights(history)
     calibration = analytics.calibration(history, settings.timezone)
+    # This reads already-saved scripts/render metadata and pairs them with refreshed stats.
+    # It may be a little slower, so it belongs here, never in the video critical path.
+    creative_notes = analytics.creative_insights(history, limit=3).strip()
+
     lines = [
         f"Last refreshed: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         f"Channel evidence: {len(rows)} uploaded videos tracked; {len(with_stats)} have view counts; "
@@ -48,21 +58,42 @@ def refresh_learning(settings: Settings, history: History, *, sync: bool = True)
     if evidence:
         lines.append(evidence)
     elif len(with_stats) < 3:
-        lines.append("Early-learning stage: not enough mature performance data yet. Keep topics varied and gather more uploads; do not overfit to one video's views.")
+        lines.append(
+            "Early-learning stage: not enough mature performance data yet. Keep topics varied "
+            "and gather more uploads; do not overfit to one video's views."
+        )
     else:
-        lines.append("Performance comparisons are available, but there are not yet enough mature videos for reliable pattern notes. Treat early signals as tentative.")
+        lines.append(
+            "Performance comparisons are available, but there are not yet enough mature videos "
+            "for reliable pattern notes. Treat early signals as tentative."
+        )
+    if creative_notes:
+        lines.append(creative_notes)
+    else:
+        lines.append(
+            "Creative-pattern learning is waiting for at least three mature videos with saved "
+            "scripts and performance data."
+        )
+
     style_rows = calibration.get("styles") or []
     if style_rows:
         ranked = sorted(style_rows, key=lambda r: (r.get("median_views") or 0), reverse=True)
         lines.append("Format signal (median views, descriptive only): " + "; ".join(
             f"{r['style']} ({r['videos']} videos, median {r['median_views']:,} views)"
-            for r in ranked[:4]))
+            for r in ranked[:4]
+        ))
     topic_rows = calibration.get("topics") or []
     if topic_rows:
         lines.append("Repeated-topic signal: " + "; ".join(
             f"{r['topic']} ({r['videos']} videos, median {r['median_views']:,} views)"
-            for r in topic_rows[:4]))
-    lines.append("Next-video rules: choose a fresh topic automatically from configured niches/topic sources; avoid recent titles and duplicate angles; use repeated performance patterns as hypotheses, not guarantees; never sacrifice factual accuracy or story clarity for views.")
+            for r in topic_rows[:4]
+        ))
+    lines.append(
+        "Next-video rules: choose a fresh topic automatically from configured niches/topic sources; "
+        "avoid recent titles and duplicate angles; use repeated performance patterns as hypotheses, "
+        "not guarantees; never sacrifice factual accuracy or story clarity for views. Use visual "
+        "examples as relevance guidance, not a requirement to copy their asset mix or editing."
+    )
     payload = {
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "stats_updated": updated,
@@ -71,6 +102,7 @@ def refresh_learning(settings: Settings, history: History, *, sync: bool = True)
         "videos_with_retention": len(with_retention),
         "mature_videos": len(mature),
         "notes": "\n\n".join(lines),
+        "creative_notes": creative_notes,
         "calibration": calibration,
     }
     history.set_meta(META_KEY, json.dumps(payload, ensure_ascii=False))
