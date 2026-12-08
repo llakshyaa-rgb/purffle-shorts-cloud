@@ -468,7 +468,16 @@ class Studio:
             # Keep the selected search phrases on the Topic as well as in the prompt so
             # metadata and upload analytics record the exact phrases actually supplied.
             pick.keywords = list(keywords)
-            script = write_script(self.llm, pick.subject, s, source=pick.source, avoid=self.history.recent_titles(),
+            # One shared topic history across Hybrid, Character Film and Long-form:
+            # avoid both previously used titles and underlying subjects, regardless of format.
+            recent_rows = self.history.recent(60)
+            avoid_topics = [
+                str(row.get("topic") or row.get("subject") or "").strip()
+                for row in recent_rows
+                if str(row.get("topic") or row.get("subject") or "").strip()
+            ]
+            avoid = list(dict.fromkeys(self.history.recent_titles(60) + avoid_topics))
+            script = write_script(self.llm, pick.subject, s, source=pick.source, avoid=avoid,
                                   context=pick.context, style=style, insights=insights,
                                   keywords=seo.keywords_block(keywords), creative_brief=creative_brief)
             if self.llm is not None and s.script_review != "off":
