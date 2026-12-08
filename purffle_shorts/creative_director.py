@@ -404,7 +404,7 @@ def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
                 )
         if suggestions:
             # Never discard the writer's original image prompt or make optional direction mandatory.
-            scene.image_prompt = (original + "\\nOPTIONAL CREATIVE DIRECTOR IDEAS (use only if helpful): "
+            scene.image_prompt = (original + "\nOPTIONAL CREATIVE DIRECTOR IDEAS (use only if helpful): "
                                   + " ".join(suggestions))[:2600] if original else (
                                       "Optional creative direction (adapt freely): " + " ".join(suggestions)
                                   )[:2600]
