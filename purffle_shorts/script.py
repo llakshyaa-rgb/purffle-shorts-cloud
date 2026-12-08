@@ -319,6 +319,18 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
     ins = f"{insights.strip()}\n\n" if insights else ""
     ins += f"{keywords.strip()}\n\n" if keywords else ""
     brief = (f"CREATOR CREATIVE DIRECTION (follow unless it conflicts with factual accuracy or safety):\n{creative_brief.strip()[:1000]}\n\n" if creative_brief.strip() else "")
+    mature_block = ""
+    if settings.mature_tone:
+        mature_block = """OPTIONAL DARK & MATURE STORYTELLING TONE (NON-SEXUAL):
+- The creator opted into a darker treatment. Use it only when it genuinely suits the subject; do not make every video disturbing.
+- Suitable directions include psychological horror, dread, paranoia, crime, corruption, morally complicated choices, grief, betrayal, bleak or dry humour, natural strong language, and intense cinematic atmosphere.
+- Keep violence non-graphic: imply impact through sound, reactions, aftermath, shadows, framing and consequences rather than explicit injury detail or gore.
+- Make disturbing moments purposeful, never gratuitous. Preserve empathy and narrative logic.
+- Keep romance non-sexual and non-explicit. Do not add sexual content, erotic framing, nudity or sexualized descriptions.
+- For real events, distinguish documented facts from dramatization; do not sensationalize victims or invent evidence.
+- Preserve the selected format's contract: Main Hybrid remains one narrator, Character Film keeps its cast/dialogue structure, and Long-form keeps its chapters.
+
+"""
     # All three formats draw from the same channel-wide topic sources and recent-video history.
     # Hybrid remains the fast default; Character Film and Long-form receive their own deeper contracts.
     shared_topic_rules = """SHARED CHANNEL TOPIC POOL:
@@ -360,7 +372,7 @@ Format: {STYLES[style]}
 Audience: {settings.audience}
 Language: {lang} for narration, title, hook_text, cast and description. search_query and image_prompt are ALWAYS English.
 
-{ctx}{ins}{brief}{shared_topic_rules}{hybrid_rules}{avoid_block}Rules:
+{ctx}{ins}{brief}{mature_block}{shared_topic_rules}{hybrid_rules}{avoid_block}Rules:
 - LENGTH AIM: write about {words} spoken words for a {settings.target_seconds}-second video, using a natural pace and a complete story. Avoid finishing substantially early, but never pad or damage the writing to hit an exact count. The measured voice duration will guide any small adjustment. Aim for {n_scenes} scenes; acceptable range is {scene_count_bounds(style, settings.target_seconds)[0]}–{scene_count_bounds(style, settings.target_seconds)[1]}. Scene count is a real visual-editing requirement, not a suggestion to ignore. {"For long-form, use roughly one meaningful visual beat per 6–12 seconds, with chapter-level progression and enough shots to cover the full narration." if style == "longform" else "For a 30–60 second Short, do NOT compress the entire script into 3–5 oversized scene boxes. Use roughly one scene per 2–3 seconds where the narration supports it: usually one sentence or one compact spoken beat per scene."} Keep the full narration length; divide it across more scenes instead of cutting text. Each scene needs its own specific visible action, evidence, reaction, transition, or payoff. Do not create empty/filler scenes, split every clause mechanically, or combine distinct visual beats into one box.
 {_format_rules(style, settings.target_seconds)}- For fantasy scenes, use speaker A–F as real character attribution, not a single narrator placeholder; map each letter to the matching cast entry. Every fantasy image_prompt must start with a reusable character identity line and a separate exact-shot line. Keep every named character recognizable whenever they reappear, with story-specific identity details; show physical action, meaningful reactions, and consequences in consecutive shots. Pixabay may provide reference candidates but is not an AI image generator. Prefer the configured AI image provider for original reference portraits; never substitute unrelated stock people for original characters. Keep the central conflict resolved before an optional sequel tease.
 - Scene 1 is the hook: make a specific, vivid opening that stops the scroll in under 2 seconds. NEVER default to "Did you know?" or repeat a generic hook formula. Vary openings naturally: an unusual concrete detail, a counterintuitive claim, a vivid moment, a sharp question, a tiny mystery, or a direct scene-setting line. Use "Did you know?" only when it is genuinely the best fit, and never in consecutive/recent videos if avoid titles or insights suggest it was used.
