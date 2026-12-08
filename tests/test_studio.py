@@ -350,6 +350,35 @@ def test_manual_schedule_and_approval_are_persistent_but_upload_stays_disabled(s
     assert status == 403 and "UPLOAD=false" in json.loads(body)["error"]
 
 
+def test_mature_projects_are_private_only_and_cannot_be_approved_or_scheduled(server, tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    app, port = server
+    video = tmp_path / "mature-private.mp4"
+    video.write_bytes(b"private test video")
+    vid = app.studio.history.add_video(
+        title="Private mature-theme test", status="rendered", folder=str(tmp_path),
+        video_path=str(video), mature_tone=1,
+    )
+
+    status, _, body = req(port, "POST", f"/api/videos/{vid}/approval",
+                          {"approved": True}, app.token)
+    assert status == 403 and "private-only" in json.loads(body)["error"]
+    assert app.studio.history.get(vid)["approval_status"] == "pending"
+
+    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    status, _, body = req(port, "POST", f"/api/videos/{vid}/schedule",
+                          {"publish_at": future}, app.token)
+    assert status == 400 and "private-only" in json.loads(body)["error"]
+    assert app.studio.history.get(vid)["publish_at"] is None
+
+    # The per-job flag is a strict boolean, never Python truthiness of arbitrary strings.
+    assert app.overrides({"mature_tone": "false"}).mature_tone is False
+    safe = app.overrides({"mature_tone": True, "upload": True, "privacy": "public"})
+    assert safe.mature_tone is True
+    assert safe.upload is False and safe.privacy == "private"
+
+
 def test_manual_schedule_rejects_past_times_and_missing_files(server, tmp_path):
     from datetime import datetime, timedelta
 
