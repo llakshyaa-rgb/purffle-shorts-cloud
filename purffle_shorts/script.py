@@ -128,9 +128,8 @@ SCORE_SCHEMA = {
 }
 REVIEW_TEMPERATURE = 0.2  # grading should be repeatable; writing stays creative
 
-# Conservative starting estimate for spoken narration. The actual pace depends on the
-# selected voice, punctuation, and pauses; pipeline.py measures the rendered TTS and can
-# make a bounded, story-preserving correction before rendering the visuals.
+# Practical starting estimate for spoken narration. The selected voice may speak faster or
+# slower; pipeline.py measures the rendered TTS and makes a small, story-preserving adjustment.
 WORDS_PER_SECOND = 3.8
 
 
