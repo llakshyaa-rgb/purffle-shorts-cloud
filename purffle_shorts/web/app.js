@@ -175,7 +175,7 @@ async function boot() {
   initStudioMotion();
   tick();
   connectEvents();
-  setInterval(() => { if (!S.live) tick(); }, 1500);  // polling only while the live stream is down
+  setInterval(tick, 1000);  // keep progress and logs fresh even when mobile browsers stall EventSource delivery
   setInterval(async () => { try { S.info = await get("/api/info"); status(); } catch { /* server restarting */ } }, 15000);
 }
 
