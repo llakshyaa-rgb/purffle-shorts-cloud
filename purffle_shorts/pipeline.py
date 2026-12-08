@@ -1162,6 +1162,7 @@ class Studio:
                 "visual_matched_shots": visual_real, "visual_real_shots": visual_real,
                 "visual_total_shots": visual_total,
                 "quality": quality_report,
+                "mature_tone": bool(s.mature_tone),
                 "visuals": [{"source": m.source, "id": m.id, "kind": m.kind, "query": m.query}
                             for m in media + ([background] if split else [])],
                 "parent_id": parent_id, "created_at": now_iso(),
@@ -1177,7 +1178,7 @@ class Studio:
                 # A local/offline render is still a completed render; its quality report retains
                 # the gate failure and automatic publishing remains blocked.
                 status="needs-review" if upload and not publish_ready else "rendered",
-                score=script.score, parent_id=parent_id)
+                score=script.score, parent_id=parent_id, mature_tone=int(bool(s.mature_tone)))
             state["record_id"] = rid
             if not media_map:
                 self.history.mark_media([m.key for m in media if m.source not in REUSABLE_SOURCES])
@@ -1262,6 +1263,12 @@ class Studio:
         if not rec or not rec.get("video_path") or not Path(rec["video_path"]).exists():
             log.error("Video #%s has no file to upload", rid)
             return "missing"
+        if rec.get("mature_tone"):
+            message = "This video was created with Dark & Mature Themes and is private-only; approval, scheduling and publishing are disabled."
+            log.warning("Video #%d is private-only because Dark & Mature Themes was enabled", rid)
+            if result:
+                result.status, result.error = "private-only", message
+            return "private-only"
         if not self.s.upload:
             message = "Publishing is disabled (UPLOAD=false). Enable it explicitly in .env before uploading."
             log.warning("%s", message)
