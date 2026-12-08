@@ -27,7 +27,7 @@ LANGUAGES = {
 }
 
 STYLES = {
-    "auto": "Choose one strong editorial approach for this video: a true story, fictional mini-story, mystery, comedy, conversation, imaginative what-if, adventure, quiz, or factual explainer. Facts are optional and must never be forced. Make each video feel distinct rather than blending facts into every subject.",
+    "auto": "Choose one strong editorial approach for this video: a true story, narrated fictional mini-story, mystery, comedy, imaginative what-if, adventure, quiz, or factual explainer. Main Hybrid is always delivered by one consistent narrator; it is not a multi-character film, a text-message chat, or a sequence of character voice turns. Facts are optional and must never be forced. Make each video feel distinct rather than blending facts into every subject.",
     "fantasy": "An original cinematic fantasy mini-movie told entirely through characters speaking to each other, with no narrator and no voice-over. Build a coherent emotional arc with a small recurring cast, distinct voices, concrete magical stakes, visible actions and reactions, and a satisfying payoff. Open on an ordinary, specific moment before the extraordinary truth emerges; let relationships and choices drive the plot. This is explicitly fictional: do not present invented lore as real-world fact. Do not imitate any named copyrighted franchise or existing character; create original worlds and designs.",
     "facts": "A focused collection of genuinely surprising, verified facts about one subject. Use facts only when this format is selected.",
     "gaming": "A game-native video about a specific game: gameplay challenge, strategy, mechanics, character/lore analysis, update or player story. Match the exact game and mode; distinguish canon from theory; do not turn it into generic facts or unrelated real-world footage.",
@@ -50,7 +50,7 @@ STYLES = {
 MULTI_SPEAKER = {"dialogue", "chat", "fantasy"}
 CARD_STYLES = {"reddit"}
 AUTO_STYLES = [
-    "story", "story", "reddit", "reddit", "chat", "chat", "dialogue", "gaming", "gaming",
+    "story", "story", "reddit", "reddit", "gaming", "gaming",
     "mystery", "mystery", "comedy", "comedy", "adventure", "adventure",
     "whatif", "quiz", "explainer", "facts", "listicle", "myth", "motivational",
 ]
@@ -331,10 +331,10 @@ def build_prompt(subject: str, style: str, settings: Settings, avoid: list[str],
     if style not in ("fantasy", "longform"):
         hybrid_rules = """MAIN HYBRID — FAST, COMPLETE SHORT:
 - This is the channel's default Hybrid Short, not a miniature Character Film and not a compressed long-form episode. Finish one complete idea in the requested Short runtime.
-- First choose the best treatment for THIS subject (story, mystery, comedy, dialogue, gaming, adventure, what-if, quiz or explainer). Do not force the same treatment onto every topic and do not force facts into fiction or comedy.
+- First choose the best narrated treatment for THIS subject (story, mystery, comedy, gaming, adventure, what-if, quiz or explainer). Do not choose multi-character dialogue or text-message chat; those belong exclusively to Character Film's dedicated production format. Do not force the same treatment onto every topic and do not force facts into fiction or comedy.
 - Plan the hook, the central promise/question, the sequence of beats and the final payoff before writing. Start close to the interesting moment; no greetings, generic introductions or slow setup.
 - Give the viewer a clear progression: hook -> context/setup -> development or complication -> reveal/answer/payoff. Every beat must add information, emotion, action or tension. End the promised idea; do not stop at a teaser.
-- Write natural spoken narration or the selected native dialogue/chat format. No stage directions inside spoken lines, no repeated points, no filler and no fake suspense.
+- Write one continuous narrator-led voice: every scene is spoken by the same narrator, even when describing people talking. Do not create speaker turns, character voice labels, text-message exchanges, chat bubbles, phone-chat layouts or dialogue-only scenes. Character-to-character dialogue, distinct character voices and film-style speaking shots are reserved for Character Film. No stage directions inside narration, no repeated points, no filler and no fake suspense.
 - Make every scene directly editable: one concise spoken beat, one distinct visible moment, a specific English search_query and a ready-to-use image_prompt. The visual must show the exact person, object, action, place, evidence or reaction being discussed—not a generic mood image.
 - Keep visual variety and continuity. Use establishing shots, close details, reactions, process views and meaningful changes where they fit; do not request a new image just to create an arbitrary camera cut.
 - Match pacing to the subject and voice. Keep scenes compact but meaningful, preserve the full story and requested runtime, and avoid unnecessary production complexity.
@@ -1044,7 +1044,7 @@ def review_prompt(script: Script, settings: Settings, rewrite: bool, checks: lis
         )
         format_review = """MAIN HYBRID EDITORIAL CHECK:
 - Does the opening immediately establish an interesting moment, question or promise without a generic intro?
-- Is the chosen treatment genuinely right for this topic (story, mystery, comedy, dialogue, gaming, what-if, quiz or explainer)?
+- Is the chosen narrated treatment genuinely right for this topic (story, mystery, comedy, gaming, what-if, quiz or explainer), without turning it into a dialogue/chat format?
 - Does each beat move the idea forward, with concise natural narration and a clear payoff inside the Short runtime?
 - Are the visual instructions specific, varied and directly synchronized to the narration without unnecessary shot complexity?
 - Keep the established Main Hybrid structure; do not turn it into a Character Film or Long-form episode.
