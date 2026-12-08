@@ -102,7 +102,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
         import asyncio
         words: list[Word] = []
         comm = edge_tts.Communicate(text, voice, rate=settings.tts_rate, boundary="WordBoundary",
-                                    receive_timeout=25)
+                                    receive_timeout=20)
 
         async def stream():
             with open(partial, "wb") as f:
@@ -121,7 +121,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
             if CANCEL.is_set():
                 raise Cancelled("edge-tts")
             # receive_timeout handles stalled reads; wait_for also bounds the whole request.
-            asyncio.run(asyncio.wait_for(stream(), timeout=75))
+            asyncio.run(asyncio.wait_for(stream(), timeout=35))
             if CANCEL.is_set():
                 raise Cancelled("edge-tts")
             if not partial.exists() or partial.stat().st_size == 0:
@@ -132,7 +132,10 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
             partial.unlink(missing_ok=True)
             raise
 
-    words = with_retries(_do, attempts=2, base_delay=1.5, label=f"edge-tts {voice}")
+    try:
+        words = with_retries(_do, attempts=1, label=f"edge-tts {voice}")
+    except TimeoutError as exc:
+        raise RuntimeError("Edge TTS timed out after 35 seconds while waiting for audio.") from exc
     return path, words, voice
 
 
