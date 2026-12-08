@@ -517,6 +517,11 @@ class Studio:
                 ("RECENT CREATIVE PATTERNS:\n" + creative_notes[:2200]) if creative_notes else "",
             ) if part)
             style = style or pick.style or None
+            # Resolve the timing profile as soon as Auto Creator has chosen its editorial
+            # style. This keeps script/review samples out of the Hybrid bucket for Film
+            # and Long-form jobs; topic discovery remains a short shared stage.
+            if style:
+                self.clock.set_profile(style, s.target_seconds)
             if not style and s.style in ("", "auto"):
                 # Preserve source-specific editorial intent, but make ordinary Auto Creator
                 # choose a genuinely varied format rather than defaulting to factual explainers.
