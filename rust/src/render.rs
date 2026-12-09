@@ -28,10 +28,10 @@ pub struct RenderRequest {
     #[serde(default)] pub title:Option<String>,
     #[serde(default)] pub watermark:Option<String>,
     #[serde(default)] pub progress_bar:bool,
-    #[serde(default)] pub voice_volume:f32,
+    #[serde(default="default_voice_volume")] pub voice_volume:f32,
     #[serde(default)] pub music_ducking:bool,
 }
-fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21}
+fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
 fn esc_filter(s:&str)->String{s.replace('\\\\',"\\\\\\\\").replace(':',"\\\\:").replace('\'',"\\\\'").replace('%',"\\\\%").replace('\n'," ")}
@@ -93,11 +93,12 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let tr_allowed=["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"];
  let t=if transition=="none"||transition.is_empty(){0.0}else{request.transition_seconds.clamp(0.0,2.0).min(request.scenes.iter().map(|s|s.duration).fold(f64::INFINITY,f64::min)/2.0)};
  let mut last="v0".to_owned();
- if t>0.0&&request.scenes.len()>1&&tr_allowed.contains(&transition.as_str()){
+ if t>0.0&&request.scenes.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random"){
    let mut elapsed=request.scenes[0].duration;
    for i in 1..request.scenes.len(){
       let label=format!("xf{i}");
-      f.push(format!("[{last}][v{i}]xfade=transition={transition}:duration={t:.3}:offset={:.3}[{label}]",(elapsed-t).max(0.0)));
+      let chosen=if transition=="random" { ["fade","smoothleft","wipeleft","dissolve","zoomin","circleopen"][i%6] } else { transition.as_str() };
+      f.push(format!("[{last}][v{i}]xfade=transition={chosen}:duration={t:.3}:offset={:.3}[{label}]",(elapsed-t).max(0.0)));
       elapsed+=request.scenes[i].duration-t;last=label;
    }
  }else{
@@ -131,4 +132,13 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
  let bytes=tokio::fs::metadata(&output).await?.len();
  Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes})
+}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ #[test] fn voice_volume_defaults_to_unity(){assert_eq!(default_voice_volume(),1.0);}
+ #[test] fn grade_is_allowlisted(){assert!(grade("cinematic").contains("vignette"));assert_eq!(grade("not-a-filter"),"");}
+ #[test] fn title_escaping_removes_line_breaks(){assert!(!esc_filter("hello\\nworld").contains('\\n'));}
+ #[test] fn camera_motion_has_output_geometry(){let f=camera_filter("push_in",720,1280,4.0,30);assert!(f.contains("zoompan"));assert!(f.contains("s=720x1280"));}
 }
