@@ -209,7 +209,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(3,30) as usize;
  let niche=body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned();
  let (id,token)=state.jobs.create("plan",&format!("Plan {count} ideas"));
- let jobs=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
  tokio::spawn(async move{
   jobs.update(id,"running",10,"research","Generating a varied idea slate");
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
@@ -361,7 +361,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
     let history=History::open(&history_path)?;
     let asset_dir=config.cache_dir.join("visuals");
-    let state=AppState{config,generation,speech,media,history,jobs:JobRegistry::with_limit(config.worker_limit)};
+    let jobs=JobRegistry::with_limit(config.worker_limit);\n    let state=AppState{config,generation,speech,media,history,jobs};
     let app=Router::new()
         .route("/",get(studio_index))
         .route("/health",get(health))
