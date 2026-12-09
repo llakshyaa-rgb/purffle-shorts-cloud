@@ -101,8 +101,10 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
     def _do():
         import asyncio
         words: list[Word] = []
+        # Edge's websocket can stall briefly on mobile networks. Give it a little
+        # more room than the old 35s hard cutoff, while still bounding each attempt.
         comm = edge_tts.Communicate(text, voice, rate=settings.tts_rate, boundary="WordBoundary",
-                                    receive_timeout=20)
+                                    receive_timeout=25)
 
         async def stream():
             with open(partial, "wb") as f:
@@ -121,7 +123,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
             if CANCEL.is_set():
                 raise Cancelled("edge-tts")
             # receive_timeout handles stalled reads; wait_for also bounds the whole request.
-            asyncio.run(asyncio.wait_for(stream(), timeout=35))
+            asyncio.run(asyncio.wait_for(stream(), timeout=55))
             if CANCEL.is_set():
                 raise Cancelled("edge-tts")
             if not partial.exists() or partial.stat().st_size == 0:
@@ -133,9 +135,11 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
             raise
 
     try:
-        words = with_retries(_do, attempts=1, label=f"edge-tts {voice}")
+        # Retry the same voice once before the pipeline switches to its alternate.
+        # This recovers transient websocket/network stalls without changing the voice.
+        words = with_retries(_do, attempts=2, base_delay=2.0, label=f"edge-tts {voice}")
     except TimeoutError as exc:
-        raise RuntimeError("Edge TTS timed out after 35 seconds while waiting for audio.") from exc
+        raise RuntimeError("Edge TTS timed out after 55 seconds on both attempts while waiting for audio.") from exc
     return path, words, voice
 
 
