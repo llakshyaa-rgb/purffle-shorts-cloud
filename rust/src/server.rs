@@ -72,6 +72,11 @@ async fn direct(Json(script):Json<ScriptDocument>)->Json<Value>{ Json(json!({"sc
 async fn render(State(_state):State<AppState>,Json(request):Json<RenderRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match render_video(request).await { Ok(result)=>Ok(Json(json!(result))),Err(error)=>{tracing::error!("render failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))} }
 }
+async fn download_media(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    let url=v.get("url").and_then(Value::as_str).unwrap_or("");
+    let dir=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
+    match state.media.download(url,&dir).await {Ok(path)=>Ok(Json(json!({"ok":true,"path":path}))),Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))}
+}
 async fn search_media(State(state):State<AppState>,Json(request):Json<MediaSearch>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.media.search(request).await{
         Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
@@ -102,7 +107,8 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/effects",get(effect_list))
         .route("/api/generate",post(generate))
         .route("/api/tts",post(synthesize))
-        .route("/api/media/search",post(search_media)) 
+        .route("/api/media/search",post(search_media))
+        .route("/api/media/download",post(download_media)) 
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
         .nest_service("/static", ServeDir::new("rust/web"))
