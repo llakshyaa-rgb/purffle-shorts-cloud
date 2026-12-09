@@ -131,7 +131,7 @@ def prepare_segment(item: MediaItem, seconds: float, idx: int, settings: Setting
                 "in": f"min(1+0.13*on/{frames},1.13)",
                 "out": f"1.13-0.13*on/{frames}",
                 "left": "1.12", "right": "1.12", "up": "1.10", "down": "1.10",
-                "static": "1.0", "shake": f"min(1.04+0.025*abs(sin(on*0.35)),1.07)",
+                "static": "1.0", "shake": "min(1.04+0.025*abs(sin(on*0.35)),1.07)",
             }[move]
             available_x = "(iw-iw/zoom)"
             available_y = "(ih-ih/zoom)"
