@@ -145,7 +145,7 @@ pub fn split_shots(timeline: &[SceneTiming], words: &[Word], max_len: f64, min_l
                     let score = |c: &(f64,f64)| (c.0-ideal).abs() - 0.8f64.min(2.0*c.1.max(0.0));
                     score(a).total_cmp(&score(b))
                 }).map(|c| c.0);
-            let cut = best.or_else(|| {
+            let cut = best.or({
                 if ideal-prev >= min_len && scene.end-ideal >= required_after { Some(ideal) } else { None }
             });
             if let Some(t) = cut { cuts.push(t); prev=t; }
