@@ -51,7 +51,8 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/effects",get(effect_list))
         .route("/api/generate",post(generate))
         .route("/api/tts",post(synthesize))
-        .route("/api/media/search",post(search_media))\n        .route("/api/director",post(direct))
+        .route("/api/media/search",post(search_media)) 
+        .route("/api/director",post(direct))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
     let listener=TcpListener::bind(address).await?;
