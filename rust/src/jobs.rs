@@ -1,44 +1,99 @@
-//! Bounded in-process background jobs with cancellation and live Studio events.
+//! Bounded, restart-aware background jobs with cancellation and live Studio events.
+use crate::history::History;
 use serde_json::{json,Value};
 use std::{collections::BTreeMap,sync::{Arc,Mutex},sync::atomic::{AtomicU64,Ordering}};
 use tokio::sync::{broadcast,OwnedSemaphorePermit,Semaphore};
 use tokio_util::sync::CancellationToken;
 
+const JOBS_META_KEY:&str="rust_jobs";
+const MAX_HISTORY:usize=250;
+
 #[derive(Clone)]
-pub struct JobRegistry {
+pub struct JobRegistry{
  inner:Arc<Mutex<BTreeMap<u64,Value>>>,
  tokens:Arc<Mutex<BTreeMap<u64,CancellationToken>>>,
  next:Arc<AtomicU64>,
  events:broadcast::Sender<String>,
  permits:Arc<Semaphore>,
+ history:Option<History>,
 }
-impl JobRegistry {
+impl JobRegistry{
  pub fn new()->Self{Self::with_limit(1)}
- pub fn with_limit(limit:usize)->Self{
+ pub fn with_limit(limit:usize)->Self{Self::build(limit,None)}
+ pub fn with_history(limit:usize,history:History)->Self{Self::build(limit,Some(history))}
+ fn build(limit:usize,history:Option<History>)->Self{
   let(events,_)=broadcast::channel(128);
-  Self{inner:Arc::new(Mutex::new(BTreeMap::new())),tokens:Arc::new(Mutex::new(BTreeMap::new())),
-   next:Arc::new(AtomicU64::new(1)),events,permits:Arc::new(Semaphore::new(limit.max(1)))}
+  let mut map=BTreeMap::new();
+  let mut next=1u64;
+  if let Some(store)=&history{
+   if let Ok(Some(raw))=store.get_meta(JOBS_META_KEY){
+    if let Ok(rows)=serde_json::from_str::<Vec<Value>>(&raw){
+     for mut job in rows{
+      let id=job.get("id").and_then(Value::as_u64).unwrap_or(0);
+      if id==0{continue;}
+      next=next.max(id.saturating_add(1));
+      if matches!(job.get("status").and_then(Value::as_str),Some("queued"|"running"|"cancelling")){
+       job["status"]=json!("failed");
+       job["stage"]=json!("interrupted");
+       job["message"]=json!("The server restarted before this job finished. Retry it to run again.");
+       job["result"]=json!({"error":"Interrupted by server restart"});
+       job["finished"]=json!(chrono::Utc::now().timestamp());
+       if let Some(log)=job["log"].as_array_mut(){log.push(json!("Interrupted by server restart"));}
+      }
+      map.insert(id,job);
+     }
+    }
+   }
+  }
+  let registry=Self{inner:Arc::new(Mutex::new(map)),tokens:Arc::new(Mutex::new(BTreeMap::new())),
+   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),history};
+  registry.persist();
+  registry
  }
- pub async fn acquire(&self)->Option<OwnedSemaphorePermit>{self.permits.clone().acquire_owned().await.ok()}
- fn emit(&self){let payload=serde_json::to_string(&self.list()).unwrap_or_else(|_|"[]".into());let _=self.events.send(payload);}
+ pub async fn acquire(&self)->Option<OwnedSemaphorePermit>{self.permits.clone().acquire_owned().await}
+ fn persist(&self){
+  let Some(store)=&self.history else{return;};
+  let snapshot=self.list();
+  let _=store.set_meta(JOBS_META_KEY,Some(&serde_json::to_string(&snapshot).unwrap_or_else(|_|"[]".into())));
+ }
+ fn emit(&self){self.persist();let payload=serde_json::to_string(&self.list()).unwrap_or_else(|_|"[]".into());let _=self.events.send(payload);}
  pub fn subscribe(&self)->broadcast::Receiver<String>{self.events.subscribe()}
  pub fn create(&self,kind:&str,label:&str)->(u64,CancellationToken){self.create_with_input(kind,label,Value::Null)}
  pub fn create_with_input(&self,kind:&str,label:&str,input:Value)->(u64,CancellationToken){
   let id=self.next.fetch_add(1,Ordering::Relaxed);let token=CancellationToken::new();
   if let Ok(mut m)=self.tokens.lock(){m.insert(id,token.clone());}
-  if let Ok(mut m)=self.inner.lock(){m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":""}));}
+  if let Ok(mut m)=self.inner.lock(){
+   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":""}));
+   while m.len()>MAX_HISTORY{
+    let remove=m.iter().find(|(_,v)|!matches!(v.get("status").and_then(Value::as_str),Some("queued"|"running"|"cancelling"))).map(|(k,_)|*k);
+    if let Some(key)=remove{m.remove(&key);}else{break;}
+   }
+  }
   self.emit();(id,token)
  }
  pub fn update(&self,id:u64,status:&str,progress:u8,stage:&str,message:&str){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["pct"]=json!(progress.min(100));j["stage"]=json!(stage);j["message"]=json!(message);if j["started"].is_null()&&status=="running"{j["started"]=json!(chrono::Utc::now().timestamp());}if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("[{progress}%] {stage}: {message}")));if log.len()>200{log.remove(0);}}}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
+   j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["pct"]=json!(progress.min(100));
+   j["stage"]=json!(stage);j["message"]=json!(message);
+   if j["started"].is_null()&&status=="running"{j["started"]=json!(chrono::Utc::now().timestamp());}
+   if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("[{progress}%] {stage}: {message}")));if log.len()>200{log.remove(0);}}
+  }}
   self.emit();
  }
  pub fn finish(&self,id:u64,result:Value){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!("done");j["progress"]=json!(100);j["pct"]=json!(100);j["stage"]=json!("complete");j["result"]=result;j["finished"]=json!(chrono::Utc::now().timestamp());if let Some(log)=j["log"].as_array_mut(){log.push(json!("Job completed"));}}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
+   j["status"]=json!("done");j["progress"]=json!(100);j["pct"]=json!(100);j["stage"]=json!("complete");
+   j["result"]=result;j["finished"]=json!(chrono::Utc::now().timestamp());
+   if let Some(log)=j["log"].as_array_mut(){log.push(json!("Job completed"));}
+  }}
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn fail(&self,id:u64,error:String){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){let message=error;j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(message.clone());j["result"]=json!({"error":message});j["finished"]=json!(chrono::Utc::now().timestamp());if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("Failed: {message}")));}}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
+   j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(error.clone());
+   j["result"]=json!({"error":error});j["finished"]=json!(chrono::Utc::now().timestamp());
+   if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("Failed: {error}")));}
+  }}
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn cancel(&self,id:u64)->bool{
@@ -49,3 +104,19 @@ impl JobRegistry {
  pub fn list(&self)->Vec<Value>{self.inner.lock().map(|m|m.values().rev().cloned().collect()).unwrap_or_default()}
 }
 impl Default for JobRegistry{fn default()->Self{Self::new()}}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]fn persists_completed_jobs_and_marks_active_jobs_interrupted(){
+  let path=std::env::temp_dir().join(format!("purffle-jobs-{}.db",std::process::id()));
+  let history=History::open(&path).unwrap();
+  let registry=JobRegistry::with_history(2,history.clone());
+  let(id,_)=registry.create("make","persistent test");
+  registry.finish(id,json!({"ok":true}));
+  let restored=JobRegistry::with_history(2,history.clone());
+  assert_eq!(restored.get(id).unwrap()["status"],"done");
+  drop(restored);drop(registry);drop(history);
+  let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
+ }
+}

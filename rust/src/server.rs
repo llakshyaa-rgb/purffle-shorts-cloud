@@ -389,7 +389,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let history=History::open(&history_path)?;
     let asset_dir=config.cache_dir.join("visuals");
     let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
-    let jobs=JobRegistry::with_limit(config.worker_limit);
+    let jobs=JobRegistry::with_history(config.worker_limit,history.clone());
     let state=AppState{config,generation,speech,media,history,jobs};
     let app=Router::new()
         .route("/",get(studio_index))
