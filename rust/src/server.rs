@@ -109,7 +109,7 @@ async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json
     let subject=v.get("subject").and_then(Value::as_str).unwrap_or("").trim();
     if subject.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"subject is required"}))));}
     match state.history.add_idea(subject,v.get("style").and_then(Value::as_str).unwrap_or(""),v.get("notes").and_then(Value::as_str).unwrap_or("")){
-        Ok(id)=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+        Ok(id)=>{let _=state.history.mark_topic_used(subject);Ok(Json(json!({"ok":true,"id":id})))},Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn delete_idea(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.history.delete_idea(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
@@ -374,7 +374,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
      if token.is_cancelled(){break;}
      let subject=if !scene.search_query.trim().is_empty(){scene.search_query.trim()}else{scene.narration.trim()};
      if subject.is_empty(){continue;}
-     if history.add_idea(subject,&project.script.style,&scene.narration).is_ok(){added+=1;}
+     if !history.topic_used(subject).unwrap_or(false)&&history.mark_topic_used(subject).unwrap_or(false)&&history.add_idea(subject,&project.script.style,&scene.narration).is_ok(){added+=1;}
     }
     jobs.finish(id,json!({"ideas":added,"title":project.script.title}));
    },
@@ -450,6 +450,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let media=state.media.clone();let config=state.config.clone();
  tokio::spawn(async move{
   let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",5,"source","Preparing source video");
   let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
   let source_path=if source.starts_with("https://"){
@@ -528,6 +529,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":crop,"look":clip_style,"zoom":zoom,"pause_removal":false,"analysis":"uniform_segments","note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
+     let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
      results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
     },
