@@ -121,9 +121,15 @@ async fn learning(State(state):State<AppState>)->Json<Value>{
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
     let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
     let with_retention=rows.iter().filter(|v|v.get("average_view_percentage").and_then(Value::as_f64).unwrap_or(0.0)>0.0).count();
+    let now=chrono::Utc::now();
+    let mature=rows.iter().filter(|v|{
+      v.get("uploaded_at").and_then(Value::as_str).and_then(|x|chrono::DateTime::parse_from_rfc3339(x).ok())
+       .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)
+    }).count();
+    let stats_updated=rows.iter().filter(|v|v.get("stats_at").and_then(Value::as_str).is_some_and(|x|!x.is_empty())).count();
     Json(json!({"notes":notes,"manual_notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS"),
         "tracked_videos":uploaded,"videos_with_stats":with_stats,"videos_with_retention":with_retention,
-        "mature_videos":with_stats,"stats_updated":with_stats,"updated_at":updated_at,"calibration":report,"report":report}))
+        "mature_videos":mature,"stats_updated":stats_updated,"updated_at":updated_at,"calibration":report,"report":report}))
 }
 async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
@@ -432,8 +438,20 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   jobs.update(id,"running",5,"source","Preparing source video");
   let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
   let source_path=if source.starts_with("https://"){
-   let dir=output_root.join("assets");
-   match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Source download failed: {e:#}"));return;}}
+   let dir=output_root.join("assets");let _=tokio::fs::create_dir_all(&dir).await;
+   let template=dir.join(format!("clip-source-{id}.%(ext)s"));
+   let downloaded=tokio::process::Command::new("yt-dlp")
+    .args(["--no-playlist","--no-warnings","-f","bv*[height<=1080]+ba/b[height<=1080]","--merge-output-format","mp4","--print","after_move:filepath","-o"])
+    .arg(&template).arg(&source).output().await;
+   match downloaded{
+    Ok(o)if o.status.success()=>{
+     let path=String::from_utf8_lossy(&o.stdout).lines().last().unwrap_or("").trim().to_owned();
+     if !path.is_empty()&&Path::new(&path).is_file(){Path::new(&path).to_path_buf()}else{
+      match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("yt-dlp returned no file and direct download failed: {e:#}"));return;}}
+     }
+    },
+    _=>match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Could not download source with yt-dlp or direct HTTPS: {e:#}"));return;}}
+   }
   }else{Path::new(&source).to_path_buf()};
   if !source_path.is_file(){jobs.fail(id,format!("Source video does not exist: {}",source_path.display()));return;}
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
