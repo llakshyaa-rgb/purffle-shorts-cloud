@@ -371,6 +371,40 @@ def openai_image(prompt: str, dest: Path, key: str, model: str, orientation: str
     return with_retries(_do, attempts=2, label="OpenAI image")
 
 
+CLOUDFLARE_IMAGE_MODELS = {
+    "schnell": "@cf/black-forest-labs/flux-1-schnell",
+    "klein-4b": "@cf/black-forest-labs/flux-2-klein-4b",
+    "dev": "@cf/black-forest-labs/flux-2-dev",
+}
+
+
+def select_cloudflare_image_model(prompt: str, configured: str = "auto") -> str:
+    """Route each generated shot by visual demand; explicit model settings override auto."""
+    configured = (configured or "auto").strip()
+    if configured.lower() != "auto":
+        if configured not in CLOUDFLARE_IMAGE_MODELS.values():
+            raise ValueError(f"Unsupported CLOUDFLARE_IMAGE_MODEL: {configured}")
+        return configured
+    text = (prompt or "").casefold()
+    premium = (
+        "opening hook frame", "hero shot", "hero frame", "payoff shot",
+        "fantasy cinematic footage", "reusable character:", "character close-up",
+        "extreme close-up", "macro detail", "intricate", "complex action",
+        "multiple characters", "two characters", "crowd scene", "detailed architecture",
+        "anatomically accurate", "visible hands", "photorealistic close-up",
+    )
+    quick = (
+        "simple background", "abstract background", "minimal background",
+        "subtle texture", "soft atmospheric background", "single simple object",
+        "plain backdrop", "distant landscape", "empty environment",
+    )
+    if any(term in text for term in premium):
+        return CLOUDFLARE_IMAGE_MODELS["dev"]
+    if any(term in text for term in quick):
+        return CLOUDFLARE_IMAGE_MODELS["schnell"]
+    return CLOUDFLARE_IMAGE_MODELS["klein-4b"]
+
+
 def cloudflare_image(
     prompt: str, dest: Path, account_id: str, token: str,
     model: str = "@cf/black-forest-labs/flux-2-klein-4b",
@@ -381,6 +415,7 @@ def cloudflare_image(
     if model not in {
         "@cf/black-forest-labs/flux-2-klein-4b",
         "@cf/black-forest-labs/flux-1-schnell",
+        "@cf/black-forest-labs/flux-2-dev",
     }:
         raise ValueError(f"Unsupported Cloudflare image model: {model}")
     cache_path = None
@@ -406,24 +441,23 @@ def cloudflare_image(
         + quote(model, safe="/@")
     )
     headers = {"Authorization": f"Bearer {token}"}
-    if model.endswith("flux-2-klein-4b"):
-        # Klein uses multipart/form-data even for text-only generation.
-        response = http().post(
-            endpoint,
-            headers=headers,
-            files={
-                "prompt": (None, prompt[:2048]),
-                "width": (None, str(max(256, min(2048, int(width))))),
-                "height": (None, str(max(256, min(2048, int(height))))),
-            },
-            timeout=90,
-        )
+    if model.endswith(("flux-2-klein-4b", "flux-2-dev")):
+        # FLUX.2 endpoints require multipart/form-data, including text-only requests.
+        fields = {
+            "prompt": (None, prompt[:2048]),
+            "width": (None, str(max(256, min(1920, int(width))))),
+            "height": (None, str(max(256, min(1920, int(height))))),
+        }
+        if model.endswith("flux-2-dev"):
+            fields["steps"] = (None, "25")
+        response = http().post(endpoint, headers=headers, files=fields, timeout=150)
     else:
+        # FLUX.1 Schnell accepts prompt and steps only; output dimensions are model defaults.
         response = http().post(
             endpoint,
             headers={**headers, "Content-Type": "application/json"},
             json={"prompt": prompt[:2048], "steps": 4},
-            timeout=60,
+            timeout=90,
         )
     raise_for_status(response, "Cloudflare Workers AI image")
     result = response.json()
@@ -896,32 +930,27 @@ class Visuals:
                 pollinations_image(full, dest.with_suffix(".jpg"), s.width, s.height, s.pollinations_api_key)
                 dest = dest.with_suffix(".jpg")
             elif source == "cloudflare" and s.cloudflare_account_id and s.cloudflare_api_token:
+                cache_root = Path(s.media_dir) / ".purffle_assets" / "cloudflare_generated"
+                selected_model = select_cloudflare_image_model(full, s.cloudflare_image_model)
                 try:
-                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_image_model, s.width, s.height, Path(s.media_dir) / ".purffle_assets" / "cloudflare_generated")
+                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token,
+                                     selected_model, s.width, s.height, cache_root)
                 except Exception as first_error:
-                    # FLUX safety filters can false-positive on long, cinematic prompts.
-                    # Retry once with a compact, literal description of the same scene.
-                    # Keep the story action; remove style clutter and potentially ambiguous
-                    # age wording rather than silently falling back to an unrelated image.
                     error_text = str(first_error).casefold()
-                    if not any(term in error_text for term in ("nsfw", "safety", "unsafe", "moderation")):
+                    # Do not spend additional neurons after quota exhaustion or a safety refusal.
+                    if any(term in error_text for term in ("quota", "insufficient neurons", "billing",
+                                                            "nsfw", "safety", "unsafe", "moderation")):
                         raise
-                    compact = re.sub(r"REUSABLE CHARACTER:.*$", "", prompt, flags=re.IGNORECASE | re.DOTALL)
-                    # Avoid repeating terms that can trip a false-positive safety classifier.
-                    compact = re.sub(
-                        r"\b(?:boy|girl|child|children|kid|kids|teenager|teen|minor|young person|"
-                        r"bedroom|bed|sleeping|underwear|naked|nudity|sexual|blood|gore)\b",
-                        "character", compact, flags=re.IGNORECASE,
+                    fallback_model = (
+                        CLOUDFLARE_IMAGE_MODELS["klein-4b"]
+                        if selected_model != CLOUDFLARE_IMAGE_MODELS["klein-4b"]
+                        else CLOUDFLARE_IMAGE_MODELS["schnell"]
                     )
-                    compact = re.sub(r"\s+", " ", compact).strip(" .")
-                    compact = (
-                        "Family-friendly illustrated story scene, adult fictional characters, fully clothed. "
-                        + compact[:500]
-                        + ". Clear composition, expressive faces, no text or watermark. "
-                        + s.visual_style
-                    )
-                    log.warning("Cloudflare safety filter rejected scene %d's long prompt; retrying with a compact safe prompt", idx + 1)
-                    cloudflare_image(compact, dest, s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_image_model, s.width, s.height)
+                    log.warning("Cloudflare %s failed for scene %d; trying one fallback (%s): %s",
+                                selected_model.rsplit("/", 1)[-1], idx + 1,
+                                fallback_model.rsplit("/", 1)[-1], redact(first_error)[:180])
+                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token,
+                                     fallback_model, s.width, s.height, cache_root)
             else:
                 return None
         except PermanentError as e:
