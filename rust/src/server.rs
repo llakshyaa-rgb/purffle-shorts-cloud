@@ -50,6 +50,20 @@ async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
     match state.history.set_meta("learning_notes",Some(notes)){Ok(())=>Ok(Json(json!({"ok":true,"notes":notes}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
+async fn channel(State(state):State<AppState>)->Json<Value>{
+    let stats=state.history.stats().unwrap_or_default();
+    Json(json!({"connected":false,"engine":"rust","history":stats,"message":"YouTube OAuth publishing and channel analytics are not yet wired into the Rust engine."}))
+}
+async fn stats(State(state):State<AppState>)->Json<Value>{
+    Json(json!({"videos":state.history.recent(500).unwrap_or_default().len(),"by_status":state.history.stats().unwrap_or_default()}))
+}
+async fn jobs()->Json<Value>{Json(json!({"jobs":[],"active":null,"engine":"rust","message":"The Rust job queue API is not yet connected to the Studio worker."}))}
+async fn doctor(State(state):State<AppState>)->Json<Value>{
+    let ffmpeg=std::process::Command::new("ffmpeg").arg("-version").output().ok();
+    let ffmpeg_ok=ffmpeg.as_ref().map(|o|o.status.success()).unwrap_or(false);
+    let ffmpeg_version=ffmpeg.and_then(|o|String::from_utf8(o.stdout).ok()).and_then(|v|v.lines().next().map(str::to_owned)).unwrap_or_else(||"not found".into());
+    Json(json!({"engine":"rust","version":VERSION,"checks":[{"ok":true,"label":"Rust engine","detail":VERSION},{"ok":ffmpeg_ok,"label":"FFmpeg","detail":ffmpeg_version},{"ok":state.config.cloudflare_account_id.is_some() && state.config.cloudflare_api_token.is_some(),"label":"Cloudflare Images","detail":state.config.cloudflare_image_model},{"ok":std::env::var("PEXELS_API_KEY").is_ok() || std::env::var("PIXABAY_API_KEY").is_ok(),"label":"Stock footage","detail":"Pexels / Pixabay keys are optional; Wikimedia Commons is also searched"}] ,"settings":state.config.public_settings()}))
+}
 async fn provider_list()->Json<Value>{
     let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"default_model":p.default_model,"kind":p.kind,"local":p.local})).collect::<Vec<_>>();
     Json(json!({"providers":presets,"configured":providers::available_provider_names()}))
@@ -97,6 +111,10 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/health",get(health))
         .route("/api/info",get(info))
         .route("/api/options",get(provider_list))
+        .route("/api/channel",get(channel))
+        .route("/api/stats",get(stats))
+        .route("/api/jobs",get(jobs))
+        .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
         .route("/api/ideas",get(list_ideas).post(add_idea))
