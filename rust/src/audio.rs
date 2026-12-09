@@ -1,0 +1,182 @@
+//! Speech synthesis adapters and dialogue assembly.
+//! Supports OpenAI, ElevenLabs, local espeak-ng, and silent timing tracks.
+//! Audio is written atomically; optional local ffmpeg concatenates speaker lines.
+use anyhow::{Context, Result};
+use reqwest::{header, Client};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{path::{Path, PathBuf}, process::Stdio, time::Duration};
+use tokio::{fs, process::Command};
+use crate::{config::EngineConfig, story::ScriptDocument, timing::{estimate_timings, tokenize, Word}};
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SpeechRequest {
+    pub text: String,
+    #[serde(default)] pub language: String,
+    #[serde(default)] pub voice: String,
+    #[serde(default)] pub engine: String,
+    #[serde(default)] pub filename: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SpeechResult {
+    pub audio_path: String,
+    pub engine: String,
+    pub voice: String,
+    pub duration: f64,
+    pub words: Vec<Word>,
+}
+
+#[derive(Clone)]
+pub struct SpeechEngine {
+    config: EngineConfig,
+    client: Client,
+}
+
+impl SpeechEngine {
+    pub fn new(config: EngineConfig) -> Result<Self> {
+        let client = Client::builder().connect_timeout(Duration::from_secs(12))
+            .timeout(config.http_timeout()).pool_max_idle_per_host(8).build()?;
+        Ok(Self { config, client })
+    }
+
+    pub async fn synthesize(&self, req: SpeechRequest, out_dir: &Path) -> Result<SpeechResult> {
+        anyhow::ensure!(!req.text.trim().is_empty(), "speech text cannot be empty");
+        fs::create_dir_all(out_dir).await?;
+        let engine = if req.engine.trim().is_empty() { self.config.string("TTS_ENGINE").unwrap_or("edge").to_owned() } else { req.engine };
+        let language = if req.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en").to_owned() } else { req.language };
+        let voice = if req.voice.trim().is_empty() { self.config.string("TTS_VOICE").unwrap_or("").to_owned() } else { req.voice };
+        let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
+        let path = out_dir.join(format!("{stem}.mp3"));
+        match engine.as_str() {
+            "openai" => self.openai(&req.text, &voice, &path).await?,
+            "elevenlabs" => self.elevenlabs(&req.text, &voice, &path).await?,
+            "system" => self.system_tts(&req.text, &path).await?,
+            "silent" => self.silence(&req.text, &path).await?,
+            "edge" => anyhow::bail!("Edge TTS requires the edge-tts websocket protocol; choose openai, elevenlabs, system, or silent in the Rust engine."),
+            "kokoro" | "coqui" => anyhow::bail!("{engine} requires its local model runtime; this Rust build does not download or bundle model weights."),
+            other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
+        }
+        let duration = probe_duration(&path).await.unwrap_or_else(|_| estimate_duration(&req.text));
+        let tokens = tokenize(&req.text, &language);
+        let words = estimate_timings(&tokens, duration, 0.02, 0.04);
+        Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
+    }
+
+    async fn openai(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
+        let key = std::env::var("OPENAI_API_KEY").or_else(|_|self.config.string("OPENAI_API_KEY").map(str::to_owned))
+            .context("OPENAI_API_KEY is required for OpenAI TTS")?;
+        let model = self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("tts-1-hd");
+        let voice = if voice.is_empty() {"nova"} else {voice};
+        let response = self.client.post("https://api.openai.com/v1/audio/speech")
+            .bearer_auth(key).json(&json!({"model":model,"voice":voice,"input":text,"response_format":"mp3",
+                "instructions":self.config.string("TTS_INSTRUCTIONS").unwrap_or("Natural expressive narration")}))
+            .send().await.context("OpenAI speech request failed")?;
+        save_response(response, path).await
+    }
+
+    async fn elevenlabs(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
+        let key = std::env::var("ELEVENLABS_API_KEY").or_else(|_|std::env::var("XI_API_KEY"))
+            .context("ELEVENLABS_API_KEY or XI_API_KEY is required")?;
+        let voice = if voice.is_empty() {"21m00Tcm4TlvDq8ikWAM"} else {voice};
+        let model = self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("eleven_multilingual_v2");
+        let url = format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128");
+        let response = self.client.post(url).header("xi-api-key",key)
+            .json(&json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.35,"use_speaker_boost":true}}))
+            .send().await.context("ElevenLabs speech request failed")?;
+        save_response(response, path).await
+    }
+
+    async fn system_tts(&self, text: &str, path: &Path) -> Result<()> {
+        let wav = path.with_extension("wav");
+        let status = Command::new("espeak-ng").arg("-w").arg(&wav).arg(text)
+            .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+            .context("espeak-ng is not installed; install espeak-ng or select a network TTS engine")?;
+        anyhow::ensure!(status.success(),"espeak-ng exited with {status}");
+        let status = Command::new("ffmpeg").args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","4"])
+            .arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+            .context("ffmpeg is required to encode local speech")?;
+        anyhow::ensure!(status.success(),"ffmpeg could not encode system TTS audio");
+        let _ = fs::remove_file(wav).await;
+        Ok(())
+    }
+
+    async fn silence(&self, text: &str, path: &Path) -> Result<()> {
+        let duration = estimate_duration(text).max(0.2);
+        let status = Command::new("ffmpeg").args(["-y","-f","lavfi","-i"])
+            .arg(format!("anullsrc=r=44100:cl=stereo:d={duration:.3}"))
+            .args(["-codec:a","libmp3lame","-q:a","9"]).arg(path)
+            .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg is required for silent audio")?;
+        anyhow::ensure!(status.success(),"ffmpeg could not create silent audio");
+        Ok(())
+    }
+
+    pub async fn synthesize_script(&self, script: &ScriptDocument, out_dir: &Path) -> Result<SpeechResult> {
+        let mut paths = Vec::new();
+        let mut words = Vec::new();
+        let mut cursor = 0.0;
+        for (i, scene) in script.scenes.iter().enumerate() {
+            let text = if scene.dialogue.trim().is_empty() { scene.narration.trim() } else { scene.dialogue.trim() };
+            if text.is_empty() { continue; }
+            let voice = if scene.speaker.to_ascii_lowercase().contains('b') {
+                self.config.string("TTS_VOICE_B").unwrap_or("").to_owned()
+            } else { self.config.string("TTS_VOICE").unwrap_or("").to_owned() };
+            let part = self.synthesize(SpeechRequest {
+                text:text.to_owned(),language:script.language.clone(),voice,engine:String::new(),
+                filename:format!("line-{i:04}"),
+            },out_dir).await?;
+            for mut word in part.words { word.start += cursor; word.end += cursor; words.push(word); }
+            cursor += part.duration + 0.18;
+            paths.push(PathBuf::from(part.audio_path));
+        }
+        anyhow::ensure!(!paths.is_empty(),"script contains no speech");
+        let output = out_dir.join("narration.mp3");
+        concat_audio(&paths,&output).await?;
+        let duration = probe_duration(&output).await.unwrap_or(cursor);
+        Ok(SpeechResult { audio_path:output.display().to_string(),engine:self.config.string("TTS_ENGINE").unwrap_or("edge").into(),
+            voice:self.config.string("TTS_VOICE").unwrap_or("").into(),duration,words })
+    }
+}
+
+async fn save_response(response: reqwest::Response, path: &Path) -> Result<()> {
+    let status=response.status();
+    let bytes=response.bytes().await?;
+    anyhow::ensure!(status.is_success(),"TTS provider HTTP {status}: {}",String::from_utf8_lossy(&bytes).chars().take(400).collect::<String>());
+    anyhow::ensure!(!bytes.is_empty(),"TTS provider returned empty audio");
+    let tmp=path.with_extension("mp3.tmp");
+    fs::write(&tmp,&bytes).await?;
+    fs::rename(tmp,path).await?;
+    Ok(())
+}
+
+async fn concat_audio(paths: &[PathBuf], output: &Path) -> Result<()> {
+    let list=output.with_extension("concat.txt");
+    let body=paths.iter().map(|p|format!("file '{}'",p.display().to_string().replace('\'',"\\'"))).collect::<Vec<_>>().join("\n");
+    fs::write(&list,body).await?;
+    let status=Command::new("ffmpeg").args(["-y","-f","concat","-safe","0","-i"])
+        .arg(&list).args(["-c:a","libmp3lame","-q:a","3"]).arg(output)
+        .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg concat failed")?;
+    let _=fs::remove_file(list).await;
+    anyhow::ensure!(status.success(),"ffmpeg could not join narration segments");
+    Ok(())
+}
+
+async fn probe_duration(path: &Path) -> Result<f64> {
+    let output=Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"])
+        .arg(path).output().await.context("ffprobe is required to inspect generated audio")?;
+    anyhow::ensure!(output.status.success(),"ffprobe failed");
+    Ok(String::from_utf8_lossy(&output.stdout).trim().parse()?)
+}
+fn estimate_duration(text:&str)->f64 { (text.split_whitespace().count() as f64/2.5).max(0.4) }
+fn safe_stem(name:&str)->String {
+    let stem=Path::new(name).file_stem().and_then(|v|v.to_str()).unwrap_or("speech");
+    let clean:String=stem.chars().map(|c|if c.is_ascii_alphanumeric()||c=='-'||c=='_' {c}else{'_'}).take(64).collect();
+    if clean.is_empty() {"speech".into()} else {clean}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn estimate_speech_duration_has_floor(){assert!(estimate_duration("")>=0.4);}
+    #[test] fn filenames_are_sanitized(){assert_eq!(safe_stem("../../my voice!.mp3"),"my_voice_");}
+}
