@@ -1,5 +1,6 @@
 #![allow(unused_crate_dependencies)]
 //! Rust production engine. External AI and media tools remain replaceable adapters.
+pub mod audio;
 pub mod audience;
 pub mod cache;
 pub mod config;
