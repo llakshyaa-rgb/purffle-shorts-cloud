@@ -114,8 +114,11 @@ mod tests{
   let registry=JobRegistry::with_history(2,history.clone());
   let(id,_)=registry.create("make","persistent test");
   registry.finish(id,json!({"ok":true}));
+  let(active,_)=registry.create("clip","interrupted test");
   let restored=JobRegistry::with_history(2,history.clone());
   assert_eq!(restored.get(id).unwrap()["status"],"done");
+  assert_eq!(restored.get(active).unwrap()["status"],"failed");
+  assert!(restored.get(active).unwrap()["message"].as_str().unwrap().contains("restarted"));
   drop(restored);drop(registry);drop(history);
   let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
  }
