@@ -1228,9 +1228,29 @@ class Visuals:
                     check_cancel()
                     if progress:
                         progress(done / len(futs))
-                    results[futs[future]] = future.result()
+                    index = futs[future]
+                    try:
+                        item = future.result()
+                    except Cancelled:
+                        raise
+                    except Exception as exc:
+                        # One provider/search failure must not discard every scene that
+                        # completed successfully. Keep the story renderable with a clear
+                        # generated-background placeholder for this scene.
+                        query = jobs[index][0]
+                        log.warning(
+                            "Scene %d footage task failed; using an animated background: %s",
+                            index + 1, redact(exc),
+                        )
+                        item = MediaItem("generated", f"gradient-{index}", "generated", query=query)
+                    results[index] = item
                 check_cancel()
-                return [item for item in results if item is not None]
+                return [
+                    item if item is not None else MediaItem(
+                        "generated", f"gradient-{index}", "generated", query=jobs[index][0]
+                    )
+                    for index, item in enumerate(results)
+                ]
             except BaseException:
                 for future in futs:
                     future.cancel()
