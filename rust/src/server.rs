@@ -1,5 +1,7 @@
 use axum::{Json, Router, body::Body, extract::State, http::{Request, StatusCode}, middleware::{self, Next}, response::{Response, sse::{Event,KeepAlive,Sse}}, routing::{get, post}};
-use serde::Serialize;\nuse futures::StreamExt;\nuse tokio_stream::wrappers::BroadcastStream;
+use serde::Serialize;
+use futures::StreamExt;
+use tokio_stream::wrappers::BroadcastStream;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
@@ -291,7 +293,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>clips.push(json!({"ok":false,"error":e.to_string()}))
    }
   }
-  let successful=clips.iter().filter(|v|v.get("ok").and_then(Value::as_bool)==Some(true)).count();\n  jobs.finish(id,json!({"clips":clips,"count":successful,"source_duration":duration}));
+  let successful=clips.iter().filter(|v|v.get("ok").and_then(Value::as_bool)==Some(true)).count();
+  jobs.finish(id,json!({"clips":clips,"count":successful,"source_duration":duration}));
  });
  Ok(Json(json!({"job":id})))
 }
