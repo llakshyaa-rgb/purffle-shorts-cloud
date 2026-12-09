@@ -63,10 +63,31 @@ async fn list_videos(State(state):State<AppState>,axum::extract::Query(filter):a
  Json(json!(rows))
 }
 async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
-    match state.history.get_video(id){Ok(Some(v))=>{let mut v=decorate_video(v);if let Some(o)=v.as_object_mut(){o.insert("metadata".into(),json!({}));o.insert("script".into(),Value::Null);}Ok(Json(v))},Ok(None)=>Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+ match state.history.get_video(id){
+  Ok(Some(v))=>{
+   let mut v=decorate_video(v);
+   let metadata=state.history.get_meta(&format!("video_{id}_metadata")).ok().flatten().and_then(|x|serde_json::from_str::<Value>(&x).ok()).unwrap_or_else(||json!({}));
+   let script=state.history.get_meta(&format!("video_{id}_script")).ok().flatten().and_then(|x|serde_json::from_str::<Value>(&x).ok());
+   if let Some(o)=v.as_object_mut(){o.insert("metadata".into(),metadata);o.insert("script".into(),script.unwrap_or(Value::Null));}
+   Ok(Json(v))
+  },
+  Ok(None)=>Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
+  Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
+ }
 }
 async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
-    match state.history.delete_video(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+ let row=match state.history.get_video(id){Ok(Some(v))=>v,Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))};
+ let root=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos"));
+ let folder=row.get("folder").and_then(Value::as_str).map(Path::new).or_else(||row.get("video_path").and_then(Value::as_str).map(Path::new).and_then(Path::parent));
+ if let Some(folder)=folder{
+  if let (Ok(root),Ok(folder))=(tokio::fs::canonicalize(root).await,tokio::fs::canonicalize(folder).await){
+   if folder!=root&&folder.starts_with(&root){let _=tokio::fs::remove_dir_all(folder).await;}
+  }
+ }
+ state.history.delete_video(id).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ let _=state.history.set_meta(&format!("video_{id}_script"),None);
+ let _=state.history.set_meta(&format!("video_{id}_metadata"),None);
+ Ok(Json(json!({"ok":true,"id":id})))
 }
 async fn list_ideas(State(state):State<AppState>)->Json<Value>{
     let ideas=state.history.ideas("pending",200).unwrap_or_default();
@@ -83,13 +104,15 @@ async fn delete_idea(State(state):State<AppState>,axum::extract::Path(id):axum::
 }
 async fn learning(State(state):State<AppState>)->Json<Value>{
     let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
+    let report=state.history.get_meta("learning_report").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
+    let updated_at=state.history.get_meta("learning_report_updated_at").ok().flatten();
     let rows=state.history.recent(1000).unwrap_or_default();
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
     let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
     let with_retention=rows.iter().filter(|v|v.get("average_view_percentage").and_then(Value::as_f64).unwrap_or(0.0)>0.0).count();
     Json(json!({"notes":notes,"manual_notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS"),
         "tracked_videos":uploaded,"videos_with_stats":with_stats,"videos_with_retention":with_retention,
-        "mature_videos":with_stats,"stats_updated":0,"updated_at":null,"calibration":null}))
+        "mature_videos":with_stats,"stats_updated":with_stats,"updated_at":updated_at,"calibration":report,"report":report}))
 }
 async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
@@ -111,7 +134,10 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
 async fn growth_refresh(State(state):State<AppState>)->Json<Value>{
  let rows=state.history.recent(1000).unwrap_or_default();
  let mut report=crate::analytics::report(&rows);
- if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(chrono::Utc::now().to_rfc3339()));o.insert("errors".into(),json!([]));}
+ let updated=chrono::Utc::now().to_rfc3339();
+ if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(updated));o.insert("errors".into(),json!([]));}
+ let _=state.history.set_meta("growth_report",Some(&report.to_string()));
+ let _=state.history.set_meta("growth_report_updated_at",Some(&updated));
  Json(report)
 }
 async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
@@ -122,8 +148,7 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
   jobs.update(id,"running",30,"analysing","Analysing locally recorded video performance");
   let rows=history.recent(1000).unwrap_or_default();
   let report=crate::analytics::report(&rows);
-  let _=history.set_meta("learning_report",Some(&report.to_string()));
-  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","report":report}));
+  let updated=chrono::Utc::now().to_rfc3339();\n  let _=history.set_meta("learning_report",Some(&report.to_string()));\n  let _=history.set_meta("learning_report_updated_at",Some(&updated));\n  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","updated_at":updated,"report":report}));
  });
  Json(json!({"job":id}))
 }
@@ -274,7 +299,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
         fields.insert("folder".into(),json!(out_dir.display().to_string()));
         match history.add_video(&fields){
-         Ok(video_id)=>jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings})),
+         Ok(video_id)=>{
+          let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&project.script).unwrap_or_else(|_|"null".into())));
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration});
+          let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
+          jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings}));
+         },
          Err(e)=>jobs.fail(id,format!("Video rendered but history save failed: {e:#}"))
         }
        },

@@ -1543,7 +1543,7 @@ async function drawAssets() {
         const drawer = $("#drawer"), panel = $("#drawer-panel");
         panel.innerHTML = `<button class="btn ghost close" type="button" data-close aria-label="Close">${I.x}</button>
           <p class="eyebrow">Reusable visual asset</p><h2>${esc(asset.query || "Untitled visual")}</h2>
-          <img class="asset-preview" src="/assets/${encodeURIComponent(asset.id)}.png" alt="${esc(asset.visual_type || "Visual asset")}">
+          <img class="asset-preview" src="/assets/${encodeURIComponent(asset.id)}" alt="${esc(asset.visual_type || "Visual asset")}">
           <p><b>Type:</b> ${esc(asset.visual_type || "artwork")}</p>
           <p><b>Character archetype:</b> ${esc((asset.character || "none").replaceAll("_", " "))}</p>
           <p><b>Style:</b> ${esc(asset.style_key || "default")}</p>
