@@ -140,10 +140,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let (id,token)=state.jobs.create(kind,&topic);
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
+   let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
-   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};\n   match generated {
+   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
+   match generated {
     Ok(project)=>{
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
       if kind=="draft"{
@@ -155,7 +157,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let audio_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
       let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
       let engine_name=body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned();
-      let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};\n      let audio_result=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=speech.synthesize(audio_request,&audio_dir)=>result};\n      let audio=match audio_result{
+      let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
+      let audio_result=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=speech.synthesize(audio_request,&audio_dir)=>result};
+      let audio=match audio_result{
        Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
       };
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
@@ -182,7 +186,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
        subtitles:None,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
        transition:"random".into(),transition_seconds:0.35,grade:body.get("grade").and_then(Value::as_str).unwrap_or("").into(),
        ken_burns:true,title:Some(project.script.title.clone()),watermark:None,progress_bar:true,voice_volume:1.0,music_ducking:true};
-      let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};\n      match rendered{
+      let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
+      match rendered{
        Ok(result)=>{
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
@@ -211,11 +216,14 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let (id,token)=state.jobs.create("plan",&format!("Plan {count} ideas"));
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
  tokio::spawn(async move{
+  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
   jobs.update(id,"running",10,"research","Generating a varied idea slate");
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
   let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
-  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false};\n  let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};\n  match generated{
+  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false};
+  let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
+  match generated{
    Ok(project)=>{
     let mut added=0usize;
     for scene in project.script.scenes.iter().take(count){
@@ -268,6 +276,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
  let (id,token)=state.jobs.create("clip",&format!("Clip {}",source));
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let media=state.media.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
+  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
   jobs.update(id,"running",5,"source","Preparing source video");
   let input=if source.starts_with("https://"){
    let dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
@@ -361,7 +370,8 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
     let history=History::open(&history_path)?;
     let asset_dir=config.cache_dir.join("visuals");
-    let jobs=JobRegistry::with_limit(config.worker_limit);\n    let state=AppState{config,generation,speech,media,history,jobs};
+    let jobs=JobRegistry::with_limit(config.worker_limit);
+    let state=AppState{config,generation,speech,media,history,jobs};
     let app=Router::new()
         .route("/",get(studio_index))
         .route("/health",get(health))
