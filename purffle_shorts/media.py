@@ -942,11 +942,11 @@ class Visuals:
                         compact = re.sub(r"REUSABLE CHARACTER:.*$", "", prompt,
                                          flags=re.IGNORECASE | re.DOTALL)
                         compact = re.sub(
-                            r"\\b(?:boy|girl|child|children|kid|kids|teenager|teen|minor|young person|"
+                            r"\b(?:boy|girl|child|children|kid|kids|teenager|teen|minor|young person|"
                             r"bedroom|bed|sleeping|underwear|naked|nudity|sexual|blood|gore)\\b",
                             "character", compact, flags=re.IGNORECASE,
                         )
-                        compact = re.sub(r"\\s+", " ", compact).strip(" .")
+                        compact = re.sub(r"\s+", " ", compact).strip(" .")
                         compact = ("Family-friendly fictional scene, fully clothed. " + compact[:500]
                                    + ". Clear composition, expressive faces, no text or watermark. " + s.visual_style)
                         cloudflare_image(compact, dest, s.cloudflare_account_id, s.cloudflare_api_token,
