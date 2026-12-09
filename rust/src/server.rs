@@ -53,7 +53,7 @@ async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum:
 }
 async fn list_ideas(State(state):State<AppState>)->Json<Value>{
     let ideas=state.history.ideas("pending",200).unwrap_or_default();
-    Json(json!({"ideas":ideas.iter().map(|i|json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>()}))
+    Json(json!({"pending":ideas.iter().map(|i|json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>(),"used":[]}))
 }
 async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let subject=v.get("subject").and_then(Value::as_str).unwrap_or("").trim();
@@ -195,6 +195,67 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  });
  Ok(Json(json!({"job":id})))
 }
+
+async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(3,30) as usize;
+ let niche=body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+ let (id,token)=state.jobs.create("plan",&format!("Plan {count} ideas"));
+ let jobs=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
+ tokio::spawn(async move{
+  jobs.update(id,"running",10,"research","Generating a varied idea slate");
+  if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+  let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
+  let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
+  match engine.generate(GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false}).await{
+   Ok(project)=>{
+    let mut added=0usize;
+    for scene in project.script.scenes.iter().take(count){
+     if token.is_cancelled(){break;}
+     let subject=if !scene.search_query.trim().is_empty(){scene.search_query.trim()}else{scene.narration.trim()};
+     if subject.is_empty(){continue;}
+     if history.add_idea(subject,&project.script.style,&scene.narration).is_ok(){added+=1;}
+    }
+    jobs.finish(id,json!({"ideas":added,"title":project.script.title}));
+   },
+   Err(e)=>jobs.fail(id,format!("Idea planning failed: {e:#}"))
+  }
+ });
+ Ok(Json(json!({"job":id})))
+}
+async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let idea=state.history.take_next_idea().map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ let Some(idea)=idea else{return Err((StatusCode::CONFLICT,Json(json!({"error":"The idea queue is empty"}))))};
+ body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
+ body["style"]=json!(if idea.style.is_empty(){"auto"}else{&idea.style});
+ match enqueue_make(State(state.clone()),Json(body)).await{
+  Ok(v)=>{if let Some(id)=v.0.get("job").and_then(Value::as_u64){let _=state.history.set_meta(&format!("job_idea_{id}"),Some(&idea.id.to_string()));}Ok(v)},
+  Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
+ }
+}
+#[derive(serde::Deserialize,Default)]
+struct AssetFilter {q:Option<String>,kind:Option<String>}
+async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<AssetFilter>)->Json<Value>{
+ let dir=state.config.cache_dir.join("visuals");
+ let q=filter.q.unwrap_or_default().to_lowercase();
+ let mut items=Vec::new();
+ if let Ok(mut entries)=tokio::fs::read_dir(&dir).await{
+  while let Ok(Some(entry))=entries.next_entry().await{
+   let path=entry.path();let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+   if !["png","jpg","jpeg","webp"].contains(&ext.as_str()){continue;}
+   let id=path.file_stem().and_then(|v|v.to_str()).unwrap_or("").to_owned();
+   if !q.is_empty()&&!id.to_lowercase().contains(&q){continue;}
+   let meta=entry.metadata().await.ok();
+   items.push(json!({"id":id,"path":path.display().to_string(),"visual_type":"generated","query":id,"uses":0,"width":null,"height":null,"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
+  }
+ }
+ let _=filter.kind;
+ Json(json!(items))
+}
+async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
+ let lang=q.get("lang").map(String::as_str).unwrap_or("en");
+ let voices=if lang.starts_with("hi"){vec![("hi-IN-SwaraNeural","female","hi-IN"),("hi-IN-MadhurNeural","male","hi-IN")]}else{vec![("en-US-AriaNeural","female","en-US"),("en-US-GuyNeural","male","en-US"),("en-GB-SoniaNeural","female","en-GB"),("en-GB-RyanNeural","male","en-GB")]};
+ Json(json!(voices.into_iter().map(|(name,gender,locale)|json!({"name":name,"gender":gender,"locale":locale})).collect::<Vec<_>>()))
+}
 async fn enqueue_draft(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  body["draft_only"]=json!(true);enqueue_make(State(state),Json(body)).await
 }
@@ -237,7 +298,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/channel",get(channel))
         .route("/api/stats",get(stats))
         .route("/api/growth",get(growth))
-        .route("/api/jobs",get(jobs))\n        .route("/api/jobs/history",get(job_history))\n        .route("/api/jobs/{id}",get(job_detail))\n        .route("/api/jobs/{id}/cancel",post(job_cancel))\n        .route("/api/events",get(events))\n        .route("/api/make",post(enqueue_make))\n        .route("/api/draft",post(enqueue_draft))
+        .route("/api/jobs",get(jobs))\n        .route("/api/jobs/history",get(job_history))\n        .route("/api/jobs/{id}",get(job_detail))\n        .route("/api/jobs/{id}/cancel",post(job_cancel))\n        .route("/api/events",get(events))\n        .route("/api/make",post(enqueue_make))\n        .route("/api/make-next",post(make_next))\n        .route("/api/plan",post(enqueue_plan))\n        .route("/api/assets",get(list_assets))\n        .route("/api/voices",get(voices))\n        .route("/api/draft",post(enqueue_draft))
         .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
@@ -254,7 +315,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/media/download",post(download_media)) 
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
-        .nest_service("/static", ServeDir::new("rust/web"))
+        .nest_service("/static", ServeDir::new("rust/web"))\n        .nest_service("/assets", ServeDir::new(config.cache_dir.join("visuals")) )
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
