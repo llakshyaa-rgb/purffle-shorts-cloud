@@ -60,7 +60,7 @@ def with_retries(
         try:
             result = fn()
             if CANCEL.is_set():
-                raise Cancelled(label)
+                raise Cancelled(label) from None
             return result
         except Cancelled:
             raise
