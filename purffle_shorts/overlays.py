@@ -934,10 +934,12 @@ def creator_panel_png(settings: Settings, font_path: Path | None, kicker: str, t
         for word in text.split():
             candidate = (cur + " " + word).strip()
             if cur and font.getlength(candidate) > limit:
-                lines.append(cur); cur = word
+                lines.append(cur)
+                cur = word
             else:
                 cur = candidate
-        if cur: lines.append(cur)
+        if cur:
+            lines.append(cur)
         return lines[:max_lines]
     tf = load_font(str(font_path) if font_path else None, title_size, 800)
     title_lines = wrap(title.strip(), tf, inner, 2)
@@ -956,12 +958,15 @@ def creator_panel_png(settings: Settings, font_path: Path | None, kicker: str, t
                         fill=(14, 18, 27, 238), outline=(255, 255, 255, 72), width=max(2, U // 180))
     d.rounded_rectangle((0, 0, max(8, int(U * 0.012)), ch), radius=int(U * 0.006), fill=accent)
     x, y = pad + int(U * 0.012), pad
-    d.text((x, y + ka), kicker.upper(), font=kicker_font, anchor="ls", fill=accent); y += ka + kd + gap
+    d.text((x, y + ka), kicker.upper(), font=kicker_font, anchor="ls", fill=accent)
+    y += ka + kd + gap
     for line in title_lines:
-        d.text((x, y + ta), line, font=tf, anchor="ls", fill=(255,255,255,255)); y += ta + td
+        d.text((x, y + ta), line, font=tf, anchor="ls", fill=(255, 255, 255, 255))
+        y += ta + td
     y += gap // 2
     for line in body_lines:
-        d.text((x, y + ba), line, font=bf, anchor="ls", fill=(202,210,222,255)); y += ba + bd
+        d.text((x, y + ba), line, font=bf, anchor="ls", fill=(202, 210, 222, 255))
+        y += ba + bd
     dest.parent.mkdir(parents=True, exist_ok=True)
     img.save(dest, compress_level=1)
     return dest, (W-cw)//2, int(H*0.235)
