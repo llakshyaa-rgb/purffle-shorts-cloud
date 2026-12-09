@@ -236,3 +236,21 @@ def test_strong_stock_match_rejects_single_incidental_keyword():
     assert not M._strong_stock_match(
         incidental, "shipwreck discovery", "diver discovering a shipwreck underwater", brief
     )
+
+def test_for_scenes_collects_completed_futures_in_original_scene_order(monkeypatch, tmp_path):
+    visuals = M.Visuals(Settings(visual_sources=["local"]))
+
+    def fake_for_scene(index, query, prompt, topic, seconds, dest_dir):
+        return M.MediaItem("test", str(index), "image", query=query)
+
+    monkeypatch.setattr(visuals, "for_scene", fake_for_scene)
+    jobs = [
+        ("short", "prompt 0", 2.0),
+        ("a much more specific footage search", "prompt 1", 2.0),
+        ("medium search", "prompt 2", 2.0),
+    ]
+
+    items = visuals.for_scenes(jobs, "test topic", tmp_path)
+
+    assert [item.id for item in items] == ["0", "1", "2"]
+
