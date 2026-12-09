@@ -1,4 +1,4 @@
-//! Deterministic, context-aware effects library. 29 families × 4 strengths = 116 presets.
+//! Deterministic, context-aware effects library. 30 families × 4 strengths = 120 presets.
 use serde::Serialize;
 #[derive(Clone,Debug,Serialize)]
 pub struct Effect {pub id:String,pub name:String,pub category:String,pub filter:String,pub strength:f32}
@@ -27,4 +27,4 @@ pub fn scaled_filter(effect:&Effect)->String{
  let contrast=0.90+0.10*effect.strength;let saturation=0.85+0.15*effect.strength;
  format!("{},eq=contrast={contrast:.3}:saturation={saturation:.3}",effect.filter.trim().trim_matches(','))
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn all_presets_available(){assert_eq!(library().len(),116);}#[test]fn clean_effect_is_empty(){let e=Effect{id:"clean".into(),name:"Clean".into(),category:"clean".into(),filter:String::new(),strength:1.0};assert!(scaled_filter(&e).is_empty());}}
+#[cfg(test)]mod tests{use super::*;#[test]fn all_presets_available(){assert_eq!(library().len(),120);}#[test]fn clean_effect_is_empty(){let e=Effect{id:"clean".into(),name:"Clean".into(),category:"clean".into(),filter:String::new(),strength:1.0};assert!(scaled_filter(&e).is_empty());}}
