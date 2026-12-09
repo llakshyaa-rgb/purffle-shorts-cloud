@@ -31,7 +31,7 @@ async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechReques
         Err(error)=>{tracing::error!("speech synthesis failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
     }
 }
-async fn search_media(State(state):State<AppState>,Json(request):Json<MediaSearch>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+async fn direct(Json(script):Json<ScriptDocument>)->Json<Value>{ Json(json!({"scenes":director::direct(&script)})) }\nasync fn search_media(State(state):State<AppState>,Json(request):Json<MediaSearch>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.media.search(request).await{
         Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
         Err(error)=>{tracing::error!("media search failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
@@ -50,7 +50,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/effects",get(effect_list))
         .route("/api/generate",post(generate))
         .route("/api/tts",post(synthesize))
-        .route("/api/media/search",post(search_media))
+        .route("/api/media/search",post(search_media))\n        .route("/api/director",post(direct))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
     let listener=TcpListener::bind(address).await?;
