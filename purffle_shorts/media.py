@@ -394,6 +394,11 @@ def cloudflare_image(
             shutil.copy2(cache_path, dest)
             log.info("Cloudflare image cache hit: %s", cache_key[:12])
             return dest
+    # Keep generated assets lightweight: cap the longest side at 896px and
+    # align dimensions to 64px. The video renderer upscales to final output size.
+    scale = min(1.0, 896 / max(1, int(width), int(height)))
+    width = max(512, int(round((int(width) * scale) / 64) * 64))
+    height = max(512, int(round((int(height) * scale) / 64) * 64))
     endpoint = (
         "https://api.cloudflare.com/client/v4/accounts/"
         + quote(account_id, safe="")
