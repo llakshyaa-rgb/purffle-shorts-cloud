@@ -148,7 +148,9 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
   jobs.update(id,"running",30,"analysing","Analysing locally recorded video performance");
   let rows=history.recent(1000).unwrap_or_default();
   let report=crate::analytics::report(&rows);
-  let updated=chrono::Utc::now().to_rfc3339();\n  let _=history.set_meta("learning_report",Some(&report.to_string()));\n  let _=history.set_meta("learning_report_updated_at",Some(&updated));\n  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","updated_at":updated,"report":report}));
+  let updated=chrono::Utc::now().to_rfc3339();
+  let _=history.set_meta("learning_report",Some(&report.to_string()));
+  let _=history.set_meta("learning_report_updated_at",Some(&updated));\n  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","updated_at":updated,"report":report}));
  });
  Json(json!({"job":id}))
 }
@@ -381,11 +383,9 @@ async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let messages=[ChatMessage{role:"system".into(),content:system.into()},ChatMessage{role:"user".into(),content:format!("Create a polished, coherent Three.js scene plan for this brief:\n{prompt}")}];
  let raw=client.complete(&provider,&messages,0.35,1800).await.map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("3D director failed: {e:#}")}))))?;
  let clean=raw.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
- let parsed=serde_json::from_str::<Value>(clean).or_else(|_|{
-  let a=clean.find('{').ok_or_else(||serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData,"No JSON object returned")))?;
-  let b=clean.rfind('}').ok_or_else(||serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData,"Incomplete JSON object")))?;
-  serde_json::from_str(&clean[a..=b])
- }).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("3D director returned invalid JSON: {e}")}))))?;
+ let parsed=if let Ok(value)=serde_json::from_str::<Value>(clean){value}else if let (Some(a),Some(b))=(clean.find('{'),clean.rfind('}')){
+  serde_json::from_str::<Value>(&clean[a..=b]).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("3D director returned invalid JSON: {e}")}))))?
+ }else{return Err((StatusCode::BAD_GATEWAY,Json(json!({"error":"3D director did not return a JSON object"}))));};
  let mut plan=parsed;
  let objects=plan.get_mut("objects").and_then(Value::as_array_mut).ok_or_else(||(StatusCode::BAD_GATEWAY,Json(json!({"error":"3D director did not return an objects array"}))))?;
  objects.retain(|v|v.is_object());
@@ -438,28 +438,43 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let start=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
    let video_id_hint=index+1;
-   let folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{video_id_hint}"));
-   if let Err(e)=tokio::fs::create_dir_all(&folder).await{jobs.fail(id,format!("Could not create clip folder: {e}"));return;}
-   let output=folder.join("video.mp4");
-   let (w,h)=if crop=="blur"{(1080,1920)}else{(1080,1920)};
-   let mut filters=format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}");
-   if zoom{filters.push_str(",scale=iw*1.035:ih*1.035,crop=1080:1920");}
+   let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
+   if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
+   let temp_output=temp_folder.join("video.mp4");
+   let output_filter=if crop=="blur"{
+    "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned()
+   }else{
+    let mut f="scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920".to_owned();
+    if zoom{f.push_str(",scale=iw*1.035:ih*1.035,crop=1080:1920");}
+    f
+   };
+   let mut filters=output_filter;
    if style=="manga"{filters.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
    else if style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
    else if style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
-   let rendered=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
-    .arg("-t").arg(format!("{clip_len:.3}")).args(["-vf",&filters,"-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&output).output().await;
+   let mut command=tokio::process::Command::new("ffmpeg");
+   command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
+    .arg("-t").arg(format!("{clip_len:.3}"));
+   if crop=="blur"{command.args(["-filter_complex","[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[out]","-map","[out]","-map","0:a?"]);}else{command.args(["-vf",&filters]);}
+   let rendered=command.args(["-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output).output().await;
    match rendered{
-    Ok(o)if o.status.success()&&output.is_file()=>{
+    Ok(o)if o.status.success()&&temp_output.is_file()=>{
      let mut fields=serde_json::Map::new();
      fields.insert("subject".into(),json!(body.get("brief").and_then(Value::as_str).unwrap_or("Source video clip")));
      fields.insert("source".into(),json!(source));fields.insert("topic".into(),json!(body.get("brief").and_then(Value::as_str).unwrap_or("Clip")));
      fields.insert("style".into(),json!(style));fields.insert("language".into(),json!("und"));
      fields.insert("title".into(),json!(format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))));
-     fields.insert("folder".into(),json!(folder.display().to_string()));fields.insert("video_path".into(),json!(output.display().to_string()));
+     fields.insert("folder".into(),json!(temp_folder.display().to_string()));fields.insert("video_path".into(),json!(temp_output.display().to_string()));
      fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
      let video_id=match history.add_video(&fields){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Could not save clip in library: {e:#}"));return;}};
+     let library_folder=output_root.join(video_id.to_string());
+     if let Err(e)=tokio::fs::create_dir_all(&library_folder).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not create clip library folder: {e}"));return;}
+     let output=library_folder.join("video.mp4");
+     if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
+     let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
+     if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
+     let _=tokio::fs::remove_dir_all(&temp_folder).await;
      results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
     },
     Ok(o)=>{jobs.fail(id,format!("FFmpeg failed on clip {}: {}",index+1,String::from_utf8_lossy(&o.stderr)));return;},
