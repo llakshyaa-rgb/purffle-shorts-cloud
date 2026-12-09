@@ -158,3 +158,38 @@ mod registry_tests {
         assert_eq!(&AUTO_ORDER[..4], &["cloudflare_gemma","cloudflare_glm","cloudflare_gpt_oss","cloudflare_llama"]);
     }
 }
+
+
+impl ProviderClient {
+    /// Executes a completion against the selected provider. Anthropic uses its
+    /// native Messages API; all other registered providers use OpenAI-compatible
+    /// chat completions (including Cloudflare Workers AI).
+    pub async fn complete(&self, provider: &ResolvedProvider, messages: &[ChatMessage],
+                          temperature: f32, max_tokens: u32) -> Result<String> {
+        if provider.kind == ProviderKind::Anthropic {
+            let system = messages.iter().filter(|m|m.role=="system").map(|m|m.content.as_str()).collect::<Vec<_>>().join("\n\n");
+            let turns: Vec<Value> = messages.iter().filter(|m|m.role!="system")
+                .map(|m|json!({"role":if m.role=="assistant"{"assistant"}else{"user"},"content":m.content})).collect();
+            let url = format!("{}/v1/messages",provider.base_url.trim_end_matches('/'));
+            let response = self.client.post(url)
+                .header("x-api-key",&provider.api_key)
+                .header("anthropic-version","2023-06-01")
+                .header(CONTENT_TYPE,"application/json")
+                .json(&json!({"model":provider.model,"system":system,"messages":turns,
+                    "temperature":temperature,"max_tokens":max_tokens}))
+                .send().await.context("Anthropic request failed")?;
+            let status=response.status();
+            let body:Value=response.json().await.context("Anthropic returned invalid JSON")?;
+            if !status.is_success() {
+                let message=body.pointer("/error/message").and_then(Value::as_str).unwrap_or("unknown Anthropic error");
+                anyhow::bail!("Anthropic HTTP {status}: {message}");
+            }
+            let text=body.get("content").and_then(Value::as_array).into_iter().flatten()
+                .filter(|v|v.get("type").and_then(Value::as_str)==Some("text"))
+                .filter_map(|v|v.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("");
+            anyhow::ensure!(!text.trim().is_empty(),"Anthropic returned an empty completion");
+            return Ok(text);
+        }
+        self.chat(&provider.base_url,&provider.api_key,&provider.model,messages,temperature,max_tokens).await
+    }
+}
