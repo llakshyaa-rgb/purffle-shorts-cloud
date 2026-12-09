@@ -1,13 +1,13 @@
-use axum::{Json, Router, body::Body, extract::State, http::{Request, StatusCode}, middleware::{self, Next}, response::Response, routing::{get, post}};
-use serde::Serialize;
+use axum::{Json, Router, body::Body, extract::State, http::{Request, StatusCode}, middleware::{self, Next}, response::{Response, sse::{Event,KeepAlive,Sse}}, routing::{get, post}};
+use serde::Serialize;\nuse futures::StreamExt;\nuse tokio_stream::wrappers::BroadcastStream;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
 use tower_http::{trace::TraceLayer, services::ServeDir};
-use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,render as render_video}, providers, history::History, VERSION};
+use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,render as render_video}, providers, history::History, jobs::JobRegistry, VERSION};
 
 #[derive(Clone)]
-struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History }
+struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History, jobs:JobRegistry }
 #[derive(Serialize)]
 struct Health { status:&'static str,engine:&'static str,version:&'static str,workers:usize }
 async fn require_studio_token(request: Request<Body>, next: Next)->Result<Response,(StatusCode,Json<Value>)>{
@@ -97,7 +97,19 @@ async fn growth(State(state):State<AppState>)->Json<Value>{
 async fn stats(State(state):State<AppState>)->Json<Value>{
     Json(json!({"videos":state.history.recent(500).unwrap_or_default().len(),"by_status":state.history.stats().unwrap_or_default()}))
 }
-async fn jobs()->Json<Value>{Json(json!([]))}
+async fn jobs(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list()))}
+async fn job_detail(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ state.jobs.get(id).map(Json).ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"job not found"}))))
+}
+async fn job_cancel(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ if state.jobs.cancel(id){Ok(Json(json!({"ok":true,"job":id,"status":"cancelling"})))}else{Err((StatusCode::NOT_FOUND,Json(json!({"error":"job not found or already finished"}))))}
+}
+async fn job_history(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list()))}
+async fn events(State(state):State<AppState>)->Sse<impl futures::Stream<Item=Result<Event,std::convert::Infallible>>>{
+ let rx=BroadcastStream::new(state.jobs.subscribe());
+ let stream=rx.filter_map(|item|async move{item.ok().map(|data|Ok(Event::default().event("jobs").data(data)))});
+ Sse::new(stream).keep_alive(KeepAlive::default())
+}
 async fn doctor(State(state):State<AppState>)->Json<Value>{
     let ffmpeg=std::process::Command::new("ffmpeg").arg("-version").output().ok();
     let ffmpeg_ok=ffmpeg.as_ref().map(|o|o.status.success()).unwrap_or(false);
@@ -114,6 +126,77 @@ async fn generate(State(state):State<AppState>,Json(request):Json<GenerateReques
         Ok(project)=>Ok(Json(serde_json::to_value(project).unwrap_or_else(|_|json!({"error":"serialization failed"})))),
         Err(error)=>{tracing::error!("generation request failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
     }
+}
+
+async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim().to_owned();
+ if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"topic or prompt is required"}))));}
+ let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
+ let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
+ let seconds=body.get("duration").and_then(Value::as_u64).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
+ let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
+ let (id,token)=state.jobs.create(kind,&topic);
+ let jobs=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
+ tokio::spawn(async move{
+   jobs.update(id,"running",5,"writing_script","Writing the script");
+   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
+   match engine.generate(request).await {
+    Ok(project)=>{
+      if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+      if kind=="draft"{
+        jobs.finish(id,json!({"script":project.script,"script_path":project.script_path,"warnings":project.warnings}));
+        return;
+      }
+      jobs.update(id,"running",42,"voice","Generating narration");
+      let narration=project.script.narration_text();
+      let audio_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
+      let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
+      let engine_name=body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned();
+      let audio=match speech.synthesize(SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")},&audio_dir).await{
+       Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
+      };
+      if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+      jobs.update(id,"running",58,"rendering","Rendering scenes and audio");
+      let mut scenes=Vec::new();
+      for (index,scene) in project.script.scenes.iter().enumerate(){
+       let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
+       scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:true,effect:String::new(),camera:if index%3==0{"push_in".into()}else if index%3==1{"pan_left".into()}else{"pan_right".into()}});
+      }
+      if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
+      let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+      let out_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("videos");
+      let _=tokio::fs::create_dir_all(&out_dir).await;
+      let output=out_dir.join(format!("purffle-{id}.mp4"));
+      let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
+       fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
+       subtitles:None,music_path:None,music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
+       transition:"random".into(),transition_seconds:0.35,grade:body.get("grade").and_then(Value::as_str).unwrap_or("").into(),
+       ken_burns:true,title:None,watermark:None,progress_bar:false,voice_volume:1.0,music_ducking:false};
+      match render_video(request).await{
+       Ok(result)=>{
+        let mut fields=serde_json::Map::new();
+        fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
+        fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
+        fields.insert("title".into(),json!(project.script.title));fields.insert("description".into(),json!(project.script.description));
+        fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
+        fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
+        fields.insert("folder".into(),json!(out_dir.display().to_string()));
+        match history.add_video(&fields){
+         Ok(video_id)=>jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings})),
+         Err(e)=>jobs.fail(id,format!("Video rendered but history save failed: {e:#}"))
+        }
+       },
+       Err(e)=>jobs.fail(id,format!("Render failed: {e:#}"))
+      }
+    },
+    Err(e)=>jobs.fail(id,format!("{e:#}"))
+   }
+ });
+ Ok(Json(json!({"job":id})))
+}
+async fn enqueue_draft(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ body["draft_only"]=json!(true);enqueue_make(State(state),Json(body)).await
 }
 async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let out=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
@@ -145,7 +228,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let media=MediaClient::new(config.http_timeout())?;
     let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
     let history=History::open(&history_path)?;
-    let state=AppState{config,generation,speech,media,history};
+    let state=AppState{config,generation,speech,media,history,jobs:JobRegistry::new()};
     let app=Router::new()
         .route("/",get(studio_index))
         .route("/health",get(health))
@@ -154,7 +237,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/channel",get(channel))
         .route("/api/stats",get(stats))
         .route("/api/growth",get(growth))
-        .route("/api/jobs",get(jobs))
+        .route("/api/jobs",get(jobs))\n        .route("/api/jobs/history",get(job_history))\n        .route("/api/jobs/{id}",get(job_detail))\n        .route("/api/jobs/{id}/cancel",post(job_cancel))\n        .route("/api/events",get(events))\n        .route("/api/make",post(enqueue_make))\n        .route("/api/draft",post(enqueue_draft))
         .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
