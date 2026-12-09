@@ -179,6 +179,19 @@ async fn generate(State(state):State<AppState>,Json(request):Json<GenerateReques
     }
 }
 
+fn srt_timestamp(seconds:f64)->String{
+ let ms=(seconds.max(0.0)*1000.0).round() as u64;
+ format!("{:02}:{:02}:{:02},{:03}",ms/3_600_000,(ms/60_000)%60,(ms/1000)%60,ms%1000)
+}
+fn captions_srt(words:&[crate::timing::Word])->String{
+ let mut out=String::new();
+ for (i,chunk) in words.chunks(5).enumerate(){
+  if chunk.is_empty(){continue;}
+  let text=chunk.iter().map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ");
+  out.push_str(&format!("{}\n{} --> {}\n{}\n\n",i+1,srt_timestamp(chunk[0].start),srt_timestamp(chunk[chunk.len()-1].end),text));
+ }
+ out
+}
 async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).or_else(||body.pointer("/script/title").and_then(Value::as_str)).or_else(||body.pointer("/script/topic").and_then(Value::as_str)).unwrap_or("").trim().to_owned();
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"topic or prompt is required"}))));}
@@ -223,12 +236,16 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let mut scenes=Vec::new();
       let shot_plan=director::direct(&project.script);
       for (index,scene) in project.script.scenes.iter().enumerate(){
-       let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
+       let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1).or_else(||project.visuals.first()) else {continue;};
        let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
        scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:true,effect:String::new(),camera});
       }
       if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
-      let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+      let (default_w,default_h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+      let (w,h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
+       "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
+       "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(default_w,default_h)
+      };
       let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
       let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
@@ -240,7 +257,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       }else{None};
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
-       subtitles:None,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
+       subtitles,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
        transition:"random".into(),transition_seconds:0.35,grade:body.get("grade").and_then(Value::as_str).unwrap_or("").into(),
        ken_burns:true,title:Some(project.script.title.clone()),watermark:None,progress_bar:true,voice_volume:1.0,music_ducking:true};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
