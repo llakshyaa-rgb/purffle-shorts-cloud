@@ -1,5 +1,6 @@
 //! Fast, allocation-conscious narration timing and caption layout primitives.
-#[derive(Clone, Debug, PartialEq)]
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Word { pub text: String, pub start: f64, pub end: f64, pub speaker: String }
 impl Word {
     pub fn new(text: impl Into<String>, start: f64, end: f64) -> Self {
