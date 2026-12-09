@@ -25,6 +25,11 @@ def test_cloudflare_editor_routes_regular_visuals_to_klein_4b():
     assert select_cloudflare_image_model(prompt) == CLOUDFLARE_IMAGE_MODELS["klein-4b"]
 
 
+def test_cloudflare_editor_uses_schnell_for_simple_director_modes():
+    prompt = "DIAGRAM / EXPLANATORY GRAPHIC: a simple process with three clear stages."
+    assert select_cloudflare_image_model(prompt) == CLOUDFLARE_IMAGE_MODELS["schnell"]
+
+
 def test_cloudflare_editor_routes_hero_and_complex_visuals_to_dev():
     prompt = "OPENING HOOK FRAME: an intricate, photorealistic close-up with visible hands."
     assert select_cloudflare_image_model(prompt) == CLOUDFLARE_IMAGE_MODELS["dev"]
