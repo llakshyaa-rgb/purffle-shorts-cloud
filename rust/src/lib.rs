@@ -14,6 +14,7 @@ pub mod jobs;
 pub mod notify;
 pub mod process;
 pub mod providers;
+pub mod render;
 pub mod seo;
 pub mod server;
 pub mod story;
