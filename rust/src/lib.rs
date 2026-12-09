@@ -1,11 +1,17 @@
 //! Rust production engine. External AI and media tools remain replaceable adapters.
+pub mod audience;
 pub mod cache;
 pub mod config;
+pub mod effects;
+pub mod history;
 pub mod image_router;
 pub mod jobs;
+pub mod notify;
 pub mod process;
 pub mod providers;
+pub mod seo;
 pub mod server;
+pub mod story;
 pub mod timing;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
