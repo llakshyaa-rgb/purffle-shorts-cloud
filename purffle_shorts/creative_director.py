@@ -240,6 +240,73 @@ def _choose_reel_treatment(script: Script) -> tuple[str, str]:
     return treatment, "FORMAT-SPECIFIC VISUAL GRAMMAR: " + instructions
 
 
+
+def _editorial_pass(script: Script, plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add a lightweight editor's shot rhythm without extra model calls or hard validation."""
+    roles = (
+        ("establishing", "wide", "eye_level", "wide_24mm",
+         "establish the real location and spatial context with a naturally composed frame"),
+        ("action", "medium", "three_quarter", "standard_35mm",
+         "show the specific physical action in progress, with believable body mechanics"),
+        ("evidence_detail", "close_up", "profile", "macro_100mm",
+         "cut to the actual detail or evidence that supports this spoken beat"),
+        ("human_reaction", "medium_close", "eye_level", "portrait_85mm",
+         "show a candid human reaction only if a person is genuinely part of this beat"),
+        ("payoff", "insert", "high", "natural_50mm",
+         "show the consequence, result or revealing detail rather than another broad topic shot"),
+    )
+    previous_frame = ""
+    previous_camera = ""
+    previous_subject = ""
+    for index, (scene, beat) in enumerate(zip(script.scenes, plan)):
+        narration = str(getattr(scene, "narration", "") or "")
+        query = str(getattr(scene, "search_query", "") or "")
+        words = set(re.findall(r"[a-z]+", f"{narration} {query}".lower()))
+        if words & {"connects", "signals", "sends", "pathway", "flows", "moves", "causes", "mechanism", "process"}:
+            role_index = 2
+        elif words & {"person", "people", "talks", "said", "felt", "feels", "reacts", "therapy", "patient"}:
+            role_index = 3
+        elif words & {"result", "therefore", "finally", "reveals", "revealed", "means", "because"}:
+            role_index = 4
+        elif index == 0:
+            role_index = 0
+        else:
+            role_index = (index + 1) % len(roles)
+        role, framing, angle, lens, instruction = roles[role_index]
+        if framing == previous_frame:
+            alternatives = [item for item in roles if item[1] != previous_frame]
+            role, framing, angle, lens, instruction = alternatives[index % len(alternatives)]
+        camera = str(beat.get("camera") or "static")
+        if camera == previous_camera:
+            camera = ("pan_left", "push_in", "pull_out", "pan_right")[index % 4]
+        beat["camera"] = camera
+        beat["framing"] = framing
+        beat["angle"] = angle
+        beat["lens"] = lens
+        beat["edit_role"] = role
+        beat["edit_note"] = instruction
+        subject = (query or narration).strip()
+        sequence_note = (
+            f" Previous beat focused on {previous_subject[:90]!r}; choose a visibly different "
+            "moment, camera composition or piece of evidence rather than reusing its image."
+            if previous_subject and subject.casefold() == previous_subject.casefold() else ""
+        )
+        tactile = (
+            " HUMAN-MADE EDITORIAL FEEL: natural available light, believable material texture, "
+            "slight real-camera imperfections, motivated foreground/background depth and candid "
+            "composition; avoid sterile centered stock poses, plastic surfaces and generic floating shapes."
+        )
+        beat["visual_prompt"] = (
+            str(beat.get("visual_prompt") or "").rstrip()
+            + f" EDITOR'S SHOT PLAN ({role}): {instruction}. Preserve the exact narrated subject and action."
+            + tactile + sequence_note
+        )[:1800]
+        beat["reason"] = (str(beat.get("reason") or "") + f" Editor's beat: {role}; {instruction}.")[:240]
+        previous_frame = framing
+        previous_camera = camera
+        previous_subject = subject
+    return plan
+
 def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
     """Plan each scene; one structured LLM call, with a deterministic local fallback."""
     treatment, treatment_rules = _choose_reel_treatment(script)
@@ -253,6 +320,7 @@ def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
             f"FORMAT-SPECIFIC VISUAL GRAMMAR: {treatment_rules}"
         )
         beat["reason"] = (beat.get("reason", "") + f" Lead treatment: {treatment}.")[:240]
+    fallback = _editorial_pass(script, fallback)
     if llm is None or not script.scenes:
         return fallback
     payload = {
@@ -358,7 +426,7 @@ def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
                 clean["visual_prompt"] = (prompt + ". Photoreal live-action fantasy film or premium realistic CGI cinematic; exact visible action; consistent character and location; varied film framing; no cartoon, vector art, diagrams, icons, collage, UI, text, logo or watermark.")[:1800]
             clean["scene"] = i
             merged.append(clean)
-        return merged
+        return _editorial_pass(script, merged)
     except Exception as exc:
         log.warning("Creative Director unavailable; using local direction: %s", str(exc)[:180])
         return fallback
