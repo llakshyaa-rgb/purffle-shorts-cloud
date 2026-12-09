@@ -1457,8 +1457,8 @@ function viewClip() {
       <div class="field"><label>Output look</label>${seg("edit_style", [["auto", "Auto mix"], ["cinematic", "Cinematic"], ["hype", "Hype edit"], ["manga", "Manga ink"]], c.edit_style)}<p class="hint">Auto mix rotates looks across the rendered clips.</p></div>
       <div class="field"><label>Clip note <span class="muted">(optional)</span></label><input type="text" id="c-brief" value="${esc(c.brief)}" placeholder="e.g. the funniest moments, or every tip about sleep"><p class="hint">Saved with each clip as context; it does not yet rank moments automatically.</p></div>
       <div class="grid2">
-        <label class="switch"><input type="checkbox" id="c-cuts"${c.jump_cuts ? " checked" : ""}><span>Cut pauses and ums<small>Not active in this Rust build; sync is preserved</small></span></label>
-        <label class="switch"><input type="checkbox" id="c-zoom"${c.zoom ? " checked" : ""}><span>Punch-in zoom<small>Changes framing between sentences</small></span></label>
+        <label class="switch"><input type="checkbox" id="c-cuts" disabled${c.jump_cuts ? " checked" : ""}><span>Cut pauses and ums<small>Not active in this Rust build; sync is preserved</small></span></label>
+        <label class="switch"><input type="checkbox" id="c-zoom"${c.zoom ? " checked" : ""}><span>Punch-in zoom<small>Applies a subtle punch-in crop to the excerpt</small></span></label>
       </div>
       <div class="field"><label class="switch"><input type="checkbox" id="c-up"${c.upload ? " checked" : ""}${S.info.upload ? "" : " disabled"}><span>Upload the clips when done<small>Publishing is not connected in the Rust engine yet</small></span></label></div>
       <div class="go-row"><span></span><button class="btn rec" id="c-go" type="button"><span class="dot"></span>Create edited clips</button></div>
