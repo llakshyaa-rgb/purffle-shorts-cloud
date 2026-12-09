@@ -414,7 +414,7 @@ async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  for (i,obj) in objects.iter_mut().enumerate(){
   if !obj.is_object(){continue;}
   if !obj.get("id").is_some_and(Value::is_string){obj["id"]=json!(format!("part-{}",i+1));}
-  if !obj.get("label").is_some_and(Value::is_string){obj["label"]=obj["id"].clone();}
+  if !obj.get("label").is_some_and(Value::is_string){let fallback=obj["id"].clone();obj["label"]=fallback;}
   if !matches!(obj.get("shape").and_then(Value::as_str),Some("box"|"sphere"|"cylinder"|"torus"|"cone")){obj["shape"]=json!("box");}
   for key in ["size","position","explode"]{
    let valid=obj.get(key).and_then(Value::as_array).is_some_and(|a|a.len()==3&&a.iter().all(Value::is_number));
@@ -531,7 +531,7 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
  body["style"]=json!(if idea.style.is_empty(){"auto"}else{&idea.style});
  match enqueue_make(State(state.clone()),Json(body)).await{
-  Ok(v)=>{if let Some(id)=v.0.get("job").and_then(Value::as_u64){let _=state.history.set_meta(&format!("job_idea_{id}"),Some(&idea.id.to_string()));}Ok(v)},
+  Ok(v)=>Ok(v),
   Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
  }
 }
