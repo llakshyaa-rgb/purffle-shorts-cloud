@@ -481,18 +481,18 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     f
    };
    let mut filters=output_filter;
-   if style=="manga"{filters.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
-   else if style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
-   else if style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
+   if clip_style=="manga"{filters.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
+   else if clip_style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
+   else if clip_style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
    let mut command=tokio::process::Command::new("ffmpeg");
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
     .arg("-t").arg(format!("{clip_len:.3}"));
    if crop=="blur"{
     let mut complex="[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned();
-    if style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
-    else if style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
-    else if style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
+    if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
+    else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
+    else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
     complex.push_str("[out]");
     command.args(["-filter_complex",&complex,"-map","[out]","-map","0:a?"]);
    }else{command.args(["-vf",&filters]);}
@@ -502,7 +502,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let mut fields=serde_json::Map::new();
      fields.insert("subject".into(),json!(body.get("brief").and_then(Value::as_str).unwrap_or("Source video clip")));
      fields.insert("source".into(),json!(source));fields.insert("topic".into(),json!(body.get("brief").and_then(Value::as_str).unwrap_or("Clip")));
-     fields.insert("style".into(),json!(style));fields.insert("language".into(),json!("und"));
+     fields.insert("style".into(),json!(clip_style));fields.insert("language".into(),json!("und"));
      fields.insert("title".into(),json!(format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))));
      fields.insert("folder".into(),json!(temp_folder.display().to_string()));fields.insert("video_path".into(),json!(temp_output.display().to_string()));
      fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
@@ -520,7 +520,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":"uniform_segments","notice":"Clips were sampled evenly because no speech/vision moment analyzer is configured in this Rust pass. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":"uniform_segments","framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":"not_applied_to_preserve_audio_sync","notice":"Clips were sampled evenly; transcript/vision moment ranking and pause removal are not implemented in this Rust pass. Face-follow framing falls back to center crop. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
