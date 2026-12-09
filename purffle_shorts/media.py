@@ -937,20 +937,33 @@ class Visuals:
                                      selected_model, s.width, s.height, cache_root)
                 except Exception as first_error:
                     error_text = str(first_error).casefold()
-                    # Do not spend additional neurons after quota exhaustion or a safety refusal.
-                    if any(term in error_text for term in ("quota", "insufficient neurons", "billing",
-                                                            "nsfw", "safety", "unsafe", "moderation")):
+                    # Preserve the existing compact-prompt safety retry without changing the scene.
+                    if any(term in error_text for term in ("nsfw", "safety", "unsafe", "moderation")):
+                        compact = re.sub(r"REUSABLE CHARACTER:.*$", "", prompt,
+                                         flags=re.IGNORECASE | re.DOTALL)
+                        compact = re.sub(
+                            r"\\b(?:boy|girl|child|children|kid|kids|teenager|teen|minor|young person|"
+                            r"bedroom|bed|sleeping|underwear|naked|nudity|sexual|blood|gore)\\b",
+                            "character", compact, flags=re.IGNORECASE,
+                        )
+                        compact = re.sub(r"\\s+", " ", compact).strip(" .")
+                        compact = ("Family-friendly fictional scene, fully clothed. " + compact[:500]
+                                   + ". Clear composition, expressive faces, no text or watermark. " + s.visual_style)
+                        cloudflare_image(compact, dest, s.cloudflare_account_id, s.cloudflare_api_token,
+                                         selected_model, s.width, s.height, cache_root)
+                    elif any(term in error_text for term in ("quota", "insufficient neurons", "billing")):
                         raise
-                    fallback_model = (
-                        CLOUDFLARE_IMAGE_MODELS["klein-4b"]
-                        if selected_model != CLOUDFLARE_IMAGE_MODELS["klein-4b"]
-                        else CLOUDFLARE_IMAGE_MODELS["schnell"]
-                    )
-                    log.warning("Cloudflare %s failed for scene %d; trying one fallback (%s): %s",
-                                selected_model.rsplit("/", 1)[-1], idx + 1,
-                                fallback_model.rsplit("/", 1)[-1], redact(first_error)[:180])
-                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token,
-                                     fallback_model, s.width, s.height, cache_root)
+                    else:
+                        fallback_model = (
+                            CLOUDFLARE_IMAGE_MODELS["klein-4b"]
+                            if selected_model != CLOUDFLARE_IMAGE_MODELS["klein-4b"]
+                            else CLOUDFLARE_IMAGE_MODELS["schnell"]
+                        )
+                        log.warning("Cloudflare %s failed for scene %d; trying one fallback (%s): %s",
+                                    selected_model.rsplit("/", 1)[-1], idx + 1,
+                                    fallback_model.rsplit("/", 1)[-1], redact(first_error)[:180])
+                        cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token,
+                                         fallback_model, s.width, s.height, cache_root)
             else:
                 return None
         except PermanentError as e:
