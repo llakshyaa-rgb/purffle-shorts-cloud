@@ -107,6 +107,29 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
     Json(json!({"connected":false,"synced":null,"engine":"rust","videos":videos,"by_style":by_style,
         "calibration":null,"message":"YouTube OAuth sync and publishing are not yet implemented in the Rust engine. Showing locally recorded upload metadata only."}))
 }
+
+async fn growth_refresh(State(state):State<AppState>)->Json<Value>{
+ let rows=state.history.recent(1000).unwrap_or_default();
+ let mut report=crate::analytics::report(&rows);
+ if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(chrono::Utc::now().to_rfc3339()));o.insert("errors".into(),json!([]));}
+ Json(report)
+}
+async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
+ let (id,_token)=state.jobs.create("stats","Refresh local creator learning");
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();
+ tokio::spawn(async move{
+  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  jobs.update(id,"running",30,"analysing","Analysing locally recorded video performance");
+  let rows=history.recent(1000).unwrap_or_default();
+  let report=crate::analytics::report(&rows);
+  let _=history.set_meta("learning_report",Some(&report.to_string()));
+  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","report":report}));
+ });
+ Json(json!({"job":id}))
+}
+async fn upload_unavailable()->(StatusCode,Json<Value>){
+ (StatusCode::NOT_IMPLEMENTED,Json(json!({"error":"Publishing is not connected in the Rust engine yet. YouTube OAuth and upload support are Session 4 work; no upload was attempted."})))
+}
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.recent(1000).unwrap_or_default();
     Json(crate::analytics::report(&rows))
@@ -122,6 +145,17 @@ async fn job_cancel(State(state):State<AppState>,axum::extract::Path(id):axum::e
  if state.jobs.cancel(id){Ok(Json(json!({"ok":true,"job":id,"status":"cancelling"})))}else{Err((StatusCode::NOT_FOUND,Json(json!({"error":"job not found or already finished"}))))}
 }
 async fn job_history(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list()))}
+async fn retry_job(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let old=state.jobs.get(id).ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"job not found"}))))?;
+ let kind=old.get("kind").and_then(Value::as_str).unwrap_or("");
+ let body=old.get("input").cloned().unwrap_or(Value::Null);
+ match kind{
+  "make"|"draft"=>enqueue_make(State(state),Json(body)).await,
+  "plan"=>enqueue_plan(State(state),Json(body)).await,
+  "clip"=>clip_video(State(state),Json(body)).await,
+  _=>Err((StatusCode::CONFLICT,Json(json!({"error":"This job type cannot be retried by the Rust engine yet"}))))
+ }
+}
 async fn events(State(state):State<AppState>)->Sse<impl futures::Stream<Item=Result<Event,std::convert::Infallible>>>{
  let rx=BroadcastStream::new(state.jobs.subscribe());
  let stream=rx.filter_map(|item|async move{item.ok().map(|data|Ok(Event::default().event("jobs").data(data)))});
@@ -152,7 +186,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
  let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
  let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
- let (id,token)=state.jobs.create(kind,&topic);
+ let (id,token)=state.jobs.create_with_input(kind,&topic,body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
    let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
@@ -236,7 +270,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
 async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(3,30) as usize;
  let niche=body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned();
- let (id,token)=state.jobs.create("plan",&format!("Plan {count} ideas"));
+ let (id,token)=state.jobs.create_with_input("plan",&format!("Plan {count} ideas"),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
  tokio::spawn(async move{
   let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
@@ -296,7 +330,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
  let source=body.get("source").and_then(Value::as_str).unwrap_or("").trim().to_owned();
  if source.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"source path or HTTPS URL is required"}))));}
  let count=body.get("count").and_then(Value::as_u64).unwrap_or(5).clamp(1,20) as usize;
- let (id,token)=state.jobs.create("clip",&format!("Clip {}",source));
+ let (id,token)=state.jobs.create_with_input("clip",&format!("Clip {}",source),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let media=state.media.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
   let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
@@ -412,8 +446,12 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/channel",get(channel))
         .route("/api/stats",get(stats))
         .route("/api/growth",get(growth))
+        .route("/api/growth/refresh",post(growth_refresh))
+        .route("/api/learning/refresh",post(learning_refresh))
+        .route("/api/upload/{id}",post(upload_unavailable))
         .route("/api/jobs",get(jobs))
         .route("/api/jobs/history",get(job_history))
+        .route("/api/jobs/{id}/retry",post(retry_job))
         .route("/api/jobs/{id}",get(job_detail))
         .route("/api/jobs/{id}/cancel",post(job_cancel))
         .route("/api/events",get(events))

@@ -22,10 +22,11 @@ impl JobRegistry {
  pub async fn acquire(&self)->Option<OwnedSemaphorePermit>{self.permits.clone().acquire_owned().await.ok()}
  fn emit(&self){let payload=serde_json::to_string(&self.list()).unwrap_or_else(|_|"[]".into());let _=self.events.send(payload);}
  pub fn subscribe(&self)->broadcast::Receiver<String>{self.events.subscribe()}
- pub fn create(&self,kind:&str,label:&str)->(u64,CancellationToken){
+ pub fn create(&self,kind:&str,label:&str)->(u64,CancellationToken){self.create_with_input(kind,label,Value::Null)}
+ pub fn create_with_input(&self,kind:&str,label:&str,input:Value)->(u64,CancellationToken){
   let id=self.next.fetch_add(1,Ordering::Relaxed);let token=CancellationToken::new();
   if let Ok(mut m)=self.tokens.lock(){m.insert(id,token.clone());}
-  if let Ok(mut m)=self.inner.lock(){m.insert(id,json!({"id":id,"kind":kind,"label":label,"status":"queued","progress":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"result":null,"message":""}));}
+  if let Ok(mut m)=self.inner.lock(){m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"result":null,"message":""}));}
   self.emit();(id,token)
  }
  pub fn update(&self,id:u64,status:&str,progress:u8,stage:&str,message:&str){
