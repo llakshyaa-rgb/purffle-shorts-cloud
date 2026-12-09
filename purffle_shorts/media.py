@@ -276,7 +276,7 @@ def character_rendering_prompt(prompt: str, has_reference: bool = False) -> str:
         "One person unless the prompt explicitly names multiple cast members. Clearly separate foreground "
         "characters; no merged bodies, duplicated heads, extra limbs, fused fingers, floating props, "
         "distorted anatomy, accidental text, collage panels or character-sheet layout in the final scene. "
-        "Compose a readable cinematic frame with the face and important action unobstructed. " 
+        "Compose a readable cinematic frame with the face and important action unobstructed. "
         "Do not add any unlisted person, creature, extra, crowd, silhouette or background face."
     )
 
