@@ -38,7 +38,7 @@ impl JobRegistry {
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn fail(&self,id:u64,error:String){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(error);j["result"]=json!({"error":j["message"]});j["finished"]=json!(chrono::Utc::now().timestamp());if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("Failed: {}",j["message"].as_str().unwrap_or("unknown error"))));}}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){let message=error;j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(message.clone());j["result"]=json!({"error":message});j["finished"]=json!(chrono::Utc::now().timestamp());if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("Failed: {message}")));}}}
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn cancel(&self,id:u64)->bool{
