@@ -12,6 +12,12 @@ use crate::{config::EngineConfig, effects, generation::{GenerateRequest, Generat
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History, jobs:JobRegistry }
 #[derive(Serialize)]
 struct Health { status:&'static str,engine:&'static str,version:&'static str,workers:usize }
+struct IdeaLease{history:History,id:Option<i64>,settled:bool}
+impl IdeaLease{
+ fn new(history:History,id:Option<i64>)->Self{Self{history,id,settled:false}}
+ fn complete(&mut self,video_id:i64){if let Some(id)=self.id{let _=self.history.link_idea(id,video_id);}self.settled=true;}
+}
+impl Drop for IdeaLease{fn drop(&mut self){if !self.settled{if let Some(id)=self.id{let _=self.history.release_idea(id);}}}}
 async fn require_studio_token(request: Request<Body>, next: Next)->Result<Response,(StatusCode,Json<Value>)>{
     let expected=std::env::var("STUDIO_TOKEN").unwrap_or_default();
     if !expected.is_empty() {
@@ -121,7 +127,7 @@ async fn learning(State(state):State<AppState>)->Json<Value>{
 }
 async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
-    match state.history.set_meta("learning_notes",Some(notes)){Ok(())=>Ok(Json(json!({"ok":true,"notes":notes}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+    match state.history.set_meta("learning_notes",Some(notes)){Ok(())=>{let payload=learning(State(state)).await;Ok(Json(json!({"ok":true,"notes":notes,"learning":payload.0})))},Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn channel(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.recent(1000).unwrap_or_default();
@@ -235,6 +241,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let (id,token)=state.jobs.create_with_input(kind,&topic,body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
+   let mut idea_lease=IdeaLease::new(history.clone(),body.get("_idea_id").and_then(Value::as_i64));
    let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
@@ -311,6 +318,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
           let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&project.script).unwrap_or_else(|_|"null".into())));
           let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
+          idea_lease.complete(video_id);
           jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings}));
          },
          Err(e)=>jobs.fail(id,format!("Video rendered but history save failed: {e:#}"))
@@ -501,6 +509,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
 async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let idea=state.history.take_next_idea().map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
  let Some(idea)=idea else{return Err((StatusCode::CONFLICT,Json(json!({"error":"The idea queue is empty"}))))};
+ body["_idea_id"]=json!(idea.id);
  body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
  body["style"]=json!(if idea.style.is_empty(){"auto"}else{&idea.style});
  match enqueue_make(State(state.clone()),Json(body)).await{
