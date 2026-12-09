@@ -7,7 +7,6 @@ import os
 import random
 import re
 import threading
-import time
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -54,7 +53,6 @@ def with_retries(
 ) -> T:
     """Call ``fn`` with exponential backoff + jitter. PermanentError is never retried."""
     for i in range(1, attempts + 1):
-        from .utils import CANCEL, Cancelled
         if CANCEL.is_set():
             raise Cancelled(label)
         try:
@@ -75,7 +73,7 @@ def with_retries(
             wait = base_delay * (2 ** (i - 1)) + random.uniform(0, 0.5)
             log.warning("%s attempt %d/%d failed: %s — retrying in %.1fs", label, i, attempts, redact(e), wait)
             if CANCEL.wait(wait):
-                raise Cancelled(label)
+                raise Cancelled(label) from None
     raise RuntimeError("unreachable")
 
 
