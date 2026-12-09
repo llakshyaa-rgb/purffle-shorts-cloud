@@ -267,7 +267,11 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
    let mut idea_lease=IdeaLease::new(history.clone(),body.get("_idea_id").and_then(Value::as_i64));
-   let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+   let permit=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   p=slots.acquire()=>p,
+  };
+  let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
@@ -364,7 +368,11 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let (id,token)=state.jobs.create_with_input("plan",&format!("Plan {count} ideas"),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
  tokio::spawn(async move{
-  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  let permit=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   p=slots.acquire()=>p,
+  };
+  let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
   jobs.update(id,"running",10,"research","Generating a varied idea slate");
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
@@ -453,7 +461,11 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
  let (id,token)=state.jobs.create_with_input("clip",&format!("Clip {source}"),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let media=state.media.clone();let config=state.config.clone();
  tokio::spawn(async move{
-  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  let permit=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   p=slots.acquire()=>p,
+  };
+  let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",5,"source","Preparing source video");
   let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
