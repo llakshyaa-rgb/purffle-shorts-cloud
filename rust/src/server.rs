@@ -188,9 +188,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       }
       if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
-      let out_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("videos");
+      let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
+      let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
-      let output=out_dir.join(format!("purffle-{id}.mp4"));
+      let output=out_dir.join("video.mp4");
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
        std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
@@ -301,7 +302,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let probe=tokio::process::Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(&input).output().await;
   let duration=match probe{Ok(o) if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),_=>0.0};
   if !duration.is_finite()||duration<2.0{jobs.fail(id,"Could not read source duration; install FFprobe and use a valid video".into());return;}
-  let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));\n  let out_dir=output_root.join("clips").join(format!("job-{id}"));
+  let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
+  let out_dir=output_root.join("clips").join(format!("job-{id}"));
   if let Err(e)=tokio::fs::create_dir_all(&out_dir).await{jobs.fail(id,e.to_string());return;}
   let clip_len=(duration/count as f64).min(45.0).max(2.0);
   let mut clips=Vec::new();
@@ -392,6 +394,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
     let history=History::open(&history_path)?;
     let asset_dir=config.cache_dir.join("visuals");
+    let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
     let jobs=JobRegistry::with_limit(config.worker_limit);
     let state=AppState{config,generation,speech,media,history,jobs};
     let app=Router::new()
@@ -435,7 +438,8 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
         .nest_service("/static", ServeDir::new("rust/web"))
-        .nest_service("/assets", ServeDir::new(asset_dir))\n        .nest_service("/files", ServeDir::new(output_dir))
+        .nest_service("/assets", ServeDir::new(asset_dir))
+        .nest_service("/files", ServeDir::new(output_dir))
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
