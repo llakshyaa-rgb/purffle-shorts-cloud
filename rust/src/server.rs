@@ -135,7 +135,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"topic or prompt is required"}))));}
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
- let seconds=body.get("duration").and_then(Value::as_u64).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
+ let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
  let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
  let (id,token)=state.jobs.create(kind,&topic);
  let jobs=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
@@ -161,20 +161,27 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
       jobs.update(id,"running",58,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
+      let shot_plan=director::direct(&project.script);
       for (index,scene) in project.script.scenes.iter().enumerate(){
        let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
-       scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:true,effect:String::new(),camera:if index%3==0{"push_in".into()}else if index%3==1{"pan_left".into()}else{"pan_right".into()}});
+       let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
+       scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:true,effect:String::new(),camera});
       }
       if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
       let out_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("videos");
       let _=tokio::fs::create_dir_all(&out_dir).await;
       let output=out_dir.join(format!("purffle-{id}.mp4"));
+      let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
+       let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
+       std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
+        .find(|p|p.extension().and_then(|x|x.to_str()).is_some_and(|x|["mp3","wav","m4a","aac","ogg"].contains(&x.to_ascii_lowercase().as_str())))
+      }else{None};
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
-       subtitles:None,music_path:None,music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
+       subtitles:None,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
        transition:"random".into(),transition_seconds:0.35,grade:body.get("grade").and_then(Value::as_str).unwrap_or("").into(),
-       ken_burns:true,title:None,watermark:None,progress_bar:false,voice_volume:1.0,music_ducking:false};
+       ken_burns:true,title:Some(project.script.title.clone()),watermark:None,progress_bar:true,voice_volume:1.0,music_ducking:true};
       match render_video(request).await{
        Ok(result)=>{
         let mut fields=serde_json::Map::new();

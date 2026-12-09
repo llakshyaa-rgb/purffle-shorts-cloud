@@ -78,9 +78,11 @@ impl GenerationEngine {
         script.save_atomic(&script_path)?;
         let mut visuals = Vec::new();
         let mut warnings = Vec::new();
+        let shot_plan = crate::director::direct(&script);
         if request.generate_visuals {
             for (index, scene) in script.scenes.iter().enumerate() {
-                let prompt = if scene.visual_prompt.trim().is_empty() { &scene.search_query } else { &scene.visual_prompt };
+                let directed = shot_plan.get(index).and_then(|v| v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
+                let prompt = if !directed.trim().is_empty() { directed } else if scene.visual_prompt.trim().is_empty() { &scene.search_query } else { &scene.visual_prompt };
                 if prompt.trim().is_empty() { continue; }
                 match self.generate_image(prompt, index + 1).await {
                     Ok(asset) => visuals.push(asset),
