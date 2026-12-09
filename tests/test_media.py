@@ -290,6 +290,7 @@ def test_scene_worker_count_adds_two_bounded_workers():
 def test_director_search_query_removes_opening_hook_boilerplate():
     query = M._director_search_query(
         "REAL-WORLD DOCUMENTARY FOOTAGE: OPENING HOOK FRAME: begin immediately on the clearest detail; "
-        "A therapist speaking with a patient in a quiet office. Natural lighting, portrait framing."
+        "no fade-in or empty establishing shot. A therapist speaking with a patient in a quiet office. "
+        "Natural lighting, portrait framing."
     )
     assert query.lower().startswith("a therapist speaking with a patient")
