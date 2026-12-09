@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import hashlib
-import copy
 import json
 import logging
 import os
@@ -707,7 +706,6 @@ class Studio:
 
             # Captions, visuals and rendering now use the measured final voice track.
             # The requested runtime has already been enforced above.
-            best_script, best_speech, best_total = script, speech, total
 
             chat = script.style == "chat"
             timeline = scene_timeline([sc.narration for sc in script.scenes], speech.words, total, s.language,
