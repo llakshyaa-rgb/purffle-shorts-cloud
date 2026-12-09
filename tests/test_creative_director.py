@@ -124,3 +124,15 @@ def test_abstract_beat_stays_gradient_after_fallback_mode_selection():
         "image_prompt": "",
     })()
     assert _fallback(scene, 1, "facts")["visual_mode"] == "gradient"
+
+
+
+def test_editorial_pass_varies_shot_grammar_and_adds_human_made_direction():
+    script = _script()
+    plan = direct(script, None)
+    assert plan[0]["edit_role"] == "establishing"
+    assert plan[1]["edit_role"] == "evidence_detail"
+    assert plan[0]["framing"] != plan[1]["framing"]
+    assert plan[0]["camera"] != plan[1]["camera"]
+    assert "HUMAN-MADE" in plan[0]["visual_prompt"]
+    assert "EDITOR'S SHOT PLAN" in plan[1]["visual_prompt"]
