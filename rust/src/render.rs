@@ -30,7 +30,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     }
     let output=PathBuf::from(&request.output_path);
     if let Some(parent)=output.parent(){tokio::fs::create_dir_all(parent).await?;}
-    let temp=output.with_extension("rendering.mp4");
+    let temp=output.with_extension(format!("{}.rendering.mp4",std::process::id()));
     let mut cmd=Command::new("ffmpeg");
     cmd.arg("-y");
     for scene in &request.scenes{
@@ -59,11 +59,15 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     }
     cmd.args(["-filter_complex",&filters.join(";")]);
     cmd.args(["-map",if request.subtitles.as_ref().is_some_and(|p|Path::new(p).is_file()){"[vfinal]"}else{"[vout]"}]);
-    cmd.args(["-map",if music_index.is_some(){"[aout]"}else{&format!("{audio_index}:a:0")}]);
+    let audio_map=if music_index.is_some(){"[aout]".to_owned()}else{format!("{audio_index}:a:0")};
+    cmd.args(["-map",audio_map.as_str()]);
     cmd.args(["-c:v","libx264","-preset","veryfast","-crf",&request.crf.min(35).to_string(),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"])
         .arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
     let output_result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
-    anyhow::ensure!(output_result.status.success(),"FFmpeg render failed: {}",String::from_utf8_lossy(&output_result.stderr).chars().rev().take(1800).collect::<String>().chars().rev().collect::<String>());
+    if !output_result.status.success() {
+        let _=tokio::fs::remove_file(&temp).await;
+        anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&output_result.stderr).chars().rev().take(1800).collect::<String>().chars().rev().collect::<String>());
+    }
     tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
     let metadata=tokio::fs::metadata(&output).await?;
     let duration=request.scenes.iter().map(|s|s.duration).sum();

@@ -1,4 +1,4 @@
-use axum::{Json, Router, extract::State, http::StatusCode, routing::{get, post}};
+use axum::{Json, Router, body::Body, extract::State, http::{Request, StatusCode}, middleware::{self, Next}, response::Response, routing::{get, post}};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
@@ -10,6 +10,14 @@ use crate::{config::EngineConfig, effects, generation::{GenerateRequest, Generat
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History }
 #[derive(Serialize)]
 struct Health { status:&'static str,engine:&'static str,version:&'static str,workers:usize }
+async fn require_studio_token(request: Request<Body>, next: Next)->Result<Response,(StatusCode,Json<Value>)>{
+    let expected=std::env::var("STUDIO_TOKEN").unwrap_or_default();
+    if !expected.is_empty() {
+        let supplied=request.headers().get("X-Studio-Token").and_then(|v|v.to_str().ok()).unwrap_or("");
+        if supplied != expected { return Err((StatusCode::FORBIDDEN,Json(json!({"error":"bad token"})))); }
+    }
+    Ok(next.run(request).await)
+}
 async fn studio_index()->axum::response::Html<String>{
     let html=include_str!("../web/index.html").replace("__TOKEN__", &std::env::var("STUDIO_TOKEN").unwrap_or_default()).replace("__VERSION__", VERSION);
     axum::response::Html(html)
@@ -124,6 +132,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
         .route("/api/ideas",get(list_ideas).post(add_idea))
         .route("/api/ideas/{id}",axum::routing::delete(delete_idea))
+        .route("/api/ideas/{id}/delete",post(delete_idea))
         .route("/api/learning",get(learning))
         .route("/api/learning/notes",post(save_learning))
         .route("/api/providers",get(provider_list))
@@ -135,6 +144,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
         .nest_service("/static", ServeDir::new("rust/web"))
+        .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
     let listener=TcpListener::bind(address).await?;
