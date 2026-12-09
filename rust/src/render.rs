@@ -21,17 +21,17 @@ pub struct RenderRequest {
     #[serde(default)] pub subtitles:Option<String>,
     #[serde(default)] pub music_path:Option<String>,
     #[serde(default)] pub music_volume:f32,
-    #[serde(default)] pub transition:String,
-    #[serde(default)] pub transition_seconds:f64,
+    #[serde(default="default_transition")] pub transition:String,
+    #[serde(default="default_transition_seconds")] pub transition_seconds:f64,
     #[serde(default)] pub grade:String,
-    #[serde(default)] pub ken_burns:bool,
+    #[serde(default="default_ken_burns")] pub ken_burns:bool,
     #[serde(default)] pub title:Option<String>,
     #[serde(default)] pub watermark:Option<String>,
     #[serde(default)] pub progress_bar:bool,
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
     #[serde(default)] pub music_ducking:bool,
 }
-fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0}
+fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
