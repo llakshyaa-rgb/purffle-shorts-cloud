@@ -26,7 +26,21 @@ async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
     (StatusCode::OK,Json(Health{status:"ok",engine:"rust",version:VERSION,workers:state.config.worker_limit}))
 }
 async fn info(State(state):State<AppState>)->Json<Value>{
-    Json(json!({"name":"PurffleShorts Studio","engine":"rust","version":VERSION,"status":"ready","workers":state.config.worker_limit,"settings":state.config.public_settings(),"history":state.history.stats().unwrap_or_default()}))
+    let rows=state.history.recent(5000).unwrap_or_default();
+    let by_status=state.history.stats().unwrap_or_default();
+    let pending_ideas=state.history.ideas("pending",10000).map(|v|v.len()).unwrap_or(0);
+    let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
+    let views=rows.iter().map(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)).sum::<i64>();
+    let llm_ok=providers::resolve_provider(&state.config).is_ok();
+    Json(json!({
+        "name":"PurffleShorts Studio","engine":"rust","version":VERSION,"status":"ready",
+        "workers":state.config.worker_limit,"settings":state.config.public_settings(),
+        "history":by_status,"counts":{"uploaded":uploaded,"scheduled":by_status.get("scheduled").and_then(Value::as_i64).unwrap_or(0),
+        "queued":by_status.get("queued").and_then(Value::as_i64).unwrap_or(0)},
+        "total":rows.len(),"views":views,"ideas":pending_ideas,"llm_ok":llm_ok,
+        "upload":false,"learn_from_stats":state.config.boolean("LEARN_FROM_STATS"),
+        "publish_to":state.config.list("PUBLISH_TO"),"privacy":state.config.string("PRIVACY").unwrap_or("private")
+    }))
 }
 async fn list_videos(State(state):State<AppState>)->Json<Value>{
     Json(json!({"videos":state.history.recent(100).unwrap_or_default()}))
@@ -52,15 +66,29 @@ async fn delete_idea(State(state):State<AppState>,axum::extract::Path(id):axum::
 }
 async fn learning(State(state):State<AppState>)->Json<Value>{
     let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
-    Json(json!({"notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS")}))
+    let rows=state.history.recent(1000).unwrap_or_default();
+    let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
+    let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
+    let with_retention=rows.iter().filter(|v|v.get("average_view_percentage").and_then(Value::as_f64).unwrap_or(0.0)>0.0).count();
+    Json(json!({"notes":notes,"manual_notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS"),
+        "tracked_videos":uploaded,"videos_with_stats":with_stats,"videos_with_retention":with_retention,
+        "mature_videos":with_stats,"stats_updated":0,"updated_at":null,"calibration":null}))
 }
 async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
     match state.history.set_meta("learning_notes",Some(notes)){Ok(())=>Ok(Json(json!({"ok":true,"notes":notes}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn channel(State(state):State<AppState>)->Json<Value>{
-    let stats=state.history.stats().unwrap_or_default();
-    Json(json!({"connected":false,"engine":"rust","history":stats,"message":"YouTube OAuth publishing and channel analytics are not yet wired into the Rust engine."}))
+    let rows=state.history.recent(1000).unwrap_or_default();
+    let report=crate::analytics::report(&rows);
+    let mut videos=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).cloned().collect::<Vec<_>>();
+    videos.sort_by(|a,b|b.get("views").and_then(Value::as_i64).unwrap_or(0).cmp(&a.get("views").and_then(Value::as_i64).unwrap_or(0)));
+    let by_style=report.get("styles").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().map(|v|json!({
+        "style":v.get("style").cloned().unwrap_or(json!("auto")),
+        "avg_views":v.get("average_views").cloned().unwrap_or(json!(0))
+    })).collect::<Vec<_>>();
+    Json(json!({"connected":false,"synced":null,"engine":"rust","videos":videos,"by_style":by_style,
+        "calibration":null,"message":"YouTube OAuth sync and publishing are not yet implemented in the Rust engine. Showing locally recorded upload metadata only."}))
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.recent(1000).unwrap_or_default();
@@ -69,7 +97,7 @@ async fn growth(State(state):State<AppState>)->Json<Value>{
 async fn stats(State(state):State<AppState>)->Json<Value>{
     Json(json!({"videos":state.history.recent(500).unwrap_or_default().len(),"by_status":state.history.stats().unwrap_or_default()}))
 }
-async fn jobs()->Json<Value>{Json(json!({"jobs":[],"active":null,"engine":"rust","message":"The Rust job queue API is not yet connected to the Studio worker."}))}
+async fn jobs()->Json<Value>{Json(json!([]))}
 async fn doctor(State(state):State<AppState>)->Json<Value>{
     let ffmpeg=std::process::Command::new("ffmpeg").arg("-version").output().ok();
     let ffmpeg_ok=ffmpeg.as_ref().map(|o|o.status.success()).unwrap_or(false);
