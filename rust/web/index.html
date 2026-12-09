@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="studio-token" content="__TOKEN__">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f2eee5">
+<title>PurffleShorts Studio</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/SchibstedGrotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/JetBrainsMono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="#create" aria-label="PurffleShorts Studio">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 48 48"><rect class="t" width="48" height="48" rx="10"/><path class="s" d="M14.5 9.5h6v29h-6a1.5 1.5 0 0 1-1.5-1.5V11a1.5 1.5 0 0 1 1.5-1.5z"/><path class="b" d="M20.5 9.5 37 19.25 20.5 29z"/></svg></span>
+      <span class="word"><b>Purffle<span>Shorts</span></b><small>Studio · v__VERSION__</small></span>
+    </a>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <a href="#create" data-view="create"><span class="ix">01</span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/></svg><span>Create</span></a>
+      <a href="#library" data-view="library"><span class="ix">02</span><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="5" height="9" rx=".8"/><rect x="9.5" y="4" width="5" height="9" rx=".8"/><rect x="15.5" y="4" width="5" height="9" rx=".8"/><path d="M3.5 17h17M3.5 20h10"/></svg><span>Library</span></a>
+      <a href="#queue" data-view="queue"><span class="ix">03</span><svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h9"/><path d="M16.5 15v5l4-2.5z" fill="currentColor"/></svg><span>Queue</span><em class="badge" id="qbadge" hidden></em></a>
+      <a href="#ideas" data-view="ideas"><span class="ix">04</span><svg viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="1.2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/></svg><span>Ideas</span><em class="badge soft" id="ibadge" hidden></em></a>
+      <a href="#clip" data-view="clip"><span class="ix">05</span><svg viewBox="0 0 24 24"><circle cx="6.5" cy="6.5" r="2.8"/><circle cx="6.5" cy="17.5" r="2.8"/><path d="M8.7 8.2 20 17.5M8.7 15.8 20 6.5"/></svg><span>Clip</span></a>
+      <a href="#channel" data-view="channel"><span class="ix">06</span><svg viewBox="0 0 24 24"><path d="M4 20h16M6.5 20v-6M11 20V8M15.5 20v-9M20 20V5"/></svg><span>Channel</span></a>
+      <a href="#growth" data-view="growth"><span class="ix">07</span><svg viewBox="0 0 24 24"><path d="M4 19.5h16M6.5 16l4-4 3 2 5-7"/><path d="M15 7h3.5v3.5"/></svg><span>Growth</span></a>
+      <a href="#learning" data-view="learning"><span class="ix">08</span><svg viewBox="0 0 24 24"><path d="M4 18l6.5-6.5M14 4v3M14 11v3M10 7.5h3M15 7.5h3M17.5 14.5l2 2"/><circle cx="14" cy="7.5" r="1.2" fill="currentColor"/></svg><span>Learning</span></a>
+      <a href="#system" data-view="system"><span class="ix">09</span><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>System</span></a>
+      <a href="#3d" data-view="3d"><span class="ix">10</span><svg viewBox="0 0 24 24"><path d="m12 2.8 8.5 4.7v9L12 21.2l-8.5-4.7v-9z"/><path d="m3.8 7.8 8.2 4.6 8.2-4.6M12 12.4v8.3"/></svg><span>3D Studio</span></a>
+    </nav>
+    <div class="side-foot">
+      <dl class="slate" id="status"></dl>
+      <div class="theme" role="group" aria-label="Theme"><button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="auto">Auto</button><button type="button" data-theme-set="dark">Dark</button></div>
+    </div>
+  </aside>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div class="drawer" id="drawer" hidden><div class="drawer-bg" data-close></div><section class="drawer-panel" role="dialog" aria-modal="true" aria-label="Details" id="drawer-panel"></section></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>
