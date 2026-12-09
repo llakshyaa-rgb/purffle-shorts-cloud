@@ -477,6 +477,29 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
   let actual=count.min((duration/5.0).floor().max(1.0) as usize);
   let clip_len=(duration/actual as f64).clamp(5.0,60.0);
+  jobs.update(id,"running",18,"analyse_scenes","Finding scene-change boundaries");
+  let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
+   .args(["-vf","select='gt(scene,0.25)',showinfo","-an","-f","null","-"]).output().await;
+  let mut scene_times=Vec::<f64>::new();
+  if let Ok(output)=scan{
+   for line in String::from_utf8_lossy(&output.stderr).lines(){
+    if let Some((_,tail))=line.split_once("pts_time:"){
+     if let Some(value)=tail.split_whitespace().next().and_then(|v|v.parse::<f64>().ok()){
+      if value.is_finite()&&value>=0.0&&value<duration{scene_times.push(value);}
+     }
+    }
+   }
+  }
+  scene_times.sort_by(f64::total_cmp);scene_times.dedup_by(|a,b|(*a-*b).abs()<0.25);
+  let mut chosen_starts=Vec::<f64>::new();
+  for index in 0..actual{
+   let base=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
+   let window=(duration/actual as f64*0.45).max(2.0);
+   let candidate=scene_times.iter().copied().filter(|t|(*t-base).abs()<=window&&chosen_starts.iter().all(|old|(*old-*t).abs()>=clip_len*0.65))
+    .min_by(|a,b|(*a-base).abs().total_cmp(&(*b-base).abs()));
+   chosen_starts.push(candidate.unwrap_or(base).clamp(0.0,(duration-clip_len).max(0.0)));
+  }
+  chosen_starts.sort_by(f64::total_cmp);
   let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
   let style=body.get("edit_style").and_then(Value::as_str).unwrap_or("auto");
   let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
@@ -484,7 +507,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let mut results=Vec::new();
   for index in 0..actual{
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-   let start=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
+   let start=chosen_starts.get(index).copied().unwrap_or(0.0);
    let clip_style=if style=="auto"{match index%3{0=>"cinematic",1=>"hype",_=>"manga"}}else{style};
    let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
    if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
@@ -538,7 +561,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":"uniform_segments","framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":"not_applied_to_preserve_audio_sync","notice":"Clips were sampled evenly; transcript/vision moment ranking and pause removal are not implemented in this Rust pass. Face-follow framing falls back to center crop. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":"not_applied_to_preserve_audio_sync","notice":"Clips use nearby scene-change boundaries when detected, with evenly spaced fallback. Transcript/vision semantic ranking and pause removal are not implemented in this Rust pass. Face-follow framing falls back to center crop. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }

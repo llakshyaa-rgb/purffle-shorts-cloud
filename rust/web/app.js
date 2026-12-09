@@ -1446,7 +1446,7 @@ function viewClip() {
   const c = Object.assign({ source: "", count: 3, crop: "center", edit_style: "auto", upload: false, brief: "", jump_cuts: true, zoom: true },
     store.get("clip", {}));
   $("#main").innerHTML = `
-  ${head("clip", "Clip a long video", "Create edited excerpts from a local video or supported public URL. The current Rust clipper samples evenly; transcript/vision moment ranking is not yet available.")}
+  ${head("clip", "Clip a long video", "Create edited excerpts from a local video or supported public URL. The Rust clipper uses scene-change boundaries where possible, with evenly spaced fallback. Transcript/vision semantic ranking is not yet available.")}
   <div class="create">
     <section class="card">${sh("01", "Source and edit")}
       <div class="field"><label>Video file or URL</label><input type="text" id="c-src" value="${esc(c.source)}" placeholder="/Users/me/Videos/podcast.mp4  or  https://…"><p class="hint">Use a local video path or a supported public video URL (yt-dlp). Private, DRM-protected or restricted streams may not work. Only clip videos you own or may reuse.</p></div>
@@ -1465,7 +1465,7 @@ function viewClip() {
     </section>
     <section class="card">${sh("02", "How it works")}<ol class="steps">
       <li><div><b>Read the video</b><small>Reads the source duration and divides it into the number of excerpts you selected.</small></div></li>
-      <li><div><b>Create evenly sampled excerpts</b><small>The current Rust engine does not yet run transcript/vision ranking. It samples evenly spaced excerpts and records that method in the job result rather than claiming AI-selected highlights.</small></div></li>
+      <li><div><b>Create evenly sampled excerpts</b><small>The Rust engine detects visual scene changes and prefers nearby boundaries, falling back to evenly spaced excerpts. It does not yet run transcript/vision semantic ranking.</small></div></li>
       <li><div><b>Edited in different looks</b><small>Auto mix rotates cinematic, vivid and monochrome looks. Choose one look or keep the mix.</small></div></li>
     </ol></section>
   </div>`;
