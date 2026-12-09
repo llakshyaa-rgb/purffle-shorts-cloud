@@ -150,7 +150,8 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
   let report=crate::analytics::report(&rows);
   let updated=chrono::Utc::now().to_rfc3339();
   let _=history.set_meta("learning_report",Some(&report.to_string()));
-  let _=history.set_meta("learning_report_updated_at",Some(&updated));\n  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","updated_at":updated,"report":report}));
+  let _=history.set_meta("learning_report_updated_at",Some(&updated));
+  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","updated_at":updated,"report":report}));
  });
  Json(json!({"job":id}))
 }
@@ -538,9 +539,15 @@ async fn render(State(_state):State<AppState>,Json(request):Json<RenderRequest>)
     match render_video(request).await { Ok(result)=>Ok(Json(json!(result))),Err(error)=>{tracing::error!("render failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))} }
 }
 async fn download_media(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
-    let url=v.get("url").and_then(Value::as_str).unwrap_or("");
-    let dir=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
-    match state.media.download(url,&dir).await {Ok(path)=>Ok(Json(json!({"ok":true,"path":path}))),Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))}
+ let url=v.get("url").and_then(Value::as_str).unwrap_or("").trim();
+ let dir=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
+ match state.media.download(url,&dir).await{
+  Ok(path)=>{
+   let name=path.file_name().and_then(|x|x.to_str()).unwrap_or("asset");
+   Ok(Json(json!({"ok":true,"path":path.display().to_string(),"url":format!("/files/assets/{name}"),"filename":name})))
+  },
+  Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))
+ }
 }
 async fn search_media(State(state):State<AppState>,Json(request):Json<MediaSearch>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.media.search(request).await{
