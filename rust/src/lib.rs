@@ -5,6 +5,7 @@ pub mod audience;
 pub mod cache;
 pub mod config;
 pub mod effects;
+pub mod director;
 pub mod generation;
 pub mod history;
 pub mod media;
