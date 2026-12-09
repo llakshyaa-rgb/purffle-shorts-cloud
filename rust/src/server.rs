@@ -54,6 +54,10 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
     let stats=state.history.stats().unwrap_or_default();
     Json(json!({"connected":false,"engine":"rust","history":stats,"message":"YouTube OAuth publishing and channel analytics are not yet wired into the Rust engine."}))
 }
+async fn growth(State(state):State<AppState>)->Json<Value>{
+    let rows=state.history.recent(1000).unwrap_or_default();
+    Json(crate::analytics::report(&rows))
+}
 async fn stats(State(state):State<AppState>)->Json<Value>{
     Json(json!({"videos":state.history.recent(500).unwrap_or_default().len(),"by_status":state.history.stats().unwrap_or_default()}))
 }
@@ -113,6 +117,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/options",get(provider_list))
         .route("/api/channel",get(channel))
         .route("/api/stats",get(stats))
+        .route("/api/growth",get(growth))
         .route("/api/jobs",get(jobs))
         .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
