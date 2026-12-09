@@ -487,6 +487,12 @@ def _director_search_query(image_prompt: str) -> str:
         flags=re.IGNORECASE,
     )
     prompt = re.sub(r"\bREUSABLE CHARACTER:.*$", "", prompt, flags=re.IGNORECASE | re.DOTALL)
+    prompt = re.sub(
+        r"^OPENING HOOK FRAME:.*?\\.\\s*",
+        "",
+        prompt,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
     # The director is instructed to put the actual subject/action first. Ignore style boilerplate
     # after the first sentence and trim very long descriptions to keep search queries useful.
     first_sentence = re.split(r"(?<=[.!?])\s+", prompt, maxsplit=1)[0]
@@ -1048,7 +1054,7 @@ class Visuals:
         # Use the scene's own query first, but keep the director's first concrete
         # subject/action phrase ahead of broad topic fallbacks. For opening-hook
         # boilerplate, _director_search_query returns an empty value and is skipped.
-        for q in (query, simplify_query(query), directed_query, simplify_query(topic), topic):
+        for q in (directed_query, query, simplify_query(query), simplify_query(topic), topic):
             q = (q or "").strip()
             if q and q.lower() not in [x.lower() for x in queries]:
                 queries.append(q)
