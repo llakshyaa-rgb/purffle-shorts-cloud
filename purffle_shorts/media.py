@@ -1224,7 +1224,7 @@ class Visuals:
                 for index, (q, p, need) in ordered
             }
             try:
-                for done, _future in enumerate(concurrent.futures.as_completed(futs), 1):
+                for done, future in enumerate(concurrent.futures.as_completed(futs), 1):
                     check_cancel()
                     if progress:
                         progress(done / len(futs))
