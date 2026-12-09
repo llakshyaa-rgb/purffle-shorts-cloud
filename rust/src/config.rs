@@ -60,7 +60,7 @@ where
     T::Err: std::fmt::Display,
 {
     match env::var(key) {
-        Ok(value) => value.parse().with_context(|| format!("{key} must be a valid number")),
+        Ok(value) => value.parse::<T>().map_err(|e| anyhow::anyhow!("{key} must be a valid number: {e}")),
         Err(_) => Ok(default),
     }
 }

@@ -24,7 +24,6 @@ impl ProviderClient {
             .timeout(timeout)
             .pool_max_idle_per_host(max_idle_per_host.max(2))
             .tcp_keepalive(Duration::from_secs(30))
-            .http2_adaptive_window(true)
             .build()?;
         Ok(Self { client })
     }

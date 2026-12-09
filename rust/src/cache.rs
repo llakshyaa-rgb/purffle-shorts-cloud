@@ -41,7 +41,7 @@ impl ContentCache {
         drop(file);
         match fs::rename(&temp, &target).await {
             Ok(()) => Ok(target),
-            Err(e) if target.exists() => { let _ = fs::remove_file(&temp).await; Ok(target) },
+            Err(_e) if target.exists() => { let _ = fs::remove_file(&temp).await; Ok(target) },
             Err(e) => { let _ = fs::remove_file(&temp).await; Err(e).context("atomic cache write failed") },
         }
     }
