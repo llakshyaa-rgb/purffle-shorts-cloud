@@ -244,15 +244,17 @@ def _choose_reel_treatment(script: Script) -> tuple[str, str]:
 def _editorial_pass(script: Script, plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Add a lightweight editor's shot rhythm without extra model calls or hard validation."""
     roles = (
+        ("hook", "close_up", "three_quarter", "portrait_85mm",
+         "open directly on the specific subject or action already in progress"),
         ("establishing", "wide", "eye_level", "wide_24mm",
          "establish the real location and spatial context with a naturally composed frame"),
         ("action", "medium", "three_quarter", "standard_35mm",
          "show the specific physical action in progress, with believable body mechanics"),
-        ("evidence_detail", "close_up", "profile", "macro_100mm",
+        ("evidence_detail", "insert", "profile", "macro_100mm",
          "cut to the actual detail or evidence that supports this spoken beat"),
         ("human_reaction", "medium_close", "eye_level", "portrait_85mm",
          "show a candid human reaction only if a person is genuinely part of this beat"),
-        ("payoff", "insert", "high", "natural_50mm",
+        ("payoff", "top_down", "high", "natural_50mm",
          "show the consequence, result or revealing detail rather than another broad topic shot"),
     )
     previous_frame = ""
@@ -262,7 +264,7 @@ def _editorial_pass(script: Script, plan: list[dict[str, Any]]) -> list[dict[str
         narration = str(getattr(scene, "narration", "") or "")
         query = str(getattr(scene, "search_query", "") or "")
         words = set(re.findall(r"[a-z]+", f"{narration} {query}".lower()))
-        if words & {"connects", "signals", "sends", "pathway", "flows", "moves", "causes", "mechanism", "process"}:
+        if words & {"connects", "signals", "sends", "pathway", "flows", "moves", "moving", "pulls", "motion", "causes", "mechanism", "process"}:
             role_index = 2
         elif words & {"person", "people", "talks", "said", "felt", "feels", "reacts", "therapy", "patient"}:
             role_index = 3
