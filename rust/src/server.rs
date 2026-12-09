@@ -4,12 +4,13 @@ use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
-use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, providers, VERSION};
+use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, providers, VERSION};
 
 #[derive(Clone)]
 struct AppState {
     config: Arc<EngineConfig>,
     generation: GenerationEngine,
+    speech: SpeechEngine,
 }
 
 #[derive(Serialize)]
@@ -55,7 +56,7 @@ pub async fn serve(host: &str, port: u16, config: EngineConfig) -> anyhow::Resul
         .route("/health", get(health))
         .route("/api/providers", get(provider_list))
         .route("/api/effects", get(effect_list))
-        .route("/api/generate", post(generate))
+        .route("/api/generate", post(generate))\n        .route("/api/tts", post(synthesize))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
     let listener = TcpListener::bind(address).await?;
