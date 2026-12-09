@@ -3,13 +3,17 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
-use tower_http::trace::TraceLayer;
+use tower_http::{trace::TraceLayer, services::ServeDir};
 use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,render as render_video}, providers, VERSION};
 
 #[derive(Clone)]
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient }
 #[derive(Serialize)]
 struct Health { status:&'static str,engine:&'static str,version:&'static str,workers:usize }
+async fn studio_index()->axum::response::Html<String>{
+    let html=include_str!("../web/index.html").replace("__TOKEN__", &std::env::var("STUDIO_TOKEN").unwrap_or_default()).replace("__VERSION__", VERSION);
+    axum::response::Html(html)
+}
 async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
     (StatusCode::OK,Json(Health{status:"ok",engine:"rust",version:VERSION,workers:state.config.worker_limit}))
 }
@@ -49,6 +53,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let media=MediaClient::new(config.http_timeout())?;
     let state=AppState{config,generation,speech,media};
     let app=Router::new()
+        .route("/",get(studio_index))
         .route("/health",get(health))
         .route("/api/providers",get(provider_list))
         .route("/api/effects",get(effect_list))
@@ -57,6 +62,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/media/search",post(search_media)) 
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
+        .nest_service("/static", ServeDir::new("rust/web"))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
     let listener=TcpListener::bind(address).await?;
