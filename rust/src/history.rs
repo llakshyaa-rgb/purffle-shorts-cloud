@@ -1,56 +1,198 @@
-//! SQLite-backed persistent history, topic/media de-duplication and idea queue.
+//! SQLite history with the same durable records and queue operations as Purffle's
+//! production history layer. A single connection is protected by a mutex; WAL
+//! permits external read-only inspection while writes are serialized.
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
-use std::{path::Path, sync::{Arc, Mutex}};
 use chrono::Utc;
+use rusqlite::{params, Connection, OptionalExtension, types::ValueRef};
+use serde_json::{Map, Value, json};
+use std::{collections::HashSet, path::Path, sync::{Arc, Mutex}};
 
 #[derive(Clone)]
 pub struct History { db: Arc<Mutex<Connection>> }
+
 #[derive(Clone, Debug)]
 pub struct Idea { pub id: i64, pub subject: String, pub style: String, pub notes: String }
+
+const VIDEO_COLUMNS: &[&str] = &[
+ "created_at","subject","source","topic","style","language","title","description","tags",
+ "folder","video_path","duration","llm","voice","status","youtube_id","publish_at","uploaded_at",
+ "error","score","parent_id","views","likes","comments","stats_at","approval_status",
+ "mature_tone","approved_at","average_view_duration","average_view_percentage","estimated_minutes_watched"
+];
+const VIDEO_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS videos(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,subject TEXT,source TEXT,topic TEXT,style TEXT,
+ language TEXT,title TEXT,description TEXT,tags TEXT,folder TEXT,video_path TEXT,duration REAL,llm TEXT,voice TEXT,
+ status TEXT NOT NULL,youtube_id TEXT,publish_at TEXT,uploaded_at TEXT,error TEXT,score INTEGER,parent_id INTEGER,
+ views INTEGER,likes INTEGER,comments INTEGER,stats_at TEXT,approval_status TEXT NOT NULL DEFAULT 'pending',
+ mature_tone INTEGER NOT NULL DEFAULT 0,approved_at TEXT,average_view_duration REAL,
+ average_view_percentage REAL,estimated_minutes_watched REAL);
+ CREATE TABLE IF NOT EXISTS media_used(key TEXT PRIMARY KEY,used_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS topics_used(key TEXT PRIMARY KEY,used_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS ideas(id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,subject TEXT NOT NULL,
+ style TEXT,notes TEXT,status TEXT NOT NULL DEFAULT 'pending',used_at TEXT,video_id INTEGER);
+ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS videos_status ON videos(status);
+ CREATE INDEX IF NOT EXISTS videos_youtube_id ON videos(youtube_id);
+ CREATE INDEX IF NOT EXISTS videos_uploaded_at ON videos(uploaded_at);
+ CREATE INDEX IF NOT EXISTS ideas_status ON ideas(status,id);";
+
 impl History {
- pub fn open(path: &Path) -> Result<Self> {
+ pub fn open(path:&Path)->Result<Self>{
   if let Some(parent)=path.parent(){std::fs::create_dir_all(parent)?;}
   let db=Connection::open(path).with_context(||format!("open history database {}",path.display()))?;
-  db.busy_timeout(std::time::Duration::from_secs(10))?;
+  db.busy_timeout(std::time::Duration::from_secs(30))?;
   db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
-  db.execute_batch("CREATE TABLE IF NOT EXISTS videos(id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,subject TEXT,source TEXT,topic TEXT,style TEXT,language TEXT,title TEXT,description TEXT,tags TEXT,folder TEXT,video_path TEXT,duration REAL,llm TEXT,voice TEXT,status TEXT NOT NULL,youtube_id TEXT,publish_at TEXT,uploaded_at TEXT,error TEXT);
-  CREATE TABLE IF NOT EXISTS media_used(key TEXT PRIMARY KEY,used_at TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS topics_used(key TEXT PRIMARY KEY,used_at TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS ideas(id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,subject TEXT NOT NULL,style TEXT,notes TEXT,status TEXT NOT NULL DEFAULT 'pending',used_at TEXT,video_id INTEGER);
-  CREATE INDEX IF NOT EXISTS ideas_pending_idx ON ideas(status,id);
-  CREATE TABLE IF NOT EXISTS view_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,video_id INTEGER NOT NULL,recorded_at TEXT NOT NULL,views INTEGER NOT NULL,likes INTEGER NOT NULL,comments INTEGER NOT NULL,average_view_duration REAL,average_view_percentage REAL);")?;
+  db.execute_batch(VIDEO_SCHEMA)?;
+  // Upgrade databases created by earlier Rust builds without losing history.
+  let mut stmt=db.prepare("PRAGMA table_info(videos)")?;
+  let existing:HashSet<String>=stmt.query_map([],|r|r.get::<_,String>(1))?.collect::<rusqlite::Result<_>>()?;
+  for (name,kind) in [
+   ("score","INTEGER"),("parent_id","INTEGER"),("views","INTEGER"),("likes","INTEGER"),("comments","INTEGER"),
+   ("stats_at","TEXT"),("approval_status","TEXT NOT NULL DEFAULT 'pending'"),("mature_tone","INTEGER NOT NULL DEFAULT 0"),
+   ("approved_at","TEXT"),("average_view_duration","REAL"),("average_view_percentage","REAL"),("estimated_minutes_watched","REAL")
+  ] { if !existing.contains(name){db.execute_batch(&format!("ALTER TABLE videos ADD COLUMN {name} {kind}"))?;} }
   Ok(Self{db:Arc::new(Mutex::new(db))})
  }
- pub fn add_idea(&self, subject:&str, style:&str, notes:&str)->Result<i64>{
-  let db=self.db.lock().map_err(|_|anyhow::anyhow!("history lock poisoned"))?;
-  db.execute("INSERT INTO ideas(created_at,subject,style,notes,status) VALUES(?1,?2,?3,?4,'pending')",
-   params![Utc::now().to_rfc3339(),subject,style,notes])?; Ok(db.last_insert_rowid())
+ fn lock(&self)->Result<std::sync::MutexGuard<'_,Connection>>{
+  self.db.lock().map_err(|_|anyhow::anyhow!("history database lock poisoned"))
+ }
+ pub fn add_video(&self,fields:&Map<String,Value>)->Result<i64>{
+  let mut cols=Vec::new();let mut vals=Vec::new();
+  for (k,v) in fields {anyhow::ensure!(VIDEO_COLUMNS.contains(&k.as_str()),"unknown video field: {k}");cols.push(k.clone());vals.push(v.clone());}
+  if !fields.contains_key("created_at"){cols.push("created_at".into());vals.push(json!(now_iso()));}
+  let marks=vec!["?";cols.len()].join(",");
+  let sql=format!("INSERT INTO videos({}) VALUES({marks})",cols.join(","));
+  let db=self.lock()?;let mut q=db.prepare(&sql)?;
+  let params:Vec<rusqlite::types::Value>=vals.iter().map(json_to_sql).collect();
+  q.execute(rusqlite::params_from_iter(params))?;Ok(db.last_insert_rowid())
+ }
+ pub fn update_video(&self,id:i64,fields:&Map<String,Value>)->Result<()>{
+  if fields.is_empty(){return Ok(());}
+  let mut sets=Vec::new();let mut vals=Vec::new();
+  for(k,v)in fields{anyhow::ensure!(VIDEO_COLUMNS.contains(&k.as_str()),"unknown video field: {k}");sets.push(format!("{k}=?"));vals.push(json_to_sql(v));}
+  vals.push(rusqlite::types::Value::Integer(id));
+  let db=self.lock()?;db.execute(&format!("UPDATE videos SET {} WHERE id=?",sets.join(",")),rusqlite::params_from_iter(vals))?;Ok(())
+ }
+ pub fn get_video(&self,id:i64)->Result<Option<Value>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT * FROM videos WHERE id=?")?;
+  let mut rows=q.query([id])?;Ok(rows.next()?.map(row_json).transpose()?)
+ }
+ pub fn recent(&self,limit:usize)->Result<Vec<Value>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT * FROM videos ORDER BY id DESC LIMIT ?")?;
+  let rows=q.query_map([limit as i64],row_json)?;Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+ }
+ pub fn delete_video(&self,id:i64)->Result<()>{self.lock()?.execute("DELETE FROM videos WHERE id=?",[id])?;Ok(())}
+ pub fn set_approval(&self,id:i64,approved:bool)->Result<()>{
+  self.lock()?.execute("UPDATE videos SET approval_status=?1,approved_at=?2 WHERE id=?3",
+   params![if approved{"approved"}else{"pending"},if approved{Some(now_iso())}else{None},id])?;Ok(())
+ }
+ pub fn set_publish_at(&self,id:i64,value:Option<&str>)->Result<()>{
+  self.lock()?.execute("UPDATE videos SET publish_at=?1 WHERE id=?2",params![value,id])?;Ok(())
+ }
+ pub fn recent_titles(&self,limit:usize)->Result<Vec<String>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT title FROM videos WHERE title IS NOT NULL ORDER BY id DESC LIMIT ?")?;
+  Ok(q.query_map([limit as i64],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?)
+ }
+ pub fn pending_uploads(&self,statuses:&[&str])->Result<Vec<Value>>{
+  if statuses.is_empty(){return Ok(Vec::new());}
+  let marks=vec!["?";statuses.len()].join(",");
+  let sql=format!("SELECT * FROM videos WHERE status IN ({marks}) AND video_path IS NOT NULL ORDER BY id");
+  let db=self.lock()?;let mut q=db.prepare(&sql)?;
+  let rows=q.query_map(rusqlite::params_from_iter(statuses.iter()),row_json)?;
+  Ok(rows.collect::<rusqlite::Result<_>>()?)
+ }
+ pub fn uploads_since(&self,since:&str)->Result<i64>{
+  Ok(self.lock()?.query_row("SELECT COUNT(*) FROM videos WHERE uploaded_at>=?",[since],|r|r.get(0))?)
+ }
+ pub fn scheduled_times(&self)->Result<Vec<String>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT publish_at FROM videos WHERE publish_at IS NOT NULL AND status IN ('rendered','queued','scheduled','failed')")?;
+  Ok(q.query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?)
+ }
+ pub fn stats(&self)->Result<Map<String,Value>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT status,COUNT(*) FROM videos GROUP BY status")?;
+  let mut out=Map::new();for row in q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?{let(k,v)=row?;out.insert(k,json!(v));}Ok(out)
+ }
+ pub fn live_video_ids(&self,limit:usize)->Result<Vec<String>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT youtube_id FROM videos WHERE youtube_id IS NOT NULL ORDER BY id DESC LIMIT ?")?;
+  Ok(q.query_map([limit as i64],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?)
+ }
+ pub fn set_stats(&self,id:&str,views:i64,likes:i64,comments:i64)->Result<()>{
+  self.lock()?.execute("UPDATE videos SET views=?1,likes=?2,comments=?3,stats_at=?4 WHERE youtube_id=?5",
+   params![views,likes,comments,now_iso(),id])?;Ok(())
+ }
+ pub fn set_retention(&self,id:&str,duration:Option<f64>,percentage:Option<f64>,minutes:Option<f64>)->Result<()>{
+  self.lock()?.execute("UPDATE videos SET average_view_duration=?1,average_view_percentage=?2,estimated_minutes_watched=?3 WHERE youtube_id=?4",
+   params![duration,percentage,minutes,id])?;Ok(())
+ }
+ pub fn add_idea(&self,subject:&str,style:&str,notes:&str)->Result<i64>{
+  let db=self.lock()?;db.execute("INSERT INTO ideas(created_at,subject,style,notes,status) VALUES(?1,?2,?3,?4,'pending')",
+   params![now_iso(),subject.trim(),if style.is_empty(){None}else{Some(style)},if notes.is_empty(){None}else{Some(notes)}])?;
+  Ok(db.last_insert_rowid())
  }
  pub fn ideas(&self,status:&str,limit:usize)->Result<Vec<Idea>>{
-  let db=self.db.lock().map_err(|_|anyhow::anyhow!("history lock poisoned"))?;
-  let mut q=db.prepare("SELECT id,subject,COALESCE(style,''),COALESCE(notes,'') FROM ideas WHERE status=?1 ORDER BY id LIMIT ?2")?;
-  let rows=q.query_map(params![status,limit as i64],|r|Ok(Idea{id:r.get(0)?,subject:r.get(1)?,style:r.get(2)?,notes:r.get(3)?}))?;
-  Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+  let db=self.lock()?;let mut q=db.prepare("SELECT id,subject,COALESCE(style,''),COALESCE(notes,'') FROM ideas WHERE status=? ORDER BY id LIMIT ?")?;
+  Ok(q.query_map(params![status,limit as i64],|r|Ok(Idea{id:r.get(0)?,subject:r.get(1)?,style:r.get(2)?,notes:r.get(3)?}))?.collect::<rusqlite::Result<_>>()?)
  }
  pub fn take_next_idea(&self)->Result<Option<Idea>>{
-  let mut db=self.db.lock().map_err(|_|anyhow::anyhow!("history lock poisoned"))?;
-  let tx=db.transaction()?;
-  let row=tx.query_row("SELECT id,subject,COALESCE(style,''),COALESCE(notes,'') FROM ideas WHERE status='pending' ORDER BY id LIMIT 1",
-   [],|r|Ok(Idea{id:r.get(0)?,subject:r.get(1)?,style:r.get(2)?,notes:r.get(3)?})).optional()?;
-  if let Some(ref idea)=row {tx.execute("UPDATE ideas SET status='used',used_at=?1 WHERE id=?2",params![Utc::now().to_rfc3339(),idea.id])?;}
-  tx.commit()?; Ok(row)
+  let mut db=self.lock()?;let tx=db.transaction()?;
+  let row=tx.query_row("SELECT id,subject,COALESCE(style,''),COALESCE(notes,'') FROM ideas WHERE status='pending' ORDER BY id LIMIT 1",[],
+   |r|Ok(Idea{id:r.get(0)?,subject:r.get(1)?,style:r.get(2)?,notes:r.get(3)?})).optional()?;
+  if let Some(ref i)=row{tx.execute("UPDATE ideas SET status='used',used_at=?1 WHERE id=?2",params![now_iso(),i.id])?;}
+  tx.commit()?;Ok(row)
  }
- pub fn mark_topic_used(&self,key:&str)->Result<bool>{
-  let db=self.db.lock().map_err(|_|anyhow::anyhow!("history lock poisoned"))?;
-  Ok(db.execute("INSERT OR IGNORE INTO topics_used(key,used_at) VALUES(?1,?2)",params![key.to_lowercase(),Utc::now().to_rfc3339()])?==1)
- }
- pub fn topic_used(&self,key:&str)->Result<bool>{
-  let db=self.db.lock().map_err(|_|anyhow::anyhow!("history lock poisoned"))?;
-  Ok(db.query_row("SELECT 1 FROM topics_used WHERE key=?1",[key.to_lowercase()],|r|r.get::<_,i32>(0)).optional()?.is_some())
+ pub fn link_idea(&self,idea:i64,video:i64)->Result<()>{self.lock()?.execute("UPDATE ideas SET video_id=?1 WHERE id=?2",params![video,idea])?;Ok(())}
+ pub fn release_idea(&self,idea:i64)->Result<()>{self.lock()?.execute("UPDATE ideas SET status='pending',used_at=NULL WHERE id=?1",[idea])?;Ok(())}
+ pub fn delete_idea(&self,idea:i64)->Result<()>{self.lock()?.execute("DELETE FROM ideas WHERE id=?1",[idea])?;Ok(())}
+ pub fn used_media(&self)->Result<HashSet<String>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT key FROM media_used")?;
+  Ok(q.query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?)
  }
  pub fn mark_media_used(&self,key:&str)->Result<bool>{
-  let db=self.db.lock().map_err(|_|anyhow::anyhow!("history lock poisoned"))?;
-  Ok(db.execute("INSERT OR IGNORE INTO media_used(key,used_at) VALUES(?1,?2)",params![key,Utc::now().to_rfc3339()])?==1)
+  Ok(self.lock()?.execute("INSERT OR IGNORE INTO media_used(key,used_at) VALUES(?1,?2)",params![key,now_iso()])?==1)
+ }
+ pub fn mark_media(&self,keys:&[String])->Result<()>{
+  let mut db=self.lock()?;let tx=db.transaction()?;let ts=now_iso();
+  for key in keys{tx.execute("INSERT OR IGNORE INTO media_used(key,used_at) VALUES(?1,?2)",params![key,ts])?;}tx.commit()?;Ok(())
+ }
+ pub fn topic_used(&self,key:&str)->Result<bool>{
+  Ok(self.lock()?.query_row("SELECT 1 FROM topics_used WHERE key=?1",[key.to_lowercase()],|r|r.get::<_,i32>(0)).optional()?.is_some())
+ }
+ pub fn mark_topic_used(&self,key:&str)->Result<bool>{
+  Ok(self.lock()?.execute("INSERT OR IGNORE INTO topics_used(key,used_at) VALUES(?1,?2)",params![key.to_lowercase(),now_iso()])?==1)
+ }
+ pub fn get_meta(&self,key:&str)->Result<Option<String>>{
+  Ok(self.lock()?.query_row("SELECT value FROM meta WHERE key=?1",[key],|r|r.get(0)).optional()?)
+ }
+ pub fn set_meta(&self,key:&str,value:Option<&str>)->Result<()>{
+  let db=self.lock()?;if let Some(v)=value{db.execute("INSERT INTO meta(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",params![key,v,now_iso()])?;}
+  else{db.execute("DELETE FROM meta WHERE key=?1",[key])?;}Ok(())
+ }
+}
+fn now_iso()->String{Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true)}
+fn json_to_sql(v:&Value)->rusqlite::types::Value{
+ use rusqlite::types::Value as S;
+ match v{Value::Null=>S::Null,Value::Bool(b)=>S::Integer(i64::from(*b)),Value::Number(n)=>n.as_i64().map(S::Integer).or_else(||n.as_f64().map(S::Real)).unwrap_or(S::Null),Value::String(s)=>S::Text(s.clone()),_=>S::Text(v.to_string())}
+}
+fn row_json(row:&rusqlite::Row<'_>)->rusqlite::Result<Value>{
+ let mut obj=Map::new();let st=row.as_ref();
+ for i in 0..st.column_count(){
+  let name=st.column_name(i)?.to_owned();
+  let value=match row.get_ref(i)?{
+   ValueRef::Null=>Value::Null,ValueRef::Integer(n)=>json!(n),ValueRef::Real(n)=>json!(n),
+   ValueRef::Text(s)=>Value::String(String::from_utf8_lossy(s).into_owned()),ValueRef::Blob(b)=>Value::String(format!("[{} bytes]",b.len()))
+  };obj.insert(name,value);
+ }Ok(Value::Object(obj))
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]fn opens_and_persists_full_history_schema(){
+  let p=std::env::temp_dir().join(format!("purffle-history-{}.db",std::process::id()));
+  let h=History::open(&p).unwrap();let id=h.add_idea("test idea","story","notes").unwrap();
+  assert_eq!(h.ideas("pending",10).unwrap()[0].id,id);
+  let idea=h.take_next_idea().unwrap().unwrap();assert_eq!(idea.subject,"test idea");
+  assert!(h.topic_used("not-yet").is_ok());
+  drop(h);let _=std::fs::remove_file(&p);let _=std::fs::remove_file(p.with_extension("db-wal"));let _=std::fs::remove_file(p.with_extension("db-shm"));
  }
 }
