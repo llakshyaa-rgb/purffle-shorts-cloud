@@ -4,6 +4,7 @@ pub mod audience;
 pub mod cache;
 pub mod config;
 pub mod effects;
+pub mod generation;
 pub mod history;
 pub mod image_router;
 pub mod jobs;
