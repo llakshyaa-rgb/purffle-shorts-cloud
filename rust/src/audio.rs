@@ -2,9 +2,9 @@
 //! Supports OpenAI, ElevenLabs, local espeak-ng, and silent timing tracks.
 //! Audio is written atomically; optional local ffmpeg concatenates speaker lines.
 use anyhow::{Context, Result};
-use reqwest::{header, Client};
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::{path::{Path, PathBuf}, process::Stdio, time::Duration};
 use tokio::{fs, process::Command};
 use crate::{config::EngineConfig, story::ScriptDocument, timing::{estimate_timings, tokenize, Word}};
