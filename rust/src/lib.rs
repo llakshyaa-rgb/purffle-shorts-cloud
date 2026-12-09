@@ -6,5 +6,6 @@ pub mod jobs;
 pub mod process;
 pub mod providers;
 pub mod server;
+pub mod timing;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
