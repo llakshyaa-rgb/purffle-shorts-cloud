@@ -54,3 +54,107 @@ impl ProviderClient {
             .filter(|s| !s.trim().is_empty()).context("provider returned an empty completion")
     }
 }
+
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind { OpenAiCompatible, Anthropic, Cloudflare }
+
+#[derive(Clone, Copy, Debug)]
+pub struct ProviderPreset {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub base_url: &'static str,
+    pub key_envs: &'static [&'static str],
+    pub default_model: &'static str,
+    pub kind: ProviderKind,
+    pub local: bool,
+}
+
+pub const PRESETS: &[ProviderPreset] = &[
+    ProviderPreset{name:"openai",label:"OpenAI (GPT)",base_url:"https://api.openai.com/v1",key_envs:&["OPENAI_API_KEY"],default_model:"gpt-4o-mini",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"anthropic",label:"Anthropic (Claude)",base_url:"https://api.anthropic.com",key_envs:&["ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN"],default_model:"claude-opus-5-5",kind:ProviderKind::Anthropic,local:false},
+    ProviderPreset{name:"gemini",label:"Google Gemini",base_url:"https://generativelanguage.googleapis.com/v1beta/openai",key_envs:&["GEMINI_API_KEY","GOOGLE_API_KEY"],default_model:"gemini-2.5-flash",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"cloudflare_gemma",label:"Cloudflare Workers AI (Gemma)",base_url:"",key_envs:&["CLOUDFLARE_API_TOKEN"],default_model:"@cf/google/gemma-4-26b-a4b-it",kind:ProviderKind::Cloudflare,local:false},
+    ProviderPreset{name:"cloudflare_glm",label:"Cloudflare Workers AI (GLM)",base_url:"",key_envs:&["CLOUDFLARE_API_TOKEN"],default_model:"@cf/zai-org/glm-4.7-flash",kind:ProviderKind::Cloudflare,local:false},
+    ProviderPreset{name:"cloudflare_gpt_oss",label:"Cloudflare Workers AI (GPT-OSS)",base_url:"",key_envs:&["CLOUDFLARE_API_TOKEN"],default_model:"@cf/openai/gpt-oss-20b",kind:ProviderKind::Cloudflare,local:false},
+    ProviderPreset{name:"cloudflare_llama",label:"Cloudflare Workers AI (Llama)",base_url:"",key_envs:&["CLOUDFLARE_API_TOKEN"],default_model:"@cf/meta/llama-4-scout-17b-16e-instruct",kind:ProviderKind::Cloudflare,local:false},
+    ProviderPreset{name:"groq",label:"Groq",base_url:"https://api.groq.com/openai/v1",key_envs:&["GROQ_API_KEY"],default_model:"llama-3.3-70b-versatile",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"apinex",label:"APInex",base_url:"https://api.apinex.bond/v1",key_envs:&["APINEX_API_KEY"],default_model:"free/deepseek-v4.1-flash",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"deepseek",label:"DeepSeek",base_url:"https://api.deepseek.com/v1",key_envs:&["DEEPSEEK_API_KEY"],default_model:"deepseek-chat",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"mistral",label:"Mistral",base_url:"https://api.mistral.ai/v1",key_envs:&["MISTRAL_API_KEY"],default_model:"mistral-small-latest",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"together",label:"Together AI",base_url:"https://api.together.xyz/v1",key_envs:&["TOGETHER_API_KEY"],default_model:"meta-llama/Llama-3.3-70B-Instruct-Turbo",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"xai",label:"xAI (Grok)",base_url:"https://api.x.ai/v1",key_envs:&["XAI_API_KEY"],default_model:"grok-3-mini",kind:ProviderKind::OpenAiCompatible,local:false},
+    ProviderPreset{name:"ollama",label:"Ollama (local)",base_url:"http://localhost:11434/v1",key_envs:&[],default_model:"llama3.1",kind:ProviderKind::OpenAiCompatible,local:true},
+    ProviderPreset{name:"lmstudio",label:"LM Studio (local)",base_url:"http://localhost:1234/v1",key_envs:&[],default_model:"local-model",kind:ProviderKind::OpenAiCompatible,local:true},
+    ProviderPreset{name:"custom",label:"Custom OpenAI-compatible endpoint",base_url:"",key_envs:&["LLM_API_KEY"],default_model:"",kind:ProviderKind::OpenAiCompatible,local:false},
+];
+
+pub const AUTO_ORDER: &[&str] = &["cloudflare_gemma","cloudflare_glm","cloudflare_gpt_oss","cloudflare_llama","openai","anthropic","gemini","groq","apinex","deepseek","mistral","together","xai"];
+
+#[derive(Clone, Debug)]
+pub struct ResolvedProvider {
+    pub name: String,
+    pub model: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub kind: ProviderKind,
+}
+
+pub fn resolve_provider(config: &crate::config::EngineConfig) -> anyhow::Result<ResolvedProvider> {
+    let requested = config.string("LLM_PROVIDER").unwrap_or("auto").to_ascii_lowercase();
+    let custom_url = config.string("LLM_BASE_URL").unwrap_or("").trim();
+    let candidates: Vec<&str> = if requested == "auto" {
+        if !custom_url.is_empty() { vec!["custom"] }
+        else { AUTO_ORDER.to_vec() }
+    } else { vec![requested.as_str()] };
+    for name in candidates {
+        let preset = PRESETS.iter().find(|p| p.name == name)
+            .ok_or_else(|| anyhow::anyhow!("Unknown LLM_PROVIDER '{name}'. Choose one of: {}", PRESETS.iter().map(|p|p.name).collect::<Vec<_>>().join(", ")))?;
+        let key = if preset.kind == ProviderKind::Cloudflare {
+            config.cloudflare_api_token.clone().unwrap_or_default()
+        } else if preset.local {
+            String::new()
+        } else {
+            preset.key_envs.iter().find_map(|k| std::env::var(k).ok().filter(|v|!v.trim().is_empty()))
+                .or_else(|| if config.string("LLM_PROVIDER") == Some(name) { config.string("LLM_API_KEY").map(str::to_owned) } else { None })
+                .unwrap_or_default()
+        };
+        if !preset.local && key.trim().is_empty() { continue; }
+        let base_url = match preset.kind {
+            ProviderKind::Cloudflare => {
+                let account=config.cloudflare_account_id.as_deref().ok_or_else(||anyhow::anyhow!("CLOUDFLARE_ACCOUNT_ID is missing"))?;
+                format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1")
+            }
+            _ if name=="custom" => custom_url.to_owned(),
+            _ if name=="ollama" => std::env::var("OLLAMA_HOST").ok().filter(|v|!v.is_empty()).map(|v| {
+                let v=if v.starts_with("http"){v}else{format!("http://{v}")};
+                if v.ends_with("/v1"){v}else{format!("{v}/v1")}
+            }).unwrap_or_else(||preset.base_url.into()),
+            _ => preset.base_url.into(),
+        };
+        let model = config.string("LLM_MODEL").filter(|v|!v.trim().is_empty()).unwrap_or(preset.default_model).to_owned();
+        return Ok(ResolvedProvider{name:name.into(),model,base_url,api_key:key,kind:preset.kind});
+    }
+    anyhow::bail!("No LLM is configured. Set a provider API key, configure LLM_BASE_URL, run Ollama locally, or use the offline demo.")
+}
+
+pub fn available_provider_names() -> Vec<&'static str> {
+    AUTO_ORDER.iter().copied().filter(|name| {
+        let p=PRESETS.iter().find(|p|p.name==*name).expect("preset order must be valid");
+        p.key_envs.iter().any(|k|std::env::var(k).ok().is_some_and(|v|!v.trim().is_empty()))
+    }).collect()
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+    #[test] fn provider_registry_contains_python_provider_surface() {
+        for name in ["openai","anthropic","gemini","cloudflare_gemma","cloudflare_glm","cloudflare_gpt_oss","cloudflare_llama","groq","apinex","deepseek","mistral","together","xai","ollama","lmstudio","custom"] {
+            assert!(PRESETS.iter().any(|p|p.name==name), "missing {name}");
+        }
+    }
+    #[test] fn auto_order_contains_cloudflare_task_pool_first() {
+        assert_eq!(&AUTO_ORDER[..4], &["cloudflare_gemma","cloudflare_glm","cloudflare_gpt_oss","cloudflare_llama"]);
+    }
+}
