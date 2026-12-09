@@ -236,6 +236,7 @@ class Settings:
     pollinations_api_key: str = ""
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
+    cloudflare_image_model: str = "auto"
 
     offline: bool = False             # demo mode: no network LLM, generated visuals
 
@@ -403,6 +404,7 @@ class Settings:
             pollinations_api_key=_env("POLLINATIONS_API_KEY"),
             cloudflare_account_id=_env("CLOUDFLARE_ACCOUNT_ID"),
             cloudflare_api_token=_env("CLOUDFLARE_API_TOKEN"),
+            cloudflare_image_model=_env("CLOUDFLARE_IMAGE_MODEL", d.cloudflare_image_model),
             youtube_api_key=_env("YOUTUBE_API_KEY"),
             notify_webhook=_env("NOTIFY_WEBHOOK"),
         )
