@@ -374,15 +374,26 @@ def openai_image(prompt: str, dest: Path, key: str, model: str, orientation: str
 def cloudflare_image(
     prompt: str, dest: Path, account_id: str, token: str,
     model: str = "@cf/black-forest-labs/flux-2-klein-4b",
-    width: int = 768, height: int = 1344,
+    width: int = 768, height: int = 1344, cache_dir: Path | None = None,
 ) -> Path:
-    """Generate an image with Cloudflare Workers AI; supports Klein 4B and Schnell."""
+    """Generate an image with Cloudflare Workers AI; exact prompt/model/size hits are reused."""
     model = model.strip()
     if model not in {
         "@cf/black-forest-labs/flux-2-klein-4b",
         "@cf/black-forest-labs/flux-1-schnell",
     }:
         raise ValueError(f"Unsupported Cloudflare image model: {model}")
+    cache_path = None
+    if cache_dir:
+        cache_key = __import__("hashlib").sha256(
+            f"{model}|{width}x{height}|{prompt}".encode("utf-8")
+        ).hexdigest()
+        cache_path = cache_dir / f"{cache_key}.png"
+        if cache_path.is_file() and cache_path.stat().st_size > 1024:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cache_path, dest)
+            log.info("Cloudflare image cache hit: %s", cache_key[:12])
+            return dest
     endpoint = (
         "https://api.cloudflare.com/client/v4/accounts/"
         + quote(account_id, safe="")
@@ -418,7 +429,19 @@ def cloudflare_image(
     if not image_data:
         raise RuntimeError("Cloudflare image response did not contain image data")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(base64.b64decode(image_data))
+    image_bytes = base64.b64decode(image_data)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(image_bytes)
+    if cache_path:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = cache_path.with_suffix(".tmp")
+        temp.write_bytes(image_bytes)
+        temp.replace(cache_path)
+        cache_path.with_suffix(".json").write_text(
+            json.dumps({"model": model, "width": width, "height": height, "prompt": prompt},
+                       ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     return dest
 
 
@@ -869,7 +892,7 @@ class Visuals:
                 dest = dest.with_suffix(".jpg")
             elif source == "cloudflare" and s.cloudflare_account_id and s.cloudflare_api_token:
                 try:
-                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_image_model, s.width, s.height)
+                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_image_model, s.width, s.height, Path(s.media_dir) / ".purffle_assets" / "cloudflare_generated")
                 except Exception as first_error:
                     # FLUX safety filters can false-positive on long, cinematic prompts.
                     # Retry once with a compact, literal description of the same scene.
