@@ -197,6 +197,7 @@ async fn job_cancel(State(state):State<AppState>,axum::extract::Path(id):axum::e
 async fn job_history(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list()))}
 async fn retry_job(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let old=state.jobs.get(id).ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"job not found"}))))?;
+ if !matches!(old.get("status").and_then(Value::as_str),Some("failed"|"cancelled")){return Err((StatusCode::CONFLICT,Json(json!({"error":"Only failed or cancelled jobs can be retried"}))));}
  let kind=old.get("kind").and_then(Value::as_str).unwrap_or("");
  let body=old.get("input").cloned().unwrap_or(Value::Null);
  match kind{
