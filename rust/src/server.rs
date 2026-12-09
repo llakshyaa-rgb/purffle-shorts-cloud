@@ -291,7 +291,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>clips.push(json!({"ok":false,"error":e.to_string()}))
    }
   }
-  jobs.finish(id,json!({"clips":clips,"count":clips.iter().filter(|v|v["ok"]==true).count(),"source_duration":duration}));
+  let successful=clips.iter().filter(|v|v.get("ok").and_then(Value::as_bool)==Some(true)).count();\n  jobs.finish(id,json!({"clips":clips,"count":successful,"source_duration":duration}));
  });
  Ok(Json(json!({"job":id})))
 }
@@ -365,7 +365,9 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/jobs/{id}",get(job_detail))
         .route("/api/jobs/{id}/cancel",post(job_cancel))
         .route("/api/events",get(events))
-        .route("/api/make",post(enqueue_make))\n        .route("/api/clip",post(clip_video))\n        .route("/api/3d/plan",post(three_d_plan))
+        .route("/api/make",post(enqueue_make))
+        .route("/api/clip",post(clip_video))
+        .route("/api/3d/plan",post(three_d_plan))
         .route("/api/make-next",post(make_next))
         .route("/api/plan",post(enqueue_plan))
         .route("/api/assets",get(list_assets))
@@ -373,7 +375,10 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/draft",post(enqueue_draft))
         .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
-        .route("/api/videos/{id}",get(get_video).delete(delete_video))\n        .route("/api/videos/{id}/delete",post(delete_video))\n        .route("/api/videos/{id}/approval",post(set_approval))\n        .route("/api/videos/{id}/schedule",post(set_schedule))
+        .route("/api/videos/{id}",get(get_video).delete(delete_video))
+        .route("/api/videos/{id}/delete",post(delete_video))
+        .route("/api/videos/{id}/approval",post(set_approval))
+        .route("/api/videos/{id}/schedule",post(set_schedule))
         .route("/api/ideas",get(list_ideas).post(add_idea))
         .route("/api/ideas/{id}",axum::routing::delete(delete_idea))
         .route("/api/ideas/{id}/delete",post(delete_idea))
