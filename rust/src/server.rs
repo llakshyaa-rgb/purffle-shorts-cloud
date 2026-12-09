@@ -146,7 +146,7 @@ async fn generate(State(state):State<AppState>,Json(request):Json<GenerateReques
 }
 
 async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim().to_owned();
+ let topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).or_else(||body.pointer("/script/title").and_then(Value::as_str)).or_else(||body.pointer("/script/topic").and_then(Value::as_str)).unwrap_or("").trim().to_owned();
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"topic or prompt is required"}))));}
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
@@ -159,7 +159,14 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
-   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
+   let supplied=body.get("script").cloned();
+   let work=async{
+    if let Some(value)=supplied{
+     let script:ScriptDocument=serde_json::from_value(value).map_err(|e|anyhow::anyhow!("Edited script is invalid: {e}"))?;
+     engine.prepare_project(script,kind=="make").await
+    }else{engine.generate(request).await}
+   };
+   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=work=>result};
    match generated {
     Ok(project)=>{
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}

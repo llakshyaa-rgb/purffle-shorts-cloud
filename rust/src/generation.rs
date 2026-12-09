@@ -71,26 +71,32 @@ impl GenerationEngine {
         let raw = self.llm.complete(&provider, &messages, self.config.number("LLM_TEMPERATURE").unwrap_or(0.85) as f32, 6000).await?;
         let cleaned = strip_fence(&raw);
         let script = ScriptDocument::from_json(&cleaned).context("AI script was not valid Purffle scene JSON")?;
-        let script_dir = PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
+        self.prepare_project(script, request.generate_visuals).await
+    }
+
+    /// Prepare an already-authored script without rewriting its content.
+    pub async fn prepare_project(&self, script:ScriptDocument, generate_visuals:bool)->Result<GeneratedProject>{
+        script.validate()?;
+        let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
         tokio::fs::create_dir_all(&script_dir).await?;
-        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-        let script_path = script_dir.join(format!("project-{stamp}.json"));
+        let stamp=chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
+        let script_path=script_dir.join(format!("project-{stamp}.json"));
         script.save_atomic(&script_path)?;
-        let mut visuals = Vec::new();
-        let mut warnings = Vec::new();
-        let shot_plan = crate::director::direct(&script);
-        if request.generate_visuals {
-            for (index, scene) in script.scenes.iter().enumerate() {
-                let directed = shot_plan.get(index).and_then(|v| v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
-                let prompt = if !directed.trim().is_empty() { directed } else if scene.visual_prompt.trim().is_empty() { &scene.search_query } else { &scene.visual_prompt };
-                if prompt.trim().is_empty() { continue; }
-                match self.generate_image(prompt, index + 1).await {
-                    Ok(asset) => visuals.push(asset),
-                    Err(error) => warnings.push(format!("Scene {} visual: {error:#}", index + 1)),
+        let mut visuals=Vec::new();
+        let mut warnings=Vec::new();
+        let shot_plan=crate::director::direct(&script);
+        if generate_visuals{
+            for(index,scene)in script.scenes.iter().enumerate(){
+                let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
+                let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
+                if prompt.trim().is_empty(){continue;}
+                match self.generate_image(prompt,index+1).await{
+                    Ok(asset)=>visuals.push(asset),
+                    Err(error)=>warnings.push(format!("Scene {} visual: {error:#}",index+1)),
                 }
             }
         }
-        Ok(GeneratedProject { script, script_path: script_path.display().to_string(), visuals, warnings })
+        Ok(GeneratedProject{script,script_path:script_path.display().to_string(),visuals,warnings})
     }
 
     async fn generate_image(&self, prompt: &str, scene: usize) -> Result<VisualAsset> {
