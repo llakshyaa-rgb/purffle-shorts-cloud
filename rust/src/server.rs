@@ -250,6 +250,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
       let output=out_dir.join("video.mp4");
+      let subtitle_path=out_dir.join("captions.srt");
+      let subtitle_text=captions_srt(&audio.words);
+      let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
        std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
