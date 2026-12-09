@@ -1,75 +1,134 @@
-//! FFmpeg-based native video assembly. Scene media is normalized before concatenation,
-//! narration is mapped as the primary audio track, and output is written atomically.
+//! FFmpeg renderer with per-shot motion, grading, transitions, titles, captions and audio mix.
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use std::{path::{Path,PathBuf},process::Stdio};
 use tokio::process::Command;
 
 #[derive(Clone,Debug,Deserialize)]
-pub struct RenderScene { pub path:String, pub duration:f64, #[serde(default)] pub is_image:bool }
+pub struct RenderScene {
+    pub path:String, pub duration:f64,
+    #[serde(default)] pub is_image:bool,
+    #[serde(default)] pub effect:String,
+    #[serde(default)] pub camera:String,
+}
 #[derive(Clone,Debug,Deserialize)]
 pub struct RenderRequest {
-    pub scenes:Vec<RenderScene>,pub audio_path:String,pub output_path:String,
-    #[serde(default="default_width")]pub width:u32,#[serde(default="default_height")]pub height:u32,
-    #[serde(default="default_fps")]pub fps:u32,#[serde(default="default_crf")]pub crf:u32,
-    #[serde(default)]pub subtitles:Option<String>,#[serde(default)]pub music_path:Option<String>,
-    #[serde(default)]pub music_volume:f32,
+    pub scenes:Vec<RenderScene>, pub audio_path:String, pub output_path:String,
+    #[serde(default="default_width")] pub width:u32,
+    #[serde(default="default_height")] pub height:u32,
+    #[serde(default="default_fps")] pub fps:u32,
+    #[serde(default="default_crf")] pub crf:u32,
+    #[serde(default)] pub subtitles:Option<String>,
+    #[serde(default)] pub music_path:Option<String>,
+    #[serde(default)] pub music_volume:f32,
+    #[serde(default)] pub transition:String,
+    #[serde(default)] pub transition_seconds:f64,
+    #[serde(default)] pub grade:String,
+    #[serde(default)] pub ken_burns:bool,
+    #[serde(default)] pub title:Option<String>,
+    #[serde(default)] pub watermark:Option<String>,
+    #[serde(default)] pub progress_bar:bool,
+    #[serde(default)] pub voice_volume:f32,
+    #[serde(default)] pub music_ducking:bool,
 }
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21}
 #[derive(Clone,Debug,Serialize)]
-pub struct RenderResult { pub output_path:String,pub duration:f64,pub bytes:u64 }
+pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
+fn esc_filter(s:&str)->String{s.replace('\\\\',"\\\\\\\\").replace(':',"\\\\:").replace('\'',"\\\\'").replace('%',"\\\\%").replace('\n'," ")}
+fn grade(name:&str)->&'static str{match name.to_ascii_lowercase().as_str(){
+ "vivid"=>"eq=contrast=1.06:saturation=1.20",
+ "cinematic"=>"eq=contrast=1.08:saturation=0.90:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=PI/5",
+ "warm"=>"colorbalance=rs=0.06:gs=0.02:bs=-0.05,eq=saturation=1.10",
+ "cool"=>"colorbalance=rs=-0.05:bs=0.07,eq=saturation=1.05",
+ "bw"|"mono"=>"hue=s=0,eq=contrast=1.15",
+ "manga"=>"hue=s=0,eq=contrast=1.38:brightness=0.02,unsharp=5:5:0.8",
+ _=>""}}
+fn effect_filter(id:&str)->String{
+ crate::effects::library().into_iter().find(|e|e.id==id).map(|e|crate::effects::scaled_filter(&e)).unwrap_or_default()
+}
+fn camera_filter(camera:&str,w:u32,h:u32,d:f64,fps:u32)->String{
+ let frames=(d*fps as f64).round().max(2.0) as u32;
+ let zoom=match camera {"pull_out"=>"1.08-0.08*on/".to_owned()+&frames.to_string(),"static"=>"1.0".into(),"shake"=>"min(1.025+0.012*abs(sin(on*0.25)),1.04)".into(),_=>"min(1+0.08*on/".to_owned()+&frames.to_string()+",1.08")};
+ let (x,y)=match camera{
+ "pan_left"=>(" (iw-iw/zoom)*(1-on/FR) ","(ih-ih/zoom)/2"),
+ "pan_right"=>("(iw-iw/zoom)*on/FR","(ih-ih/zoom)/2"),
+ "tilt_up"=>("(iw-iw/zoom)/2","(ih-ih/zoom)*(1-on/FR)"),
+ "tilt_down"=>("(iw-iw/zoom)/2","(ih-ih/zoom)*on/FR"),
+ _=>("(iw-iw/zoom)/2","(ih-ih/zoom)/2")};
+ let x=x.replace("FR",&frames.to_string()).trim().to_owned();
+ let y=y.replace("FR",&frames.to_string());
+ format!("scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},zoompan=z='{}':x='{}':y='{}':d=1:s={}x{}:fps={},setsar=1",w*2,h*2,w*2,h*2,zoom,x,y,w,h,fps)
+}
+fn drawtext(text:&str,y:&str,size:u32)->String{
+ format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:borderw=3:bordercolor=black@0.8:shadowcolor=black@0.65:shadowx=2:shadowy=2:x=(w-text_w)/2:y={}",esc_filter(text),size,y)
+}
 
 pub async fn render(request:RenderRequest)->Result<RenderResult>{
-    anyhow::ensure!(!request.scenes.is_empty(),"render requires at least one scene");
-    anyhow::ensure!(request.width>=144&&request.height>=144,"render dimensions are too small");
-    anyhow::ensure!((1..=60).contains(&request.fps),"FPS must be between 1 and 60");
-    anyhow::ensure!(Path::new(&request.audio_path).is_file(),"narration audio file does not exist");
-    for (i,s) in request.scenes.iter().enumerate(){
-        anyhow::ensure!(s.duration.is_finite()&&s.duration>0.05,"scene {} has invalid duration",i+1);
-        anyhow::ensure!(Path::new(&s.path).is_file(),"scene {} media file does not exist: {}",i+1,s.path);
-    }
-    let output=PathBuf::from(&request.output_path);
-    if let Some(parent)=output.parent(){tokio::fs::create_dir_all(parent).await?;}
-    let temp=output.with_extension(format!("{}.rendering.mp4",std::process::id()));
-    let mut cmd=Command::new("ffmpeg");
-    cmd.arg("-y");
-    for scene in &request.scenes{
-        if scene.is_image{cmd.args(["-loop","1"]);}
-        else{cmd.args(["-stream_loop","-1"]);}
-        cmd.args(["-t",&format!("{:.3}",scene.duration),"-i"]).arg(&scene.path);
-    }
-    let audio_index=request.scenes.len();
-    cmd.args(["-i",&request.audio_path]);
-    let music_index=if let Some(music)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){
-        let index=audio_index+1;cmd.args(["-stream_loop","-1","-i",music]);Some(index)
-    }else{None};
-    let mut filters=Vec::new();
-    for (i,scene) in request.scenes.iter().enumerate(){
-        filters.push(format!("[{i}:v]scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},setsar=1,fps={},trim=duration={:.3},setpts=PTS-STARTPTS[v{i}]",
-            request.width,request.height,request.width,request.height,request.fps,scene.duration));
-    }
-    let inputs=(0..request.scenes.len()).map(|i|format!("[v{i}]")).collect::<String>();
-    filters.push(format!("{inputs}concat=n={}:v=1:a=0[vout]",request.scenes.len()));
-    if let Some(subs)=request.subtitles.as_ref().filter(|p|Path::new(p).is_file()){
-        filters.push(format!("[vout]subtitles='{}'[vfinal]",subs.replace("'","\\'")));
-    }
-    if let Some(index)=music_index{
-        filters.push(format!("[{index}:a]volume={:.3},aloop=loop=-1:size=2e+09[music]",request.music_volume.clamp(0.0,2.0)));
-        filters.push(format!("[{audio_index}:a][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"));
-    }
-    cmd.args(["-filter_complex",&filters.join(";")]);
-    cmd.args(["-map",if request.subtitles.as_ref().is_some_and(|p|Path::new(p).is_file()){"[vfinal]"}else{"[vout]"}]);
-    let audio_map=if music_index.is_some(){"[aout]".to_owned()}else{format!("{audio_index}:a:0")};
-    cmd.args(["-map",audio_map.as_str()]);
-    cmd.args(["-c:v","libx264","-preset","veryfast","-crf",&request.crf.min(35).to_string(),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"])
-        .arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
-    let output_result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
-    if !output_result.status.success() {
-        let _=tokio::fs::remove_file(&temp).await;
-        anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&output_result.stderr).chars().rev().take(1800).collect::<String>().chars().rev().collect::<String>());
-    }
-    tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
-    let metadata=tokio::fs::metadata(&output).await?;
-    let duration=request.scenes.iter().map(|s|s.duration).sum();
-    Ok(RenderResult{output_path:output.display().to_string(),duration,bytes:metadata.len()})
+ anyhow::ensure!(!request.scenes.is_empty(),"render requires at least one scene");
+ anyhow::ensure!(request.scenes.len()<=300,"render is limited to 300 shots per job");
+ anyhow::ensure!(request.width>=144&&request.height>=144&&request.width<=3840&&request.height<=3840,"invalid render dimensions");
+ anyhow::ensure!((1..=60).contains(&request.fps),"FPS must be between 1 and 60");
+ anyhow::ensure!(request.crf<=35,"CRF must be 0..35");
+ anyhow::ensure!(Path::new(&request.audio_path).is_file(),"narration audio file does not exist");
+ for (i,s) in request.scenes.iter().enumerate(){anyhow::ensure!(s.duration.is_finite()&&s.duration>0.05&&s.duration<=900.0,"scene {} has invalid duration",i+1);anyhow::ensure!(Path::new(&s.path).is_file(),"scene {} media file does not exist: {}",i+1,s.path);}
+ let total=request.scenes.iter().map(|s|s.duration).sum::<f64>();
+ anyhow::ensure!(total<=3600.0,"render duration exceeds 60 minutes");
+ let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
+ let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
+ let mut cmd=Command::new("ffmpeg"); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
+ for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
+ let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
+ let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
+ let mut f=Vec::<String>::new();
+ let use_motion=request.ken_burns;
+ for (i,s) in request.scenes.iter().enumerate(){
+   let base=if use_motion&&s.is_image{camera_filter(&s.camera,request.width,request.height,s.duration,request.fps)}else{format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={}",request.width,request.height,request.width,request.height,request.fps)};
+   let mut chain=base;
+   if !grade(&request.grade).is_empty(){chain.push(',');chain.push_str(grade(&request.grade));}
+   let effect=effect_filter(&s.effect);if !effect.is_empty(){chain.push(',');chain.push_str(&effect);}
+   chain.push_str(&format!(",trim=duration={:.3},setpts=PTS-STARTPTS,format=yuv420p",s.duration));
+   f.push(format!("[{i}:v]{chain}[v{i}]"));
+ }
+ let transition=request.transition.to_ascii_lowercase();
+ let tr_allowed=["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"];
+ let t=if transition=="none"||transition.is_empty(){0.0}else{request.transition_seconds.clamp(0.0,2.0).min(request.scenes.iter().map(|s|s.duration).fold(f64::INFINITY,f64::min)/2.0)};
+ let mut last="v0".to_owned();
+ if t>0.0&&request.scenes.len()>1&&tr_allowed.contains(&transition.as_str()){
+   let mut elapsed=request.scenes[0].duration;
+   for i in 1..request.scenes.len(){
+      let label=format!("xf{i}");
+      f.push(format!("[{last}][v{i}]xfade=transition={transition}:duration={t:.3}:offset={:.3}[{label}]",(elapsed-t).max(0.0)));
+      elapsed+=request.scenes[i].duration-t;last=label;
+   }
+ }else{
+   let ins=(0..request.scenes.len()).map(|i|format!("[v{i}]")).collect::<String>();
+   f.push(format!("{ins}concat=n={}:v=1:a=0[vcat]",request.scenes.len()));last="vcat".into();
+ }
+ if let Some(p)=request.subtitles.as_ref().filter(|p|Path::new(p).is_file()){
+   f.push(format!("[{last}]subtitles='{}'[vcap]",esc_filter(p)));last="vcap".into();
+ }
+ if let Some(title)=request.title.as_ref().filter(|s|!s.trim().is_empty()){
+   f.push(format!("[{last}]{}[vtitle]",drawtext(title,"h*0.10",request.height/22)));last="vtitle".into();
+ }
+ if let Some(wm)=request.watermark.as_ref().filter(|s|!s.trim().is_empty()){
+   f.push(format!("[{last}]{}[vwm]",drawtext(wm,"h-th-40",request.height/36)));last="vwm".into();
+ }
+ if request.progress_bar{
+   f.push(format!("[{last}]drawbox=x=0:y=ih-8:w=iw*(t/{total:.3}):h=8:color=white@0.85:t=fill[vprogress]"));last="vprogress".into();
+ }
+ if let Some(mi)=music_i{
+   let music_vol=request.music_volume.clamp(0.0,1.5);
+   if request.music_ducking{
+     f.push(format!("[{audio_i}:a]volume={:.3},aresample=async=1[voice];[{mi}:a]volume={music_vol:.3},aresample=async=1[music];[music][voice]sidechaincompress=threshold=0.025:ratio=5:attack=25:release=350[duck];[voice][duck]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",request.voice_volume.clamp(0.1,2.0)));
+   }else{
+     f.push(format!("[{audio_i}:a]volume={:.3}[voice];[{mi}:a]volume={music_vol:.3},afade=t=in:d=0.8,afade=t=out:st={:.3}:d=1.2[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",request.voice_volume.clamp(0.1,2.0),(total-1.2).max(0.0)));
+   }
+ }else{f.push(format!("[{audio_i}:a]volume={:.3},alimiter=limit=0.95[aout]",request.voice_volume.clamp(0.1,2.0)));}
+ cmd.args(["-filter_complex",&f.join(";")]);
+ cmd.args(["-map",&format!("[{last}]"),"-map","[aout]","-c:v","libx264","-preset","veryfast","-crf",&request.crf.to_string(),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
+ let result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
+ if !result.status.success(){let _=tokio::fs::remove_file(&temp).await;anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&result.stderr).chars().rev().take(2400).collect::<String>().chars().rev().collect::<String>());}
+ tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
+ let bytes=tokio::fs::metadata(&output).await?.len();
+ Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes})
 }
