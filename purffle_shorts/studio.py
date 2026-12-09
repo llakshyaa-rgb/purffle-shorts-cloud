@@ -375,7 +375,7 @@ class StudioServer:
             self.changed()
             heartbeat_stop = threading.Event()
 
-            def heartbeat() -> None:
+            def heartbeat(job: Job = job, heartbeat_stop: threading.Event = heartbeat_stop) -> None:
                 while not heartbeat_stop.wait(15):
                     if job.status != "running":
                         return
