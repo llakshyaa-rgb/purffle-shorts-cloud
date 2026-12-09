@@ -337,7 +337,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         match history.add_video(&fields){
          Ok(video_id)=>{
           let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&project.script).unwrap_or_else(|_|"null".into())));
-          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration});
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings}));
@@ -556,6 +556,18 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
  let dir=state.config.cache_dir.join("visuals");
  let q=filter.q.unwrap_or_default().to_lowercase();
  let mut items=Vec::new();
+ let mut usage=std::collections::HashMap::<String,u64>::new();
+ for row in state.history.recent(1000).unwrap_or_default(){
+  if let Some(id)=row.get("id").and_then(Value::as_i64){
+   if let Some(raw)=state.history.get_meta(&format!("video_{id}_metadata")).ok().flatten(){
+    if let Ok(meta)=serde_json::from_str::<Value>(&raw){
+     if let Some(visuals)=meta.get("visuals").and_then(Value::as_array){
+      for visual in visuals{if let Some(path)=visual.get("path").and_then(Value::as_str){*usage.entry(path.to_owned()).or_insert(0)+=1;}}
+     }
+    }
+   }
+  }
+ }
  if let Ok(mut entries)=tokio::fs::read_dir(&dir).await{
   while let Ok(Some(entry))=entries.next_entry().await{
    let path=entry.path();let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -567,7 +579,7 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
    if !q.is_empty()&&!prompt.to_lowercase().contains(&q){continue;}
    let meta=entry.metadata().await.ok();
    items.push(json!({"id":format!("{id}.{ext}"),"path":path.display().to_string(),"visual_type":"generated","query":prompt,
-    "prompt":prompt,"model":manifest.get("model").cloned().unwrap_or(Value::Null),"uses":0,"width":null,"height":null,"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
+    "prompt":prompt,"model":manifest.get("model").cloned().unwrap_or(Value::Null),"uses":usage.get(&path.display().to_string()).copied().unwrap_or(0),"width":manifest.get("width").cloned().unwrap_or(Value::Null),"height":manifest.get("height").cloned().unwrap_or(Value::Null),"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
   }
  }
  let kind=filter.kind.unwrap_or_default().to_lowercase();

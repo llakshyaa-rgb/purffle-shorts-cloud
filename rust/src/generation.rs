@@ -108,7 +108,7 @@ impl GenerationEngine {
             model.as_bytes(), prompt.trim().as_bytes(), width.to_string().as_bytes(), height.to_string().as_bytes()
         ]);
         if let Some(path) = self.cache.get(&key, "png").await? {
-            let manifest=json!({"scene":scene,"model":model,"prompt":prompt});
+            let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
             let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
             return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, prompt: prompt.to_owned() });
         }
