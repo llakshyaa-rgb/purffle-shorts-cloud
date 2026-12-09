@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
-use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, providers, VERSION};
+use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,render as render_video}, providers, VERSION};
 
 #[derive(Clone)]
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient }
@@ -32,6 +32,9 @@ async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechReques
     }
 }
 async fn direct(Json(script):Json<ScriptDocument>)->Json<Value>{ Json(json!({"scenes":director::direct(&script)})) }
+async fn render(State(_state):State<AppState>,Json(request):Json<RenderRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    match render_video(request).await { Ok(result)=>Ok(Json(json!(result))),Err(error)=>{tracing::error!("render failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))} }
+}
 async fn search_media(State(state):State<AppState>,Json(request):Json<MediaSearch>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.media.search(request).await{
         Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
@@ -53,6 +56,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/tts",post(synthesize))
         .route("/api/media/search",post(search_media)) 
         .route("/api/director",post(direct))
+        .route("/api/render",post(render))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
     let listener=TcpListener::bind(address).await?;
