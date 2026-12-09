@@ -130,7 +130,7 @@ def test_abstract_beat_stays_gradient_after_fallback_mode_selection():
 def test_editorial_pass_varies_shot_grammar_and_adds_human_made_direction():
     script = _script()
     plan = direct(script, None)
-    assert plan[0]["edit_role"] == "establishing"
+    assert plan[0]["edit_role"] == "hook"
     assert plan[1]["edit_role"] == "evidence_detail"
     assert plan[0]["framing"] != plan[1]["framing"]
     assert plan[0]["camera"] != plan[1]["camera"]
