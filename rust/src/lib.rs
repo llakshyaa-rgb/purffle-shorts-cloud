@@ -7,6 +7,7 @@ pub mod config;
 pub mod effects;
 pub mod generation;
 pub mod history;
+pub mod media;
 pub mod image_router;
 pub mod jobs;
 pub mod notify;
