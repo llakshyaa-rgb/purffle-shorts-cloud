@@ -87,10 +87,11 @@ async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::ex
 async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let row=match state.history.get_video(id){Ok(Some(v))=>v,Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))};
  let root=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos"));
- let folder=row.get("folder").and_then(Value::as_str).map(Path::new).or_else(||row.get("video_path").and_then(Value::as_str).map(Path::new).and_then(Path::parent));
+ let folder=row.get("folder").and_then(Value::as_str).map(|p|Path::new(p).to_path_buf())
+  .or_else(||row.get("video_path").and_then(Value::as_str).and_then(|p|Path::new(p).parent().map(|x|x.to_path_buf())));
  if let Some(folder)=folder{
-  if let (Ok(root),Ok(folder))=(tokio::fs::canonicalize(root).await,tokio::fs::canonicalize(folder).await){
-   if folder!=root&&folder.starts_with(&root){let _=tokio::fs::remove_dir_all(folder).await;}
+  if let (Ok(root),Ok(folder))=(tokio::fs::canonicalize(root).await,tokio::fs::canonicalize(&folder).await){
+   if folder!=root&&folder.starts_with(&root){let _=tokio::fs::remove_dir_all(&folder).await;}
   }
  }
  state.history.delete_video(id).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
@@ -207,10 +208,24 @@ async fn events(State(state):State<AppState>)->Sse<impl futures::Stream<Item=Res
  Sse::new(stream).keep_alive(KeepAlive::default())
 }
 async fn doctor(State(state):State<AppState>)->Json<Value>{
-    let ffmpeg=std::process::Command::new("ffmpeg").arg("-version").output().ok();
-    let ffmpeg_ok=ffmpeg.as_ref().map(|o|o.status.success()).unwrap_or(false);
-    let ffmpeg_version=ffmpeg.and_then(|o|String::from_utf8(o.stdout).ok()).and_then(|v|v.lines().next().map(str::to_owned)).unwrap_or_else(||"not found".into());
-    Json(json!({"engine":"rust","version":VERSION,"checks":[{"ok":true,"label":"Rust engine","detail":VERSION},{"ok":ffmpeg_ok,"label":"FFmpeg","detail":ffmpeg_version},{"ok":state.config.cloudflare_account_id.is_some() && state.config.cloudflare_api_token.is_some(),"label":"Cloudflare Images","detail":state.config.cloudflare_image_model},{"ok":std::env::var("PEXELS_API_KEY").is_ok() || std::env::var("PIXABAY_API_KEY").is_ok(),"label":"Stock footage","detail":"Pexels / Pixabay keys are optional; Wikimedia Commons is also searched"}] ,"settings":state.config.public_settings()}))
+ let version=std::process::Command::new("ffmpeg").arg("-version").output().ok();
+ let ffmpeg_ok=version.as_ref().is_some_and(|o|o.status.success());
+ let ffmpeg_version=version.and_then(|o|String::from_utf8(o.stdout).ok()).and_then(|v|v.lines().next().map(str::to_owned)).unwrap_or_else(||"not found".into());
+ let ffprobe_ok=std::process::Command::new("ffprobe").arg("-version").output().is_ok_and(|o|o.status.success());
+ let ytdlp=std::process::Command::new("yt-dlp").arg("--version").output().ok();
+ let ytdlp_ok=ytdlp.as_ref().is_some_and(|o|o.status.success());
+ let ytdlp_version=ytdlp.and_then(|o|String::from_utf8(o.stdout).ok()).unwrap_or_else(||"not installed (direct HTTPS media URLs still work)".into()).trim().to_owned();
+ let llm=providers::resolve_provider(&state.config);
+ let checks=json!([
+  {"ok":true,"label":"Rust engine","detail":VERSION},
+  {"ok":ffmpeg_ok,"label":"FFmpeg","detail":ffmpeg_version},
+  {"ok":ffprobe_ok,"label":"FFprobe","detail":if ffprobe_ok{"available"}else{"not found; clipper cannot inspect source duration"}},
+  {"ok":ytdlp_ok,"label":"yt-dlp","detail":ytdlp_version},
+  {"ok":llm.is_ok(),"label":"LLM provider","detail":llm.map(|p|format!("{} · {}",p.name,p.model)).unwrap_or_else(|e|format!("{e:#}"))},
+  {"ok":state.config.cloudflare_account_id.is_some()&&state.config.cloudflare_api_token.is_some(),"label":"Cloudflare Images","detail":state.config.cloudflare_image_model},
+  {"ok":std::env::var("PEXELS_API_KEY").is_ok()||std::env::var("PIXABAY_API_KEY").is_ok(),"label":"Stock footage","detail":"Pexels / Pixabay keys are optional; Wikimedia Commons is also searched"}
+ ]);
+ Json(checks)
 }
 async fn provider_list()->Json<Value>{
     let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"default_model":p.default_model,"kind":p.kind,"local":p.local})).collect::<Vec<_>>();
