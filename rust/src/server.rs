@@ -44,11 +44,26 @@ async fn info(State(state):State<AppState>)->Json<Value>{
         "publish_to":state.config.list("PUBLISH_TO"),"privacy":state.config.string("PRIVACY").unwrap_or("private")
     }))
 }
-async fn list_videos(State(state):State<AppState>)->Json<Value>{
-    Json(json!({"videos":state.history.recent(100).unwrap_or_default()}))
+fn decorate_video(mut v:Value)->Value{
+ if let Some(o)=v.as_object_mut(){
+  if let Some(created)=o.get("created_at").cloned(){o.insert("created".into(),created);}
+  let video_path=o.get("video_path").and_then(Value::as_str).unwrap_or("");
+  let name=Path::new(video_path).file_name().and_then(|x|x.to_str()).unwrap_or("video.mp4");
+  o.insert("video".into(),json!(name));o.insert("has_cover".into(),json!(false));
+ }
+ v
+}
+async fn list_videos(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<VideoFilter>)->Json<Value>{
+ let q=filter.q.unwrap_or_default().to_lowercase();
+ let rows=state.history.recent(500).unwrap_or_default().into_iter().filter(|v|{
+  let status_ok=filter.status.as_deref().is_none_or(|s|s.is_empty()||v.get("status").and_then(Value::as_str)==Some(s));
+  let text=[v.get("title"),v.get("subject"),v.get("topic")].into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ").to_lowercase();
+  status_ok&&(q.is_empty()||text.contains(&q))
+ }).map(decorate_video).collect::<Vec<_>>();
+ Json(json!(rows))
 }
 async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
-    match state.history.get_video(id){Ok(Some(v))=>Ok(Json(v)),Ok(None)=>Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+    match state.history.get_video(id){Ok(Some(v))=>{let mut v=decorate_video(v);if let Some(o)=v.as_object_mut(){o.insert("metadata".into(),json!({}));o.insert("script".into(),Value::Null);}Ok(Json(v))},Ok(None)=>Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.history.delete_video(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
@@ -286,7 +301,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let probe=tokio::process::Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(&input).output().await;
   let duration=match probe{Ok(o) if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),_=>0.0};
   if !duration.is_finite()||duration<2.0{jobs.fail(id,"Could not read source duration; install FFprobe and use a valid video".into());return;}
-  let out_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("clips").join(format!("job-{id}"));
+  let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));\n  let out_dir=output_root.join("clips").join(format!("job-{id}"));
   if let Err(e)=tokio::fs::create_dir_all(&out_dir).await{jobs.fail(id,e.to_string());return;}
   let clip_len=(duration/count as f64).min(45.0).max(2.0);
   let mut clips=Vec::new();
@@ -303,7 +318,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      fields.insert("title".into(),json!(format!("Clip {} · {}",n+1,input.file_stem().and_then(|x|x.to_str()).unwrap_or("video"))));
      fields.insert("source".into(),json!("clipper"));fields.insert("style".into(),json!(body.get("edit_style").and_then(Value::as_str).unwrap_or("clip")));
      fields.insert("video_path".into(),json!(output.display().to_string()));fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
-     if let Ok(video_id)=history.add_video(&fields){clips.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"ok":true}));}
+     if let Ok(video_id)=history.add_video(&fields){
+      let video_dir=output_root.join(video_id.to_string());let _=tokio::fs::create_dir_all(&video_dir).await;
+      let public_path=video_dir.join("video.mp4");
+      if tokio::fs::copy(&output,&public_path).await.is_ok(){
+       let mut patch=serde_json::Map::new();patch.insert("video_path".into(),json!(public_path.display().to_string()));patch.insert("folder".into(),json!(video_dir.display().to_string()));let _=history.update_video(video_id,&patch);
+       clips.push(json!({"id":video_id,"path":public_path.display().to_string(),"duration":clip_len,"ok":true}));
+      }else{clips.push(json!({"id":video_id,"ok":false,"error":"Could not publish clip into the Studio library"}));}
+     }
     },
     Ok(o)=>{clips.push(json!({"ok":false,"error":String::from_utf8_lossy(&o.stderr).chars().take(500).collect::<String>()}));},
     Err(e)=>clips.push(json!({"ok":false,"error":e.to_string()}))
@@ -413,7 +435,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
         .nest_service("/static", ServeDir::new("rust/web"))
-        .nest_service("/assets", ServeDir::new(asset_dir) )
+        .nest_service("/assets", ServeDir::new(asset_dir))\n        .nest_service("/files", ServeDir::new(output_dir))
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
