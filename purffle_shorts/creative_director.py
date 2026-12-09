@@ -320,9 +320,8 @@ def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
             f"FORMAT-SPECIFIC VISUAL GRAMMAR: {treatment_rules}"
         )
         beat["reason"] = (beat.get("reason", "") + f" Lead treatment: {treatment}.")[:240]
-    fallback = _editorial_pass(script, fallback)
     if llm is None or not script.scenes:
-        return fallback
+        return _editorial_pass(script, fallback)
     payload = {
         "topic": script.topic,
         "title": script.title,
