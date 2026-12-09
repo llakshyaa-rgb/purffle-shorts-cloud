@@ -276,3 +276,11 @@ def test_for_scenes_keeps_other_scenes_when_one_task_fails(monkeypatch, tmp_path
     assert "Scene 2 footage task failed" in caplog.text
 
 
+
+
+
+def test_scene_worker_count_adds_two_bounded_workers():
+    assert M.scene_worker_count(["cloudflare"], 12) == 4
+    assert M.scene_worker_count(["pexels", "pixabay"], 12) == 8
+    assert M.scene_worker_count(["cloudflare"], 2) == 2
+    assert M.scene_worker_count(["pexels"], 0) == 0
