@@ -1,12 +1,16 @@
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use axum::{Json, Router, extract::State, http::StatusCode, routing::{get, post}};
 use serde::Serialize;
+use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
-use crate::{config::EngineConfig, VERSION};
+use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, providers, VERSION};
 
 #[derive(Clone)]
-struct AppState { config: Arc<EngineConfig> }
+struct AppState {
+    config: Arc<EngineConfig>,
+    generation: GenerationEngine,
+}
 
 #[derive(Serialize)]
 struct Health { status: &'static str, engine: &'static str, version: &'static str, workers: usize }
@@ -17,10 +21,43 @@ async fn health(State(state): State<AppState>) -> (StatusCode, Json<Health>) {
     }))
 }
 
+async fn provider_list() -> Json<Value> {
+    let presets = providers::PRESETS.iter().map(|p| json!({
+        "name":p.name,"label":p.label,"default_model":p.default_model,
+        "kind":p.kind,"local":p.local
+    })).collect::<Vec<_>>();
+    Json(json!({"providers":presets,"configured":providers::available_provider_names()}))
+}
+
+async fn effect_list() -> Json<Value> {
+    Json(json!({"count":120,"effects":effects::library()}))
+}
+
+async fn generate(
+    State(state): State<AppState>,
+    Json(request): Json<GenerateRequest>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    match state.generation.generate(request).await {
+        Ok(project) => Ok(Json(serde_json::to_value(project).unwrap_or_else(|_| json!({"error":"serialization failed"})))),
+        Err(error) => {
+            tracing::error!("generation request failed: {error:#}");
+            Err((StatusCode::BAD_GATEWAY, Json(json!({"error":format!("{error:#}")}))))
+        }
+    }
+}
+
 pub async fn serve(host: &str, port: u16, config: EngineConfig) -> anyhow::Result<()> {
     let address: SocketAddr = format!("{host}:{port}").parse()?;
-    let state = AppState { config: Arc::new(config) };
-    let app = Router::new().route("/health", get(health)).with_state(state).layer(TraceLayer::new_for_http());
+    let config = Arc::new(config);
+    let generation = GenerationEngine::new(config.clone())?;
+    let state = AppState { config, generation };
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/api/providers", get(provider_list))
+        .route("/api/effects", get(effect_list))
+        .route("/api/generate", post(generate))
+        .with_state(state)
+        .layer(TraceLayer::new_for_http());
     let listener = TcpListener::bind(address).await?;
     tracing::info!("Purffle Rust engine listening on http://{address}");
     axum::serve(listener, app).await?;
