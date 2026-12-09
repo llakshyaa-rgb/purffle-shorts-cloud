@@ -1527,7 +1527,7 @@ async function drawAssets() {
     }
     box.innerHTML = assets.map(a => `
       <article class="asset-card">
-        <img src="/assets/${encodeURIComponent(a.id)}.png" alt="${esc(a.visual_type || "Visual asset")}" loading="lazy">
+        <img src="/assets/${encodeURIComponent(a.id)}" alt="${esc(a.visual_type || "Visual asset")}" loading="lazy">
         <div class="asset-meta">
           <span class="chip">${esc(a.visual_type || "artwork")}</span>
           ${a.character && a.character !== "symbolic_mascot" ? `<span class="chip">${esc(a.character.replaceAll("_", " "))}</span>` : ""}

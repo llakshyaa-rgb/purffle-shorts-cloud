@@ -26,19 +26,19 @@ impl JobRegistry {
  pub fn create_with_input(&self,kind:&str,label:&str,input:Value)->(u64,CancellationToken){
   let id=self.next.fetch_add(1,Ordering::Relaxed);let token=CancellationToken::new();
   if let Ok(mut m)=self.tokens.lock(){m.insert(id,token.clone());}
-  if let Ok(mut m)=self.inner.lock(){m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"result":null,"message":""}));}
+  if let Ok(mut m)=self.inner.lock(){m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":""}));}
   self.emit();(id,token)
  }
  pub fn update(&self,id:u64,status:&str,progress:u8,stage:&str,message:&str){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["stage"]=json!(stage);j["message"]=json!(message);}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["pct"]=json!(progress.min(100));j["stage"]=json!(stage);j["message"]=json!(message);if j["started"].is_null()&&status=="running"{j["started"]=json!(chrono::Utc::now().timestamp());}if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("[{progress}%] {stage}: {message}")));if log.len()>200{log.remove(0);}}}}
   self.emit();
  }
  pub fn finish(&self,id:u64,result:Value){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!("done");j["progress"]=json!(100);j["stage"]=json!("complete");j["result"]=result;j["finished"]=json!(chrono::Utc::now().timestamp());}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!("done");j["progress"]=json!(100);j["pct"]=json!(100);j["stage"]=json!("complete");j["result"]=result;j["finished"]=json!(chrono::Utc::now().timestamp());if let Some(log)=j["log"].as_array_mut(){log.push(json!("Job completed"));}}}
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn fail(&self,id:u64,error:String){
-  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(error);j["result"]=json!({"error":j["message"]});j["finished"]=json!(chrono::Utc::now().timestamp());}}
+  if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(error);j["result"]=json!({"error":j["message"]});j["finished"]=json!(chrono::Utc::now().timestamp());if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("Failed: {}",j["message"].as_str().unwrap_or("unknown error"))));}}}
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn cancel(&self,id:u64)->bool{
