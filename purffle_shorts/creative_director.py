@@ -291,11 +291,29 @@ def _editorial_pass(script: Script, plan: list[dict[str, Any]]) -> list[dict[str
             "moment, camera composition or piece of evidence rather than reusing its image."
             if previous_subject and subject.casefold() == previous_subject.casefold() else ""
         )
-        tactile = (
-            " HUMAN-MADE EDITORIAL FEEL: natural available light, believable material texture, "
-            "slight real-camera imperfections, motivated foreground/background depth and candid "
-            "composition; avoid sterile centered stock poses, plastic surfaces and generic floating shapes."
-        )
+        if beat.get("visual_mode") in {"footage", "photo"}:
+            tactile = (
+                " HUMAN-MADE EDITORIAL FEEL: prefer authentic live-action footage or editorial photography "
+                "when it genuinely depicts this beat; natural available light, believable material texture, "
+                "slight real-camera imperfections, motivated foreground/background depth and candid composition. "
+                "Avoid sterile centered stock poses, plastic surfaces and generic floating shapes."
+            )
+        elif beat.get("visual_mode") == "illustration":
+            tactile = (
+                " HUMAN-MADE ART DIRECTION: use a deliberately composed editorial illustration with "
+                "visible brush/print texture, expressive shape design and intentional negative space; "
+                "avoid generic AI wallpaper or repeated icon layouts."
+            )
+        elif beat.get("visual_mode") == "diagram":
+            tactile = (
+                " EDITORIAL GRAPHIC DESIGN: make the mechanism physically understandable with a few "
+                "large connected elements and readable labels; avoid tiny flowchart text or decorative nodes."
+            )
+        else:
+            tactile = (
+                " EDITORIAL COMPOSITION: keep the frame purposeful, restrained and specific to this beat; "
+                "avoid generic floating shapes or a repeated topic wallpaper."
+            )
         beat["visual_prompt"] = (
             str(beat.get("visual_prompt") or "").rstrip()
             + f" EDITOR'S SHOT PLAN ({role}): {instruction}. Preserve the exact narrated subject and action."
