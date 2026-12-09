@@ -1216,7 +1216,9 @@ class Visuals:
         """jobs: [(search_query, image_prompt, seconds_needed)] -> one MediaItem per scene. ``progress`` gets
         the fraction of scenes that have their footage."""
         dest_dir.mkdir(parents=True, exist_ok=True)
-        workers = 2 if any(s in ("openai-images", "ai", "pollinations", "cloudflare") for s in self.sources) else 6
+        if not jobs:
+            return []
+        workers = scene_worker_count(self.sources, len(jobs))
         check_cancel()
         # Start the most specific scene searches first. Broad one-word opening queries
         # (for example "octopus") often return generic footage and can consume provider
