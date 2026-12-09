@@ -448,7 +448,7 @@ def direct(script: Script, llm: Any = None) -> list[dict[str, Any]]:
         return _editorial_pass(script, merged)
     except Exception as exc:
         log.warning("Creative Director unavailable; using local direction: %s", str(exc)[:180])
-        return fallback
+        return _editorial_pass(script, fallback)
 
 
 def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
@@ -469,7 +469,18 @@ def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
         if prompt and prompt.casefold() not in original.casefold():
             suggestions.append(prompt[:700])
         mode = str(beat.get("visual_mode") or "").strip().lower()
+        mode_markers = {
+            "gradient": "ABSTRACT GRADIENT BACKGROUND:",
+            "illustration": "ORIGINAL DRAWN ILLUSTRATION:",
+            "diagram": "DIAGRAM / EXPLANATORY GRAPHIC:",
+            "footage": "REAL-WORLD DOCUMENTARY FOOTAGE:",
+            "photo": "REALISTIC EDITORIAL PHOTOGRAPH:",
+            "symbolic": "SYMBOLIC VISUAL METAPHOR:",
+        }
         if mode in MODES:
+            marker = mode_markers[mode]
+            if not original.upper().startswith(marker):
+                original = f"{marker} {original}".strip()
             suggestions.append(f"Optional visual approach: {mode}.")
         camera = str(beat.get("camera") or "").strip().lower()
         if camera in CAMERAS and camera != "static":
