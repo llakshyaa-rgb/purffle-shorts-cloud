@@ -284,3 +284,12 @@ def test_scene_worker_count_adds_two_bounded_workers():
     assert M.scene_worker_count(["pexels", "pixabay"], 12) == 8
     assert M.scene_worker_count(["cloudflare"], 2) == 2
     assert M.scene_worker_count(["pexels"], 0) == 0
+
+
+
+def test_director_search_query_removes_opening_hook_boilerplate():
+    query = M._director_search_query(
+        "REAL-WORLD DOCUMENTARY FOOTAGE: OPENING HOOK FRAME: begin immediately on the clearest detail; "
+        "A therapist speaking with a patient in a quiet office. Natural lighting, portrait framing."
+    )
+    assert query.lower().startswith("a therapist speaking with a patient")
