@@ -29,6 +29,15 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 STOP_WORDS = {"the", "a", "an", "of", "and", "in", "on", "with", "for", "to", "at", "by", "from", "closeup", "how", "what", "why", "when", "where", "who", "show", "explain", "describe", "tell", "make", "create", "communicate", "communicates", "communicating", "communicated"}
 
 
+def scene_worker_count(sources: list[str], job_count: int) -> int:
+    """Use two more scene workers while keeping the pool bounded by available jobs."""
+    if job_count <= 0:
+        return 0
+    ai_sources = {"openai-images", "ai", "dalle", "gpt-image", "pollinations", "cloudflare"}
+    limit = 4 if any(source in ai_sources for source in sources) else 8
+    return min(limit, job_count)
+
+
 @dataclass
 class MediaItem:
     source: str
