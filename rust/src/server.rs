@@ -315,7 +315,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/media/download",post(download_media)) 
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
-        .nest_service("/static", ServeDir::new("rust/web"))\n        .nest_service("/assets", ServeDir::new(config.cache_dir.join("visuals")) )
+        .nest_service("/static", ServeDir::new("rust/web"))\n        .nest_service("/assets", ServeDir::new(asset_dir) )
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
