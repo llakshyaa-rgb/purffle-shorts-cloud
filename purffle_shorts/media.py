@@ -951,7 +951,7 @@ class Visuals:
                                    + ". Clear composition, expressive faces, no text or watermark. " + s.visual_style)
                         cloudflare_image(compact, dest, s.cloudflare_account_id, s.cloudflare_api_token,
                                          selected_model, s.width, s.height, cache_root)
-                    elif any(term in error_text for term in ("quota", "insufficient neurons", "billing")):
+                    elif any(term in error_text for term in ("quota", "insufficient neurons", "not enough neurons", "free allocation", "daily limit", "monthly limit", "billing", "402")):
                         raise
                     else:
                         fallback_model = (
