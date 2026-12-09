@@ -869,7 +869,7 @@ class Studio:
                     item.extra["director_transition"] = beat.get("transition", "cut")
                     # Keep the complete native shot brief attached to the media item so
                     # render/review/export tools can inspect it without reparsing prompts.
-                    for key in ("framing", "angle", "lens", "lighting", "emotion", "continuity_anchor", "character"):
+                    for key in ("framing", "angle", "lens", "lighting", "emotion", "continuity_anchor", "character", "edit_role", "edit_note"):
                         if beat.get(key):
                             item.extra[f"director_{key}"] = beat[key]
             by_scene = {(st.index, st.part): m for st, m in zip(shots, media)}
