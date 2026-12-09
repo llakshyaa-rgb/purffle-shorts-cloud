@@ -289,6 +289,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let media=MediaClient::new(config.http_timeout())?;
     let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
     let history=History::open(&history_path)?;
+    let asset_dir=config.cache_dir.join("visuals");
     let state=AppState{config,generation,speech,media,history,jobs:JobRegistry::new()};
     let app=Router::new()
         .route("/",get(studio_index))
