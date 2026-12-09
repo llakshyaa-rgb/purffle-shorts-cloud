@@ -109,7 +109,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
         async def stream():
             with open(partial, "wb") as f:
                 async for chunk in comm.stream():
-                    from .utils import CANCEL, Cancelled
+                    from .utils import CANCEL
                     if CANCEL.is_set():
                         raise Cancelled("edge-tts")
                     if chunk["type"] == "audio":
@@ -118,7 +118,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
                         start = chunk["offset"] / 1e7
                         words.append(Word(chunk["text"], start, start + chunk["duration"] / 1e7))
 
-        from .utils import CANCEL, Cancelled
+        from .utils import CANCEL
         try:
             if CANCEL.is_set():
                 raise Cancelled("edge-tts")
@@ -467,7 +467,7 @@ def synthesize(text: str, out_dir: Path, settings: Settings) -> Speech:
     if hit:
         log.info("Voice: %s/%s, %.1fs (from the voice cache)", hit.engine, hit.voice, hit.duration)
         return hit
-    from .utils import CANCEL, Cancelled
+    from .utils import CANCEL
     if CANCEL.is_set():
         raise Cancelled("voice")
     log.info("Voice: generating audio with %s", engine)
@@ -557,7 +557,7 @@ def synthesize_lines(lines: list[tuple[str, str]], out_dir: Path, settings: Sett
     # Edge requests are serialized on Android: four concurrent websocket streams can
     # stall the event loop/network stack and leave the Studio heartbeat running forever.
     workers = 1 if settings.tts_engine == "edge" else (4 if settings.tts_engine in ("openai", "elevenlabs") else 1)
-    from .utils import CANCEL, Cancelled
+    from .utils import CANCEL
     if CANCEL.is_set():
         raise Cancelled("voice")
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
