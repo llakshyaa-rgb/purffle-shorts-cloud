@@ -479,6 +479,10 @@ def apply_to_script(script: Script, plan: list[dict[str, Any]]) -> None:
         }
         if mode in MODES:
             marker = mode_markers[mode]
+            if mode == "footage" and script.style == "fantasy":
+                marker = "FANTASY CINEMATIC FOOTAGE:"
+            elif mode == "footage" and script.style == "gaming":
+                marker = "GAMEPLAY NATIVE FOOTAGE:"
             if not original.upper().startswith(marker):
                 original = f"{marker} {original}".strip()
             suggestions.append(f"Optional visual approach: {mode}.")
