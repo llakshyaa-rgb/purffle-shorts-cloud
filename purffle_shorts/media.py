@@ -481,14 +481,14 @@ def _director_search_query(image_prompt: str) -> str:
     prompt = re.sub(
         r"^(?:DIAGRAM / EXPLANATORY GRAPHIC|ORIGINAL DRAWN ILLUSTRATION|"
         r"SYMBOLIC VISUAL METAPHOR|REAL-WORLD DOCUMENTARY FOOTAGE|"
-        r"REALISTIC EDITORIAL PHOTOGRAPH):\s*",
+        r"REALISTIC EDITORIAL PHOTOGRAPH|FANTASY CINEMATIC FOOTAGE|GAMEPLAY NATIVE FOOTAGE):\s*",
         "",
         prompt,
         flags=re.IGNORECASE,
     )
     prompt = re.sub(r"\bREUSABLE CHARACTER:.*$", "", prompt, flags=re.IGNORECASE | re.DOTALL)
     prompt = re.sub(
-        r"^OPENING HOOK FRAME:.*?\\.\\s*",
+        r"^OPENING HOOK FRAME:.*?\.\s*",
         "",
         prompt,
         flags=re.IGNORECASE | re.DOTALL,
