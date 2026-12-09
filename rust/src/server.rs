@@ -317,84 +317,17 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
    let path=entry.path();let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
    if !["png","jpg","jpeg","webp"].contains(&ext.as_str()){continue;}
    let id=path.file_stem().and_then(|v|v.to_str()).unwrap_or("").to_owned();
-   if !q.is_empty()&&!id.to_lowercase().contains(&q){continue;}
+   let manifest_path=path.with_extension("json");
+   let manifest=tokio::fs::read(&manifest_path).await.ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or_else(||json!({}));
+   let prompt=manifest.get("prompt").and_then(Value::as_str).unwrap_or(&id);
+   if !q.is_empty()&&!prompt.to_lowercase().contains(&q){continue;}
    let meta=entry.metadata().await.ok();
-   items.push(json!({"id":id,"path":path.display().to_string(),"visual_type":"generated","query":id,"uses":0,"width":null,"height":null,"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
+   items.push(json!({"id":format!("{id}.{ext}"),"path":path.display().to_string(),"visual_type":"generated","query":prompt,
+    "prompt":prompt,"model":manifest.get("model").cloned().unwrap_or(Value::Null),"uses":0,"width":null,"height":null,"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
   }
  }
  let _=filter.kind;
  Json(json!(items))
-}
-
-async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let source=body.get("source").and_then(Value::as_str).unwrap_or("").trim().to_owned();
- if source.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"source path or HTTPS URL is required"}))));}
- let count=body.get("count").and_then(Value::as_u64).unwrap_or(5).clamp(1,20) as usize;
- let (id,token)=state.jobs.create_with_input("clip",&format!("Clip {}",source),body.clone());
- let jobs=state.jobs.clone();let slots=state.jobs.clone();let media=state.media.clone();let history=state.history.clone();let config=state.config.clone();
- tokio::spawn(async move{
-  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
-  jobs.update(id,"running",5,"source","Preparing source video");
-  let input=if source.starts_with("https://"){
-   let dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
-   match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Download failed: {e:#}"));return;}}
-  }else{Path::new(&source).to_path_buf()};
-  if !input.is_file(){jobs.fail(id,"Source file does not exist".into());return;}
-  let probe=tokio::process::Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(&input).output().await;
-  let duration=match probe{Ok(o) if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),_=>0.0};
-  if !duration.is_finite()||duration<2.0{jobs.fail(id,"Could not read source duration; install FFprobe and use a valid video".into());return;}
-  let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
-  let out_dir=output_root.join("clips").join(format!("job-{id}"));
-  if let Err(e)=tokio::fs::create_dir_all(&out_dir).await{jobs.fail(id,e.to_string());return;}
-  let clip_len=(duration/count as f64).min(45.0).max(2.0);
-  let mut clips=Vec::new();
-  for n in 0..count{
-   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-   let pos=if count==1{0.0}else{(duration-clip_len)*(n as f64/(count-1) as f64)};
-   let output=out_dir.join(format!("clip-{:02}.mp4",n+1));
-   jobs.update(id,"running",((n as f64/count as f64)*85.0+10.0) as u8,"cutting",&format!("Cutting clip {}/{}",n+1,count));
-   let result=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-ss",&format!("{pos:.3}"),"-i"]).arg(&input)
-    .args(["-t",&format!("{clip_len:.3}"),"-vf","scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-movflags","+faststart"]).arg(&output).output().await;
-   match result{
-    Ok(o) if o.status.success()=>{
-     let mut fields=serde_json::Map::new();fields.insert("subject".into(),json!(format!("Clip {} from {}",n+1,input.file_name().and_then(|x|x.to_str()).unwrap_or("source"))));
-     fields.insert("title".into(),json!(format!("Clip {} · {}",n+1,input.file_stem().and_then(|x|x.to_str()).unwrap_or("video"))));
-     fields.insert("source".into(),json!("clipper"));fields.insert("style".into(),json!(body.get("edit_style").and_then(Value::as_str).unwrap_or("clip")));
-     fields.insert("video_path".into(),json!(output.display().to_string()));fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
-     if let Ok(video_id)=history.add_video(&fields){
-      let video_dir=output_root.join(video_id.to_string());let _=tokio::fs::create_dir_all(&video_dir).await;
-      let public_path=video_dir.join("video.mp4");
-      if tokio::fs::copy(&output,&public_path).await.is_ok(){
-       let mut patch=serde_json::Map::new();patch.insert("video_path".into(),json!(public_path.display().to_string()));patch.insert("folder".into(),json!(video_dir.display().to_string()));let _=history.update_video(video_id,&patch);
-       clips.push(json!({"id":video_id,"path":public_path.display().to_string(),"duration":clip_len,"ok":true}));
-      }else{clips.push(json!({"id":video_id,"ok":false,"error":"Could not publish clip into the Studio library"}));}
-     }
-    },
-    Ok(o)=>{clips.push(json!({"ok":false,"error":String::from_utf8_lossy(&o.stderr).chars().take(500).collect::<String>()}));},
-    Err(e)=>clips.push(json!({"ok":false,"error":e.to_string()}))
-   }
-  }
-  let successful=clips.iter().filter(|v|v.get("ok").and_then(Value::as_bool)==Some(true)).count();
-  jobs.finish(id,json!({"clips":clips,"count":successful,"source_duration":duration}));
- });
- Ok(Json(json!({"job":id})))
-}
-async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let approved=v.get("approved").and_then(Value::as_bool).unwrap_or(false);
- state.history.set_approval(id,approved).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
- Ok(Json(json!({"ok":true,"id":id,"approval_status":if approved{"approved"}else{"pending"}})))
-}
-async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let value=v.get("publish_at").and_then(Value::as_str).filter(|s|!s.trim().is_empty());
- state.history.set_publish_at(id,value).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
- Ok(Json(json!({"ok":true,"id":id,"publish_at":value})))
-}
-async fn three_d_plan(Json(v):Json<Value>)->Json<Value>{
- let prompt=v.get("prompt").and_then(Value::as_str).unwrap_or("A simple 3D scene");
- Json(json!({"model":"Rust scene planner","plan":{"title":"Scene concept","description":prompt,"objects":[
-  {"name":"Main subject","type":"sphere","position":[0,0,0],"scale":[1.2,1.2,1.2],"material":"standard","color":"#6d8cff"},
-  {"name":"Ground","type":"plane","position":[0,-1.5,0],"scale":[8,1,8],"material":"standard","color":"#303846"}
- ],"camera":{"position":[4,3,6],"look_at":[0,0,0]},"lighting":{"ambient":0.7,"directional":1.0}}}))
 }
 async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
  let lang=q.get("lang").map(String::as_str).unwrap_or("en");

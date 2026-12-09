@@ -108,6 +108,8 @@ impl GenerationEngine {
             model.as_bytes(), prompt.trim().as_bytes(), width.to_string().as_bytes(), height.to_string().as_bytes()
         ]);
         if let Some(path) = self.cache.get(&key, "png").await? {
+            let manifest=json!({"scene":scene,"model":model,"prompt":prompt});
+            let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
             return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, prompt: prompt.to_owned() });
         }
         let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
@@ -120,6 +122,8 @@ impl GenerationEngine {
         anyhow::ensure!(status.is_success(), "Cloudflare image HTTP {status}: {}", String::from_utf8_lossy(&bytes).chars().take(500).collect::<String>());
         let image_bytes = decode_cloudflare_image(&bytes)?;
         let path = self.cache.put_bytes(&key, "png", &image_bytes).await?;
+        let manifest=json!({"scene":scene,"model":model,"prompt":prompt});
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
         Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: false, prompt: prompt.to_owned() })
     }
 }
