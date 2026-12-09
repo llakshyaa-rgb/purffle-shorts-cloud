@@ -6,10 +6,10 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
 import re
 import shutil
 import signal
-import os
 import subprocess
 import threading
 import time
@@ -109,8 +109,9 @@ def kill_all() -> int:
 def run(args: list[str], *, label: str = "ffmpeg", cwd: str | Path | None = None, timeout: int = 1800,
         loglevel: str = "error", progress: Callable[[float], None] | None = None, duration: float = 0.0) -> str:
     """Run ffmpeg, polling cancellation even when FFmpeg stops emitting progress."""
-    from .utils import CANCEL, Cancelled
     import queue
+
+    from .utils import CANCEL, Cancelled
 
     watch = progress is not None and duration > 0
     extra = ["-nostdin", "-nostats", "-progress", "pipe:1"] if watch else ["-nostdin"]
