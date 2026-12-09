@@ -53,7 +53,7 @@ impl SpeechEngine {
             "elevenlabs" => self.elevenlabs(&req.text, &voice, &path).await?,
             "system" => self.system_tts(&req.text, &path).await?,
             "silent" => self.silence(&req.text, &path).await?,
-            "edge" => anyhow::bail!("Edge TTS requires the edge-tts websocket protocol; choose openai, elevenlabs, system, or silent in the Rust engine."),
+            "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
             "kokoro" | "coqui" => anyhow::bail!("{engine} requires its local model runtime; this Rust build does not download or bundle model weights."),
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
         }
@@ -61,6 +61,18 @@ impl SpeechEngine {
         let tokens = tokenize(&req.text, &language);
         let words = estimate_timings(&tokens, duration, 0.02, 0.04);
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
+    }
+
+    async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
+        let default_voice=if language.starts_with("hi") {"hi-IN-SwaraNeural"} else if language.starts_with("en") {"en-US-AriaNeural"} else {"en-US-AriaNeural"};
+        let voice=if voice.is_empty(){default_voice}else{voice};
+        let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
+        let status=Command::new("edge-tts").args(["--voice",voice,"--rate",rate,"--text",text,"--write-media"])
+            .arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+            .context("edge-tts CLI is not installed; install the edge-tts package or select another TTS_ENGINE")?;
+        anyhow::ensure!(status.success(),"edge-tts exited with {status}");
+        anyhow::ensure!(fs::metadata(path).await?.len()>0,"edge-tts generated an empty audio file");
+        Ok(())
     }
 
     async fn openai(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
