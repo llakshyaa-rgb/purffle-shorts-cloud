@@ -371,21 +371,44 @@ def openai_image(prompt: str, dest: Path, key: str, model: str, orientation: str
     return with_retries(_do, attempts=2, label="OpenAI image")
 
 
-def cloudflare_image(prompt: str, dest: Path, account_id: str, token: str) -> Path:
-    """Generate one image with Cloudflare Workers AI FLUX.1 schnell."""
+def cloudflare_image(
+    prompt: str, dest: Path, account_id: str, token: str,
+    model: str = "@cf/black-forest-labs/flux-2-klein-4b",
+    width: int = 768, height: int = 1344,
+) -> Path:
+    """Generate an image with Cloudflare Workers AI; supports Klein 4B and Schnell."""
+    model = model.strip()
+    if model not in {
+        "@cf/black-forest-labs/flux-2-klein-4b",
+        "@cf/black-forest-labs/flux-1-schnell",
+    }:
+        raise ValueError(f"Unsupported Cloudflare image model: {model}")
     endpoint = (
         "https://api.cloudflare.com/client/v4/accounts/"
         + quote(account_id, safe="")
-        + "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+        + "/ai/run/"
+        + quote(model, safe="/@")
     )
-    response = http().post(
-        endpoint,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json={"prompt": prompt[:2048], "steps": 4},
-        # Fail stalled free-tier generation quickly so the pipeline can try the next
-        # configured source instead of tying up a worker for four minutes per scene.
-        timeout=60,
-    )
+    headers = {"Authorization": f"Bearer {token}"}
+    if model.endswith("flux-2-klein-4b"):
+        # Klein uses multipart/form-data even for text-only generation.
+        response = http().post(
+            endpoint,
+            headers=headers,
+            files={
+                "prompt": (None, prompt[:2048]),
+                "width": (None, str(max(256, min(2048, int(width))))),
+                "height": (None, str(max(256, min(2048, int(height))))),
+            },
+            timeout=90,
+        )
+    else:
+        response = http().post(
+            endpoint,
+            headers={**headers, "Content-Type": "application/json"},
+            json={"prompt": prompt[:2048], "steps": 4},
+            timeout=60,
+        )
     raise_for_status(response, "Cloudflare Workers AI image")
     result = response.json()
     if not result.get("success"):
@@ -394,6 +417,7 @@ def cloudflare_image(prompt: str, dest: Path, account_id: str, token: str) -> Pa
     image_data = (result.get("result") or {}).get("image")
     if not image_data:
         raise RuntimeError("Cloudflare image response did not contain image data")
+    dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(base64.b64decode(image_data))
     return dest
 
@@ -845,7 +869,7 @@ class Visuals:
                 dest = dest.with_suffix(".jpg")
             elif source == "cloudflare" and s.cloudflare_account_id and s.cloudflare_api_token:
                 try:
-                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token)
+                    cloudflare_image(full, dest, s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_image_model, s.width, s.height)
                 except Exception as first_error:
                     # FLUX safety filters can false-positive on long, cinematic prompts.
                     # Retry once with a compact, literal description of the same scene.
@@ -869,7 +893,7 @@ class Visuals:
                         + s.visual_style
                     )
                     log.warning("Cloudflare safety filter rejected scene %d's long prompt; retrying with a compact safe prompt", idx + 1)
-                    cloudflare_image(compact, dest, s.cloudflare_account_id, s.cloudflare_api_token)
+                    cloudflare_image(compact, dest, s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_image_model, s.width, s.height)
             else:
                 return None
         except PermanentError as e:
