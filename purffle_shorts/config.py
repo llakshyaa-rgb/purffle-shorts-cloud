@@ -236,7 +236,7 @@ class Settings:
     pollinations_api_key: str = ""
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = ""
-    cloudflare_image_model: str = "@cf/black-forest-labs/flux-2-klein-4b"
+    cloudflare_image_model: str = "auto"
 
     offline: bool = False             # demo mode: no network LLM, generated visuals
 
