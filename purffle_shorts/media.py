@@ -400,7 +400,14 @@ def select_cloudflare_image_model(prompt: str, configured: str = "auto") -> str:
     )
     if any(term in text for term in premium):
         return CLOUDFLARE_IMAGE_MODELS["dev"]
-    if any(term in text for term in quick):
+    # These explicit Creative Director modes are usually low-complexity visual beats;
+    # they still use a normal generated image, not a code/vector substitute.
+    simple_director_modes = (
+        "diagram / explanatory graphic:",
+        "original drawn illustration:",
+        "symbolic visual metaphor:",
+    )
+    if any(term in text for term in simple_director_modes + quick):
         return CLOUDFLARE_IMAGE_MODELS["schnell"]
     return CLOUDFLARE_IMAGE_MODELS["klein-4b"]
 
