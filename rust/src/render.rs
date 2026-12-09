@@ -29,7 +29,7 @@ pub struct RenderRequest {
     #[serde(default)] pub watermark:Option<String>,
     #[serde(default)] pub progress_bar:bool,
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
-    #[serde(default)] pub music_ducking:bool,
+fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
 }
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0}
 #[derive(Clone,Debug,Serialize)]
@@ -139,6 +139,6 @@ mod tests {
  use super::*;
  #[test] fn voice_volume_defaults_to_unity(){assert_eq!(default_voice_volume(),1.0);}
  #[test] fn grade_is_allowlisted(){assert!(grade("cinematic").contains("vignette"));assert_eq!(grade("not-a-filter"),"");}
- #[test] fn title_escaping_removes_line_breaks(){assert!(!esc_filter("hello\\nworld").contains('\\n'));}
+ #[test] fn title_escaping_removes_line_breaks(){assert!(!esc_filter("hello\nworld").contains('\n'));}
  #[test] fn camera_motion_has_output_geometry(){let f=camera_filter("push_in",720,1280,4.0,30);assert!(f.contains("zoompan"));assert!(f.contains("s=720x1280"));}
 }
