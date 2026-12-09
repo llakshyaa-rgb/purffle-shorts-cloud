@@ -159,10 +159,14 @@ async fn growth_refresh(State(state):State<AppState>)->Json<Value>{
  Json(report)
 }
 async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
- let (id,_token)=state.jobs.create("stats","Refresh local creator learning");
+ let (id,token)=state.jobs.create("stats","Refresh local creator learning");
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();
  tokio::spawn(async move{
-  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  let permit=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   p=slots.acquire()=>p,
+  };
+  let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
   jobs.update(id,"running",30,"analysing","Analysing locally recorded video performance");
   let rows=history.recent(1000).unwrap_or_default();
   let report=crate::analytics::report(&rows);
@@ -535,7 +539,12 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     complex.push_str("[out]");
     command.args(["-filter_complex",&complex,"-map","[out]","-map","0:a?"]);
    }else{command.args(["-vf",&filters]);}
-   let rendered=command.args(["-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output).output().await;
+   command.args(["-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
+   command.kill_on_drop(true);
+   let rendered=tokio::select!{
+    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+    result=command.output()=>result,
+   };
    match rendered{
     Ok(o)if o.status.success()&&temp_output.is_file()=>{
      let mut fields=serde_json::Map::new();
