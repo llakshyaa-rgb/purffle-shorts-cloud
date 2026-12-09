@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import base64
+
 from purffle_shorts.config import Settings
 from purffle_shorts.media import (
     CLOUDFLARE_IMAGE_MODELS,
     select_cloudflare_image_model,
+    cloudflare_image,
 )
 
 
@@ -41,3 +44,72 @@ def test_cloudflare_rejects_unknown_explicit_model():
         assert "Unsupported CLOUDFLARE_IMAGE_MODEL" in str(exc)
     else:
         raise AssertionError("Unknown model override should be rejected")
+
+
+
+class _ImageResponse:
+    status_code = 200
+
+    def json(self):
+        return {
+            "success": True,
+            "result": {"image": base64.b64encode(b"x" * 2048).decode("ascii")},
+        }
+
+
+class _ImageSession:
+    def __init__(self):
+        self.calls = []
+
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return _ImageResponse()
+
+
+def test_cloudflare_models_use_their_required_request_formats(monkeypatch, tmp_path):
+    from purffle_shorts import media
+
+    session = _ImageSession()
+    monkeypatch.setattr(media, "http", lambda: session)
+
+    for model in (
+        CLOUDFLARE_IMAGE_MODELS["klein-4b"],
+        CLOUDFLARE_IMAGE_MODELS["dev"],
+        CLOUDFLARE_IMAGE_MODELS["schnell"],
+    ):
+        destination = tmp_path / (model.rsplit("/", 1)[-1] + ".png")
+        cloudflare_image("same test prompt", destination, "account", "token", model,
+                         width=512, height=768)
+        assert destination.is_file()
+
+    klein_kwargs = session.calls[0][1]
+    dev_kwargs = session.calls[1][1]
+    schnell_kwargs = session.calls[2][1]
+
+    assert set(klein_kwargs["files"]) == {"prompt", "width", "height"}
+    assert "json" not in klein_kwargs
+    assert set(dev_kwargs["files"]) == {"prompt", "width", "height", "steps"}
+    assert dev_kwargs["files"]["steps"][1] == "25"
+    assert "json" not in dev_kwargs
+    assert schnell_kwargs["json"] == {"prompt": "same test prompt", "steps": 4}
+    assert "files" not in schnell_kwargs
+
+
+def test_cloudflare_exact_image_cache_avoids_second_api_call(monkeypatch, tmp_path):
+    from purffle_shorts import media
+
+    session = _ImageSession()
+    monkeypatch.setattr(media, "http", lambda: session)
+    cache = tmp_path / "cache"
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    model = CLOUDFLARE_IMAGE_MODELS["klein-4b"]
+
+    cloudflare_image("reusable scene", first, "account", "token", model,
+                     width=512, height=768, cache_dir=cache)
+    monkeypatch.setattr(media, "http", lambda: (_ for _ in ()).throw(AssertionError("cache miss")))
+    cloudflare_image("reusable scene", second, "account", "token", model,
+                     width=512, height=768, cache_dir=cache)
+
+    assert first.read_bytes() == second.read_bytes()
+    assert second.is_file()
