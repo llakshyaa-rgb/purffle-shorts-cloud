@@ -1,7 +1,7 @@
 //! Durable-in-process background job registry shared by Studio polling and SSE.
 use serde_json::{json,Value};
 use std::{collections::BTreeMap,sync::{Arc,Mutex},sync::atomic::{AtomicU64,Ordering}};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast,Semaphore,OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
@@ -9,7 +9,7 @@ pub struct JobRegistry {
     inner:Arc<Mutex<BTreeMap<u64,Value>>>,
     tokens:Arc<Mutex<BTreeMap<u64,CancellationToken>>>,
     next:Arc<AtomicU64>,
-    events:broadcast::Sender<String>,
+    events:broadcast::Sender<String>,\n    permits:Arc<Semaphore>,
 }
 impl JobRegistry {
     pub fn new()->Self {
