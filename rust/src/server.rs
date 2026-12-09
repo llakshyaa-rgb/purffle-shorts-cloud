@@ -4,10 +4,10 @@ use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
 use tower_http::{trace::TraceLayer, services::ServeDir};
-use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,render as render_video}, providers, VERSION};
+use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,render as render_video}, providers, history::History, VERSION};
 
 #[derive(Clone)]
-struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient }
+struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History }
 #[derive(Serialize)]
 struct Health { status:&'static str,engine:&'static str,version:&'static str,workers:usize }
 async fn studio_index()->axum::response::Html<String>{
@@ -16,6 +16,39 @@ async fn studio_index()->axum::response::Html<String>{
 }
 async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
     (StatusCode::OK,Json(Health{status:"ok",engine:"rust",version:VERSION,workers:state.config.worker_limit}))
+}
+async fn info(State(state):State<AppState>)->Json<Value>{
+    Json(json!({"name":"PurffleShorts Studio","engine":"rust","version":VERSION,"status":"ready","workers":state.config.worker_limit,"settings":state.config.public_settings(),"history":state.history.stats().unwrap_or_default()}))
+}
+async fn list_videos(State(state):State<AppState>)->Json<Value>{
+    Json(json!({"videos":state.history.recent(100).unwrap_or_default()}))
+}
+async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    match state.history.get_video(id){Ok(Some(v))=>Ok(Json(v)),Ok(None)=>Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+}
+async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    match state.history.delete_video(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+}
+async fn list_ideas(State(state):State<AppState>)->Json<Value>{
+    let ideas=state.history.ideas("pending",200).unwrap_or_default();
+    Json(json!({"ideas":ideas.iter().map(|i|json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>()}))
+}
+async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    let subject=v.get("subject").and_then(Value::as_str).unwrap_or("").trim();
+    if subject.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"subject is required"}))));}
+    match state.history.add_idea(subject,v.get("style").and_then(Value::as_str).unwrap_or(""),v.get("notes").and_then(Value::as_str).unwrap_or("")){
+        Ok(id)=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+}
+async fn delete_idea(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    match state.history.delete_idea(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+}
+async fn learning(State(state):State<AppState>)->Json<Value>{
+    let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
+    Json(json!({"notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS")}))
+}
+async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+    let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
+    match state.history.set_meta("learning_notes",Some(notes)){Ok(())=>Ok(Json(json!({"ok":true,"notes":notes}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn provider_list()->Json<Value>{
     let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"default_model":p.default_model,"kind":p.kind,"local":p.local})).collect::<Vec<_>>();
@@ -51,10 +84,20 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let generation=GenerationEngine::new(config.clone())?;
     let speech=SpeechEngine::new((*config).clone())?;
     let media=MediaClient::new(config.http_timeout())?;
-    let state=AppState{config,generation,speech,media};
+    let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
+    let history=History::open(&history_path)?;
+    let state=AppState{config,generation,speech,media,history};
     let app=Router::new()
         .route("/",get(studio_index))
         .route("/health",get(health))
+        .route("/api/info",get(info))
+        .route("/api/options",get(provider_list))
+        .route("/api/videos",get(list_videos))
+        .route("/api/videos/{id}",get(get_video).delete(delete_video))
+        .route("/api/ideas",get(list_ideas).post(add_idea))
+        .route("/api/ideas/{id}",axum::routing::delete(delete_idea))
+        .route("/api/learning",get(learning))
+        .route("/api/learning/notes",post(save_learning))
         .route("/api/providers",get(provider_list))
         .route("/api/effects",get(effect_list))
         .route("/api/generate",post(generate))
