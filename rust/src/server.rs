@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
 use tower_http::{trace::TraceLayer, services::ServeDir};
-use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,render as render_video}, providers, history::History, jobs::JobRegistry, VERSION};
+use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, VERSION};
 
 #[derive(Clone)]
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History, jobs:JobRegistry }
@@ -313,6 +313,130 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    },
    Err(e)=>jobs.fail(id,format!("Idea planning failed: {e:#}"))
   }
+ });
+ Ok(Json(json!({"job":id})))
+}
+
+async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let approved=body.get("approved").and_then(Value::as_bool).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"approved must be a boolean"}))))?;
+ match state.history.get_video(id){
+  Ok(Some(_))=>{},
+  Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
+  Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
+ }
+ state.history.set_approval(id,approved).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ Ok(Json(json!({"ok":true,"id":id,"approval_status":if approved{"approved"}else{"pending"}})))
+}
+async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let value=body.get("publish_at").and_then(Value::as_str).unwrap_or("").trim();
+ let publish_at=if value.is_empty(){None}else{
+  let parsed=chrono::DateTime::parse_from_rfc3339(value).map_err(|_|(StatusCode::BAD_REQUEST,Json(json!({"error":"publish_at must be an ISO-8601 timestamp"}))))?;
+  if parsed.timestamp()<=chrono::Utc::now().timestamp()+60{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Choose a publish time at least one minute in the future"}))));}
+  Some(parsed.to_rfc3339())
+ };
+ match state.history.get_video(id){
+  Ok(Some(_))=>{},
+  Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
+  Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
+ }
+ state.history.set_publish_at(id,publish_at.as_deref()).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ Ok(Json(json!({"ok":true,"id":id,"publish_at":publish_at})))
+}
+async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let prompt=body.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
+ if prompt.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Describe the 3D scene first"}))));}
+ let provider=providers::resolve_provider(&state.config).map_err(|e|(StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":format!("3D scene planning needs a configured LLM: {e:#}")}))))?;
+ let client=ProviderClient::new(state.config.http_timeout(),8).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ let system="You are a professional 3D scene director. Return ONLY valid JSON, no markdown. Schema: {\"title\":string,\"camera_motion\":\"orbit|push_in|pull_out|pan_left|pan_right|static\",\"objects\":[{\"id\":string,\"label\":string,\"shape\":\"box|sphere|cylinder|torus|cone\",\"size\":[number,number,number],\"position\":[number,number,number],\"explode\":[number,number,number],\"color\":\"#RRGGBB\"}]}. Include 4-12 meaningful separate components, coherent proportions, balanced positions, restrained palette and an exploded-view animation direction. Keep every number between -5 and 5; size values between 0.1 and 5. This is illustrative browser geometry, not engineering CAD.";
+ let messages=[ChatMessage{role:"system".into(),content:system.into()},ChatMessage{role:"user".into(),content:format!("Create a polished, coherent Three.js scene plan for this brief:\n{prompt}")}];
+ let raw=client.complete(&provider,&messages,0.35,1800).await.map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("3D director failed: {e:#}")}))))?;
+ let clean=raw.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
+ let parsed=serde_json::from_str::<Value>(clean).or_else(|_|{
+  let a=clean.find('{').ok_or_else(||serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData,"No JSON object returned")))?;
+  let b=clean.rfind('}').ok_or_else(||serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData,"Incomplete JSON object")))?;
+  serde_json::from_str(&clean[a..=b])
+ }).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("3D director returned invalid JSON: {e}")}))))?;
+ let mut plan=parsed;
+ let objects=plan.get_mut("objects").and_then(Value::as_array_mut).ok_or_else(||(StatusCode::BAD_GATEWAY,Json(json!({"error":"3D director did not return an objects array"}))))?;
+ objects.retain(|v|v.is_object());
+ if objects.len()<2{return Err((StatusCode::BAD_GATEWAY,Json(json!({"error":"3D director must return at least two scene components"}))));}
+ objects.truncate(16);
+ for (i,obj) in objects.iter_mut().enumerate(){
+  if !obj.is_object(){continue;}
+  if !obj.get("id").is_some_and(Value::is_string){obj["id"]=json!(format!("part-{}",i+1));}
+  if !obj.get("label").is_some_and(Value::is_string){obj["label"]=obj["id"].clone();}
+  if !matches!(obj.get("shape").and_then(Value::as_str),Some("box"|"sphere"|"cylinder"|"torus"|"cone")){obj["shape"]=json!("box");}
+  for key in ["size","position","explode"]{
+   let valid=obj.get(key).and_then(Value::as_array).is_some_and(|a|a.len()==3&&a.iter().all(Value::is_number));
+   if !valid{obj[key]=if key=="size"{json!([1.0,1.0,1.0])}else if key=="explode"{json!([0.0,0.5,0.0])}else{json!([0.0,0.0,0.0])};}
+   if let Some(a)=obj.get_mut(key).and_then(Value::as_array_mut){for n in a{let v=n.as_f64().unwrap_or(0.0);*n=json!(if key=="size"{v.clamp(0.1,5.0)}else{v.clamp(-5.0,5.0)});}}
+  }
+  if !obj.get("color").and_then(Value::as_str).is_some_and(|v|v.len()==7&&v.starts_with('#')){obj["color"]=json!(if i%3==0{"#4AA9FF"}else if i%3==1{"#D6A85F"}else{"#8AA5BD"});}
+ }
+ if !matches!(plan.get("camera_motion").and_then(Value::as_str),Some("orbit"|"push_in"|"pull_out"|"pan_left"|"pan_right"|"static")){plan["camera_motion"]=json!("orbit");}
+ if !plan.get("title").is_some_and(Value::is_string){plan["title"]=json!("Directed 3D scene");}
+ Ok(Json(json!({"plan":plan,"model":provider.model,"provider":provider.name})))
+}
+async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let source=body.get("source").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+ if source.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"source video path or HTTPS URL is required"}))));}
+ let count=body.get("count").and_then(Value::as_u64).unwrap_or(3).clamp(1,10) as usize;
+ let (id,token)=state.jobs.create_with_input("clip",&format!("Clip {source}"),body.clone());
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let media=state.media.clone();let config=state.config.clone();
+ tokio::spawn(async move{
+  let Some(_permit)=slots.acquire().await else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  jobs.update(id,"running",5,"source","Preparing source video");
+  let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
+  let source_path=if source.starts_with("https://"){
+   let dir=output_root.join("assets");
+   match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Source download failed: {e:#}"));return;}}
+  }else{Path::new(&source).to_path_buf()};
+  if !source_path.is_file(){jobs.fail(id,format!("Source video does not exist: {}",source_path.display()));return;}
+  if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+  jobs.update(id,"running",15,"probe","Reading source duration");
+  let probe=tokio::process::Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(&source_path).output().await;
+  let duration=match probe{Ok(o)if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),Ok(o)=>{jobs.fail(id,format!("ffprobe failed: {}",String::from_utf8_lossy(&o.stderr)));return;},Err(e)=>{jobs.fail(id,format!("Could not run ffprobe: {e}"));return;}};
+  if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
+  let actual=count.min((duration/5.0).floor().max(1.0) as usize);
+  let clip_len=(duration/actual as f64).clamp(5.0,60.0);
+  let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
+  let style=body.get("edit_style").and_then(Value::as_str).unwrap_or("auto");
+  let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
+  let _jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true);
+  let mut results=Vec::new();
+  for index in 0..actual{
+   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+   let start=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
+   let video_id_hint=index+1;
+   let folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{video_id_hint}"));
+   if let Err(e)=tokio::fs::create_dir_all(&folder).await{jobs.fail(id,format!("Could not create clip folder: {e}"));return;}
+   let output=folder.join("video.mp4");
+   let (w,h)=if crop=="blur"{(1080,1920)}else{(1080,1920)};
+   let mut filters=format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}");
+   if zoom{filters.push_str(",scale=iw*1.035:ih*1.035,crop=1080:1920");}
+   if style=="manga"{filters.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
+   else if style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
+   else if style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
+   jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
+   let rendered=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
+    .arg("-t").arg(format!("{clip_len:.3}")).args(["-vf",&filters,"-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&output).output().await;
+   match rendered{
+    Ok(o)if o.status.success()&&output.is_file()=>{
+     let mut fields=serde_json::Map::new();
+     fields.insert("subject".into(),json!(body.get("brief").and_then(Value::as_str).unwrap_or("Source video clip")));
+     fields.insert("source".into(),json!(source));fields.insert("topic".into(),json!(body.get("brief").and_then(Value::as_str).unwrap_or("Clip")));
+     fields.insert("style".into(),json!(style));fields.insert("language".into(),json!("und"));
+     fields.insert("title".into(),json!(format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))));
+     fields.insert("folder".into(),json!(folder.display().to_string()));fields.insert("video_path".into(),json!(output.display().to_string()));
+     fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
+     let video_id=match history.add_video(&fields){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Could not save clip in library: {e:#}"));return;}};
+     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
+    },
+    Ok(o)=>{jobs.fail(id,format!("FFmpeg failed on clip {}: {}",index+1,String::from_utf8_lossy(&o.stderr)));return;},
+    Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
+   }
+  }
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":"uniform_segments","notice":"Clips were sampled evenly because no speech/vision moment analyzer is configured in this Rust pass. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
