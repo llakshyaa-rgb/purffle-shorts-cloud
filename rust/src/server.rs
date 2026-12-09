@@ -50,6 +50,9 @@ fn decorate_video(mut v:Value)->Value{
   let video_path=o.get("video_path").and_then(Value::as_str).unwrap_or("");
   let name=Path::new(video_path).file_name().and_then(|x|x.to_str()).unwrap_or("video.mp4");
   o.insert("video".into(),json!(name));o.insert("has_cover".into(),json!(false));
+  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("");
+  o.insert("has_srt".into(),json!(!folder.is_empty()&&Path::new(folder).join("captions.srt").is_file()));
+  o.insert("has_clip_ideas".into(),json!(!folder.is_empty()&&Path::new(folder).join("clip_ideas.json").is_file()));
  }
  v
 }
@@ -90,8 +93,10 @@ async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum:
  Ok(Json(json!({"ok":true,"id":id})))
 }
 async fn list_ideas(State(state):State<AppState>)->Json<Value>{
-    let ideas=state.history.ideas("pending",200).unwrap_or_default();
-    Json(json!({"pending":ideas.iter().map(|i|json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>(),"used":[]}))
+ let pending=state.history.ideas("pending",500).unwrap_or_default();
+ let used=state.history.ideas("used",500).unwrap_or_default();
+ let encode=|rows:Vec<crate::history::Idea>|rows.into_iter().map(|i|json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>();
+ Json(json!({"pending":encode(pending),"used":encode(used)}))
 }
 async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let subject=v.get("subject").and_then(Value::as_str).unwrap_or("").trim();
@@ -457,7 +462,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let mut command=tokio::process::Command::new("ffmpeg");
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
     .arg("-t").arg(format!("{clip_len:.3}"));
-   if crop=="blur"{command.args(["-filter_complex","[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[out]","-map","[out]","-map","0:a?"]);}else{command.args(["-vf",&filters]);}
+   if crop=="blur"{
+    let mut complex="[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned();
+    if style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
+    else if style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
+    else if style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
+    complex.push_str("[out]");
+    command.args(["-filter_complex",&complex,"-map","[out]","-map","0:a?"]);
+   }else{command.args(["-vf",&filters]);}
    let rendered=command.args(["-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output).output().await;
    match rendered{
     Ok(o)if o.status.success()&&temp_output.is_file()=>{
@@ -516,7 +528,16 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
     "prompt":prompt,"model":manifest.get("model").cloned().unwrap_or(Value::Null),"uses":0,"width":null,"height":null,"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
   }
  }
- let _=filter.kind;
+ let kind=filter.kind.unwrap_or_default().to_lowercase();
+ let items=items.into_iter().filter(|v|{
+  if kind.is_empty(){return true;}
+  let ty=v.get("visual_type").and_then(Value::as_str).unwrap_or("").to_lowercase();
+  let prompt=v.get("prompt").and_then(Value::as_str).unwrap_or("").to_lowercase();
+  if kind=="character"{prompt.contains("character")||prompt.contains("person")||prompt.contains("mascot")}
+  else if kind=="diagram"{prompt.contains("diagram")||prompt.contains("chart")||prompt.contains("flow")}
+  else if kind=="illustration"{prompt.contains("illustration")||prompt.contains("illustrated")||prompt.contains("art")}
+  else{ty==kind}
+ }).collect::<Vec<_>>();
  Json(json!(items))
 }
 async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
