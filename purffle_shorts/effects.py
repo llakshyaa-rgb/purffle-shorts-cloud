@@ -67,7 +67,11 @@ EFFECT_LIBRARY = tuple(
 def _scaled_filter(effect: dict[str, Any]) -> str:
     """Scale only safe numeric strengths; preserve filter topology."""
     value = float(effect.get("strength", 1.0))
-    expression = str(effect.get("filter", ""))
+    expression = str(effect.get("filter", "")).strip().strip(",")
+    # Clean shots intentionally carry an empty preset. Never turn that into a leading
+    # comma: FFmpeg parses it as an empty filter name and aborts the entire final render.
+    if not expression:
+        return ""
     # The family expressions are deliberately pre-authored. Strength variants remain
     # separately selectable presets; keeping the expression stable avoids invalid FFmpeg math.
     contrast = 0.90 + 0.10 * value
