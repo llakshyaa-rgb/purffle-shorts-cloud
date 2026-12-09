@@ -254,3 +254,25 @@ def test_for_scenes_collects_completed_futures_in_original_scene_order(monkeypat
 
     assert [item.id for item in items] == ["0", "1", "2"]
 
+def test_for_scenes_keeps_other_scenes_when_one_task_fails(monkeypatch, tmp_path, caplog):
+    visuals = M.Visuals(Settings(visual_sources=["local"]))
+
+    def flaky_for_scene(index, query, prompt, topic, seconds, dest_dir):
+        if index == 1:
+            raise RuntimeError("temporary footage provider failure")
+        return M.MediaItem("test", str(index), "image", query=query)
+
+    monkeypatch.setattr(visuals, "for_scene", flaky_for_scene)
+    jobs = [
+        ("first scene", "prompt 0", 2.0),
+        ("second scene", "prompt 1", 2.0),
+        ("third scene", "prompt 2", 2.0),
+    ]
+
+    items = visuals.for_scenes(jobs, "test topic", tmp_path)
+
+    assert [item.id for item in items] == ["0", "gradient-1", "2"]
+    assert items[1].source == "generated"
+    assert "Scene 2 footage task failed" in caplog.text
+
+
