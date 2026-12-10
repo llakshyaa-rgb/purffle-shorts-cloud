@@ -389,6 +389,7 @@ async fn retry_job(State(state):State<AppState>,axum::extract::Path(id):axum::ex
   "plan"=>enqueue_plan(State(state),Json(body)).await,
   "clip"=>clip_video(State(state),Json(body)).await,
   "upload"=>{let video_id=body.get("video_id").and_then(Value::as_i64).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"Upload retry has no video ID"}))))?;match spawn_youtube_upload(state,video_id){Ok(job)=>Ok(Json(json!({"job":job}))),Err(e)=>Err((StatusCode::CONFLICT,Json(json!({"error":e}))))}},
+  "translate"=>{let source_id=body.get("source_id").and_then(Value::as_i64).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"Translation retry has no source video ID"}))))?;translate_video(State(state),axum::extract::Path(source_id),Json(json!({"language":body["language"]}))).await},
   _=>Err((StatusCode::CONFLICT,Json(json!({"error":"This job type cannot be retried by the Rust engine yet"}))))
  }
 }
@@ -1279,7 +1280,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
  if missing>0{return Err((StatusCode::CONFLICT,Json(json!({"error":format!("{missing} source scene visuals are missing; translated variants require the original visual files")}))));}
  let provider=providers::resolve_provider(&state.config).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
  let llm=ProviderClient::new(state.config.http_timeout(),8).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
- let (job_id,token)=state.jobs.create_with_input("translate",&format!("Translate video #{source_id} to {language}"),body.clone());
+ let (job_id,token)=state.jobs.create_with_input("translate",&format!("Translate video #{source_id} to {language}"),json!({"source_id":source_id,"language":language}));
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let speech=state.speech.clone();let config=state.config.clone();
  tokio::spawn(async move{
   let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},p=slots.acquire()=>p};
