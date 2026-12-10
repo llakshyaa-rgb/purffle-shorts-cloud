@@ -138,9 +138,9 @@ if detector is None:
  cascade=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
  if cascade.empty(): print("[]"); raise SystemExit(0)
 samples=[]
-count=max(2,min(100,int(duration/0.5)+1))
+count=max(1,min(100,int(duration/0.5+0.999999)))
 for i in range(count):
- t=duration*i/(count-1)
+ t=min(duration,(i+0.5)*0.5)
  cap.set(cv2.CAP_PROP_POS_MSEC,(start+t)*1000)
  ok,frame=cap.read()
  if not ok: continue
@@ -184,7 +184,7 @@ print(json.dumps(samples))
  if centres.is_empty(){return Ok(None);}
  centres.sort_by(|a,b|a.0.total_cmp(&b.0));
  let target=out_w as f64/out_h.max(1) as f64;
- let (crop_w,crop_h)=if sw as f64/sh as f64>target{(sh as f64*target,sh as f64)}else{(sw as f64,sw as f64/target)};
+ let (crop_w,crop_h)=if sw as f64/sh as f64>target{(((sh as f64*target) as u32/2*2) as f64,(sh/2*2) as f64)}else{((sw/2*2) as f64,((sw as f64/target) as u32/2*2) as f64)};
  let max_x=(sw as f64-crop_w).max(0.0);
  let mut points=centres.into_iter().map(|(t,n)|(t,(n*sw as f64-crop_w/2.0).clamp(0.0,max_x))).collect::<Vec<_>>();
  if points[0].0>0.0{let x=points[0].1;points.insert(0,(0.0,x));}
