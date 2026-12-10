@@ -298,6 +298,54 @@ impl GenerationEngine {
         anyhow::bail!("all selected AI image sources failed or were unavailable: {}",errors.join("; "))
     }
 
+    async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let orientation=if width>height{"landscape"}else{"portrait"};
+        let stock_sources=sources.iter().filter_map(|v|match v.to_ascii_lowercase().as_str(){
+            "pexels"|"pexels-photos"=>Some("pexels".to_owned()),
+            "pixabay"|"pixabay-photos"=>Some("pixabay".to_owned()),
+            "commons"|"wikimedia"=>Some("commons".to_owned()),_=>None
+        }).collect::<Vec<_>>();
+        let mut queries=Vec::new();
+        for value in [search_query,prompt]{
+            let clean=value.split_whitespace().filter(|w|w.chars().count()>2)
+                .take(if value==search_query{7}else{5}).collect::<Vec<_>>().join(" ");
+            if !clean.is_empty()&&!queries.iter().any(|q:&String|q.eq_ignore_ascii_case(&clean)){queries.push(clean);}
+        }
+        if queries.is_empty(){anyhow::bail!("no usable search phrase for stock footage");}
+        let mut candidates=Vec::new();
+        for kind in ["video","photo"]{
+            for query in &queries{
+                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,sources:stock_sources.clone()}).await?;
+                for item in results{
+                    let key=format!("{}:{}",item.source,item.id);
+                    if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
+                    let query_words=search_query.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).collect::<std::collections::HashSet<_>>();
+                    let title_words=item.title.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).collect::<std::collections::HashSet<_>>();
+                    let overlap=query_words.intersection(&title_words).count() as f64/query_words.len().max(1) as f64;
+                    let ratio=if item.width>0&&item.height>0{item.width as f64/item.height as f64}else{0.0};
+                    let orientation_score=if ratio==0.0{0.0}else if orientation=="portrait"&&ratio<0.95{1.0}else if orientation=="landscape"&&ratio>1.05{1.0}else{-0.6};
+                    let resolution=((item.width as f64*item.height as f64).max(1.0).log10()/7.0).clamp(0.0,1.0);
+                    let source_score=if item.source=="pexels"{0.25}else if item.source=="pixabay"{0.20}else{0.05};
+                    let kind_score=if kind=="video"{0.25}else{0.0};
+                    let score=overlap*4.0+orientation_score+resolution*0.8+source_score+kind_score;
+                    candidates.push((score,item,kind.to_owned(),key));
+                }
+            }
+            if !candidates.is_empty(){break;}
+        }
+        candidates.sort_by(|a,b|b.0.total_cmp(&a.0));
+        let Some((_,item,kind,key))=candidates.into_iter().next()else{
+            anyhow::bail!("no suitable Pexels/Pixabay/Commons visual found for '{}'",search_query);
+        };
+        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("stock");
+        let path=self.media.download(&item.url,&directory).await
+            .with_context(||format!("could not download {} media from {}",kind,item.source))?;
+        used.insert(key.clone());
+        Ok(VisualAsset{scene,model:format!("{}:{kind}",item.source),path:path.display().to_string(),cached:false,
+            is_image:kind=="photo",media_key:key,prompt:prompt.to_owned()})
+    }
+
     async fn generate_openai_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
         let key=self.config.string("OPENAI_API_KEY").context("OPENAI_API_KEY is required for the OpenAI image source")?;
         let model=self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1");
