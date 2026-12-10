@@ -1009,8 +1009,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
      let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
+     let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
-     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
+     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true,"upload_job":upload_job}));
     },
     Ok(o)=>{jobs.fail(id,format!("FFmpeg failed on clip {}: {}",index+1,String::from_utf8_lossy(&o.stderr)));return;},
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
