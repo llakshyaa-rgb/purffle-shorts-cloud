@@ -67,7 +67,7 @@ impl SpeechEngine {
         }
         let aligned_words = match engine.as_str() {
             "openai" => { self.openai(&req.text, &voice, &path).await?; None },
-            "elevenlabs" => { self.elevenlabs(&req.text, &voice, &path).await?; None },
+            "elevenlabs" => self.elevenlabs(&req.text,&voice,&path).await?,
             "system" => { self.system_tts(&req.text, &path).await?; None },
             "silent" => { self.silence(&req.text, &path).await?; None },
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
@@ -195,16 +195,54 @@ asyncio.run(main())"#;
         save_response(response, path).await
     }
 
-    async fn elevenlabs(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
-        let key = std::env::var("ELEVENLABS_API_KEY").or_else(|_|std::env::var("XI_API_KEY"))
+    async fn elevenlabs(&self,text:&str,voice:&str,path:&Path)->Result<Option<Vec<Word>>>{
+        let key=std::env::var("ELEVENLABS_API_KEY").or_else(|_|std::env::var("XI_API_KEY"))
             .context("ELEVENLABS_API_KEY or XI_API_KEY is required")?;
-        let voice = if voice.is_empty() {"21m00Tcm4TlvDq8ikWAM"} else {voice};
-        let model = self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("eleven_multilingual_v2");
-        let url = format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128");
-        let response = self.client.post(url).header("xi-api-key",key)
-            .json(&json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.35,"use_speaker_boost":true}}))
-            .send().await.context("ElevenLabs speech request failed")?;
-        save_response(response, path).await
+        let voice=if voice.is_empty(){"21m00Tcm4TlvDq8ikWAM"}else{voice};
+        let model=self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("eleven_multilingual_v2");
+        let body=json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.35,"use_speaker_boost":true}});
+        let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128");
+        let response=self.client.post(url).header("xi-api-key",&key).json(&body).send().await
+            .context("ElevenLabs speech request failed")?;
+        let status=response.status();
+        if status.is_success(){
+            let value:serde_json::Value=response.json().await.context("ElevenLabs timestamp response was invalid JSON")?;
+            let encoded=value.get("audio_base64").and_then(serde_json::Value::as_str).context("ElevenLabs timestamp response omitted audio_base64")?;
+            use base64::Engine as _;
+            let bytes=base64::engine::general_purpose::STANDARD.decode(encoded).context("ElevenLabs audio_base64 was invalid")?;
+            anyhow::ensure!(!bytes.is_empty(),"ElevenLabs returned empty audio");
+            fs::write(path,bytes).await?;
+            let alignment=value.get("alignment").or_else(||value.get("normalized_alignment"));
+            let words=alignment.and_then(|v|{
+                let chars=v.get("characters")?.as_array()?;
+                let starts=v.get("character_start_times_seconds")?.as_array()?;
+                let ends=v.get("character_end_times_seconds")?.as_array()?;
+                let mut out=Vec::new();let mut current=String::new();let mut start=0.0;let mut end=0.0;
+                for (index,ch) in chars.iter().enumerate(){
+                    let token=ch.as_str().unwrap_or("");
+                    let from=starts.get(index).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                    let to=ends.get(index).and_then(serde_json::Value::as_f64).unwrap_or(from);
+                    if token.chars().all(char::is_whitespace){
+                        if !current.is_empty(){out.push(Word{text:std::mem::take(&mut current),start,end,speaker:"A".into()});}
+                    }else{
+                        if current.is_empty(){start=from;}
+                        current.push_str(token);end=to;
+                    }
+                }
+                if !current.is_empty(){out.push(Word{text:current,start,end,speaker:"A".into()});}
+                if out.is_empty(){None}else{Some(out)}
+            });
+            return Ok(words);
+        }
+        anyhow::ensure!(status!=reqwest::StatusCode::UNAUTHORIZED&&status!=reqwest::StatusCode::FORBIDDEN,
+            "ElevenLabs returned HTTP {status}; check ELEVENLABS_API_KEY and voice access");
+        let fallback_url=format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128");
+        let fallback=self.client.post(fallback_url).header("xi-api-key",&key).json(&body).send().await
+            .context("ElevenLabs fallback speech request failed")?;
+        let fallback_status=fallback.status();
+        anyhow::ensure!(fallback_status.is_success(),"ElevenLabs returned HTTP {fallback_status}");
+        let bytes=fallback.bytes().await?;anyhow::ensure!(!bytes.is_empty(),"ElevenLabs returned empty audio");
+        fs::write(path,bytes).await?;Ok(None)
     }
 
     async fn system_tts(&self, text: &str, path: &Path) -> Result<()> {
