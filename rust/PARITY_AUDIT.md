@@ -111,3 +111,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Cross-posting now matches Python's case-insensitive `#shorts` removal and character-count caption limits, passes Instagram cover offsets to both direct and relay APIs, normalizes scheduled dates to UTC, publishes immediately through the direct Instagram API when a future slot is supplied (as Python does), adds Upload-Post HTTP status hints, and converts unresolved per-network submissions to failures when the relay job reports an overall failure.
 
 - Instagram direct and Upload-Post cross-posts now stream video files from disk through Tokio/Reqwest instead of buffering the entire rendered video in memory, matching Python's file-streaming behaviour for large long-form uploads.
+
+- Creator learning and Studio analytics now read the complete video-history table instead of truncating the calibration/report dataset to the latest 1,000 rows.
