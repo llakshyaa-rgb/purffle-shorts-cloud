@@ -737,7 +737,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let effect=if index%4==2{effect_pool[(index+project.script.title.len())%effect_pool.len()].to_owned()}else{String::new()};
         scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect,camera});
       }
-      if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
+      if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
       let (default_w,default_h)=crate::config::parse_resolution(resolution);
       let (w,h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
