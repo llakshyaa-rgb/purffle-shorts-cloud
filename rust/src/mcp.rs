@@ -22,6 +22,25 @@ const TOOLS:&str=r#"[
  {"name":"voices","description":"List available voices for a language.","inputSchema":{"type":"object","properties":{"lang":{"type":"string"}}}},
  {"name":"ideas","description":"List pending ideas.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer"},"status":{"type":"string"}}}},
  {"name":"auth_status","description":"Check YouTube connection status.","inputSchema":{"type":"object","properties":{}}}
+,
+ {"name":"get_video","description":"Fetch one video record and its available metadata.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"delete_video","description":"Delete a video record and its associated generated files.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"approve_video","description":"Approve or return a video to pending approval. Private-only records cannot be approved.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"approved":{"type":"boolean"}},"required":["id","approved"]}},
+ {"name":"schedule_video","description":"Set or clear a video's publish time using an ISO-8601 timestamp.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"publish_at":{"type":"string","description":"ISO-8601 timestamp; empty string clears the schedule."}},"required":["id","publish_at"]}},
+ {"name":"cancel_job","description":"Cancel a running Studio job.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"list_assets","description":"List reusable visual assets from the Studio library.","inputSchema":{"type":"object","properties":{"q":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":500}}}},
+ {"name":"add_idea","description":"Add a topic to the Studio idea queue.","inputSchema":{"type":"object","properties":{"subject":{"type":"string"},"style":{"type":"string"},"notes":{"type":"string"}},"required":["subject"]}},
+ {"name":"delete_idea","description":"Remove an idea from the Studio queue.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"clear_ideas","description":"Clear pending ideas from the Studio queue.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"save_learning_notes","description":"Save creator-learning notes used by future script generation.","inputSchema":{"type":"object","properties":{"notes":{"type":"string"}},"required":["notes"]}},
+ {"name":"growth_report","description":"Read the latest channel growth and analytics report.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"doctor","description":"Run Studio diagnostics and configuration checks.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"effects","description":"List available render effect presets.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"search_media","description":"Search configured stock visual providers for scene media.","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"kind":{"type":"string","enum":["video","photo","image","any"]},"orientation":{"type":"string","enum":["portrait","landscape","square"]},"sources":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":30}},"required":["query"]}},
+ {"name":"download_media","description":"Download a visual asset from a supported media URL into the Studio asset folder.","inputSchema":{"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}},
+ {"name":"synthesize_audio","description":"Synthesize a speech track with the configured TTS provider.","inputSchema":{"type":"object","properties":{"text":{"type":"string"},"language":{"type":"string"},"voice":{"type":"string"},"engine":{"type":"string"},"filename":{"type":"string"}},"required":["text"]}},
+ {"name":"direct_visual_plan","description":"Generate the shot-by-shot visual direction for an existing script.","inputSchema":{"type":"object","properties":{"script":{"type":"object"}},"required":["script"]}}
+
 ]"#;
 
 fn tool_definitions()->Value{serde_json::from_str(TOOLS).unwrap_or_else(|_|json!([]))}
@@ -33,7 +52,7 @@ mod tests{
  #[test]fn tool_catalog_is_valid_and_has_all_core_mcp_actions(){
   let tools=tool_definitions();
   let names=tools.as_array().unwrap().iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>();
-  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","upload_pending","translate_video","make_next","stats","providers","voices","ideas","auth_status"]{assert!(names.contains(&required));}
+  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","upload_pending","translate_video","make_next","stats","providers","voices","ideas","auth_status","get_video","delete_video","approve_video","schedule_video","cancel_job","list_assets","add_idea","delete_idea","clear_ideas","save_learning_notes","growth_report","doctor","effects","search_media","download_media","synthesize_audio","direct_visual_plan"]{assert!(names.contains(&required));}
  }
  #[test]fn recognizes_the_rust_jobs_done_state(){
   assert!(is_terminal_job("done"));assert!(is_terminal_job("failed"));assert!(!is_terminal_job("running"));
@@ -97,6 +116,23 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "voices"=>("GET","/api/voices".to_owned(),Value::Null),
   "ideas"=>("GET","/api/ideas".to_owned(),Value::Null),
   "auth_status"=>("GET","/api/youtube/auth".to_owned(),Value::Null),
+  "get_video"=>("GET",format!("/api/videos/{}",args["id"].as_i64().context("id is required")?),Value::Null),
+  "delete_video"=>("DELETE",format!("/api/videos/{}",args["id"].as_i64().context("id is required")?),Value::Null),
+  "approve_video"=>("POST",format!("/api/videos/{}/approval",args["id"].as_i64().context("id is required")?),json!({"approved":args["approved"]})),
+  "schedule_video"=>("POST",format!("/api/videos/{}/schedule",args["id"].as_i64().context("id is required")?),json!({"publish_at":args["publish_at"]})),
+  "cancel_job"=>("POST",format!("/api/jobs/{}/cancel",args["id"].as_i64().context("id is required")?),json!({})),
+  "list_assets"=>("GET","/api/assets".to_owned(),Value::Null),
+  "add_idea"=>("POST","/api/ideas".to_owned(),json!({"subject":args["subject"],"style":args["style"],"notes":args["notes"]})),
+  "delete_idea"=>("DELETE",format!("/api/ideas/{}",args["id"].as_i64().context("id is required")?),Value::Null),
+  "clear_ideas"=>("POST","/api/ideas/clear".to_owned(),json!({})),
+  "save_learning_notes"=>("POST","/api/learning/notes".to_owned(),json!({"notes":args["notes"]})),
+  "growth_report"=>("GET","/api/growth".to_owned(),Value::Null),
+  "doctor"=>("GET","/api/doctor".to_owned(),Value::Null),
+  "effects"=>("GET","/api/effects".to_owned(),Value::Null),
+  "search_media"=>("POST","/api/media/search".to_owned(),json!({"query":args["query"],"kind":args["kind"],"orientation":args["orientation"],"sources":args["sources"],"limit":args["limit"]})),
+  "download_media"=>("POST","/api/media/download".to_owned(),json!({"url":args["url"]})),
+  "synthesize_audio"=>("POST","/api/tts".to_owned(),json!({"text":args["text"],"language":args["language"],"voice":args["voice"],"engine":args["engine"],"filename":args["filename"]})),
+  "direct_visual_plan"=>("POST","/api/director".to_owned(),args["script"].clone()),
   "info"=>("GET","/api/info".to_owned(),Value::Null),
   "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
   "list_videos"=>("GET","/api/videos".to_owned(),json!({})),
@@ -114,10 +150,10 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
  let parsed_method=reqwest::Method::from_bytes(method.as_bytes())?;
  let mut req=client.request(parsed_method,url).headers(headers);
  if method=="GET"{req=req.query(&[("limit",args["limit"].as_i64().unwrap_or(20).to_string()),("status",args["status"].as_str().unwrap_or("").to_owned()),("q",args["q"].as_str().unwrap_or("").to_owned()),("lang",args["lang"].as_str().unwrap_or("en").to_owned())]);}
- else{req=req.json(&body);}
+ else if method!="DELETE"{req=req.json(&body);}
  let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
  anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
- if method=="GET"||name=="auth"||name=="stats"||name=="upload_pending"{return Ok(data);}
+ if method=="GET"||method=="DELETE"||matches!(name,"auth"|"stats"|"upload_pending"|"approve_video"|"schedule_video"|"cancel_job"|"add_idea"|"clear_ideas"|"save_learning_notes"|"search_media"|"download_media"|"synthesize_audio"|"direct_visual_plan"){return Ok(data);}
  let job=data["job"].as_u64().context("Studio did not return a job ID")?;
  let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(1800);
  loop{
