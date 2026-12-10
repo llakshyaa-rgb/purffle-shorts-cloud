@@ -500,7 +500,7 @@ async fn provider_list(State(state):State<AppState>)->Json<Value>{
  });
  Json(json!({"styles":styles,"languages":languages,
   "aspects":["9:16","16:9","1:1","4:5","2:3","3:2","3:4","21:9"],
-  "caption_styles":["auto","bold","boxed","neon","clean","karaoke","minimal"],
+  "caption_styles":["bold","boxed","neon","clean","karaoke","minimal"],
   "grades":["none","vivid","cinematic","warm","cool","bw","manga"],
   "transitions":["random","none","fade","smoothleft","smoothup","slideleft","slideup","circleopen","wipeleft","zoomin","dissolve","radial","hblur","fadeblack","squeezeh"],
   "providers":presets,"tts":["edge","openai","elevenlabs","kokoro","coqui","system"],
