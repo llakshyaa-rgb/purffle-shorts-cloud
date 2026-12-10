@@ -1245,6 +1245,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
  Ok(Json(json!({"job":id})))
 }
 async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ if let Some(workers)=body.get("workers").and_then(Value::as_u64){state.jobs.set_limit((workers as usize).clamp(1,8));}
  if body.get("topic").and_then(Value::as_str).is_some_and(|v|!v.trim().is_empty()){
   return enqueue_make(State(state.clone()),Json(body)).await;
  }
