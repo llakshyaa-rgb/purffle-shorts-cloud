@@ -90,6 +90,7 @@ impl SpeechEngine {
                 let cache_tmp=cache_words.with_extension("words.json.tmp");
                 if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
             }
+            let _=prune_voice_cache(&cache_dir,500).await;
         }
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
     }
@@ -261,6 +262,27 @@ asyncio.run(main())"#;
     }
 }
 
+
+
+async fn prune_voice_cache(directory:&Path,keep:usize)->Result<()>{
+ let mut entries=fs::read_dir(directory).await?;
+ let mut files=Vec::<(std::time::SystemTime,PathBuf)>::new();
+ while let Some(entry)=entries.next_entry().await?{
+  let path=entry.path();
+  if path.extension().and_then(|v|v.to_str())!=Some("mp3"){continue;}
+  let modified=entry.metadata().await.ok().and_then(|m|m.modified().ok()).unwrap_or(std::time::UNIX_EPOCH);
+  files.push((modified,path));
+ }
+ if files.len()>keep{
+  files.sort_by_key(|v|v.0);
+  for (_,path) in files.into_iter().take(files.len()-keep){
+   let words=path.with_extension("words.json");
+   let _=fs::remove_file(&path).await;
+   let _=fs::remove_file(words).await;
+  }
+ }
+ Ok(())
+}
 
 fn voice_cache_key(text:&str,engine:&str,language:&str,voice:&str,model:&str,rate:&str,instructions:&str)->String{
  let mut hash=Sha256::new();
