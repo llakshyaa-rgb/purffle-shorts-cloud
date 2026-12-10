@@ -239,135 +239,63 @@ impl GenerationEngine {
     async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
-        let allow_openai=sources.iter().any(|v|v.eq_ignore_ascii_case("openai"));
-        let allow_pollinations=sources.iter().any(|v|v.eq_ignore_ascii_case("pollinations"));
-        let allow_vivago=sources.iter().any(|v|v.eq_ignore_ascii_case("vivago"));
-        anyhow::ensure!(allow_stock||allow_cloudflare||allow_openai||allow_pollinations||allow_vivago,
+        let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","vivago","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
+        anyhow::ensure!(allow_stock||allow_cloudflare||allow_ai,
             "No supported remote visual source is enabled. Select cloudflare, openai, pollinations, vivago, pexels, pixabay or commons.");
-        let ai_allowed=allow_openai||allow_pollinations||allow_vivago;
-        if !allow_stock&&!allow_cloudflare{return self.generate_ai_visual(prompt,scene,allow_openai,allow_vivago,allow_pollinations).await;}
-        if allow_stock&&!allow_cloudflare&&!ai_allowed{
-            return self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await;
-        }
-        if allow_cloudflare&&!allow_stock&&!ai_allowed{return self.generate_image(prompt,scene).await;}
-        let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
-        let prefer_stock=allow_stock&&self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
-        if prefer_stock{
-            match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
-                Ok(asset)=>Ok(asset),
-                Err(stock_error)=>{
-                    let image=self.generate_cloudflare_or_ai(prompt,scene,allow_cloudflare,allow_openai,allow_vivago,allow_pollinations).await;
-                    image.map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image fallback failed ({image_error:#})"))
+        // An empty source list retains automatic stock-vs-FLUX routing. An explicit list
+        // is authoritative: attempt providers in the exact priority order chosen by Studio.
+        if sources.is_empty(){
+            let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
+            let prefer_stock=decision.complexity==image_router::VisualComplexity::Standard;
+            if prefer_stock{
+                match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
+                    Ok(asset)=>Ok(asset),
+                    Err(stock_error)=>self.generate_image(prompt,scene).await
+                        .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); FLUX image generation failed ({image_error:#})"))
+                }
+            }else{
+                match self.generate_image(prompt,scene).await{
+                    Ok(asset)=>Ok(asset),
+                    Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
+                        .map_err(|stock_error|anyhow::anyhow!("FLUX image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
                 }
             }
         }else{
-            let image=self.generate_cloudflare_or_ai(prompt,scene,allow_cloudflare,allow_openai,allow_vivago,allow_pollinations).await;
-            match image{
-                Ok(asset)=>Ok(asset),
-                Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
-                    .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})")),
-                Err(error)=>Err(error),
-            }
-        }
-    }
-
-    async fn generate_cloudflare_or_ai(&self,prompt:&str,scene:usize,cloudflare:bool,openai:bool,vivago:bool,pollinations:bool)->Result<VisualAsset>{
-        if cloudflare{
-            match self.generate_image(prompt,scene).await{
-                Ok(asset)=>Ok(asset),
-                Err(cloudflare_error) if openai||vivago||pollinations=>self.generate_ai_visual(prompt,scene,openai,vivago,pollinations).await
-                    .map_err(|fallback_error|anyhow::anyhow!("Cloudflare image failed ({cloudflare_error:#}); AI fallback failed ({fallback_error:#})")),
-                Err(error)=>Err(error),
-            }
-        }else{self.generate_ai_visual(prompt,scene,openai,vivago,pollinations).await}
-    }
-
-    async fn generate_ai_visual(&self,prompt:&str,scene:usize,openai:bool,vivago:bool,pollinations:bool)->Result<VisualAsset>{
-        let mut errors=Vec::new();
-        if openai{match self.generate_openai_image(prompt,scene).await{Ok(v)=>return Ok(v),Err(e)=>errors.push(format!("OpenAI: {e:#}"))}}
-        if vivago{match self.generate_vivago_image(prompt,scene).await{Ok(v)=>return Ok(v),Err(e)=>errors.push(format!("Vivago: {e:#}"))}}
-        if pollinations{match self.generate_pollinations_image(prompt,scene).await{Ok(v)=>return Ok(v),Err(e)=>errors.push(format!("Pollinations: {e:#}"))}}
-        anyhow::bail!("all selected AI image providers failed: {}",errors.join("; "))
-    }
-
-    async fn generate_local_visual(&self,query:&str,prompt:&str,scene:usize,mode:&str,style_key:&str)->Result<VisualAsset>{
-        let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
-        tokio::fs::create_dir_all(&root).await?;
-        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
-        let py=r#"import json,sys
-from pathlib import Path
-sys.path.insert(0,str(Path.cwd().parent))
-from purffle_shorts.asset_library import get_or_create_asset,ensure_character_collection
-root=Path(sys.argv[1])
-if sys.argv[8].startswith("purffle_"): ensure_character_collection(root,int(sys.argv[4]),int(sys.argv[5]))
-asset=get_or_create_asset(root,sys.argv[2],sys.argv[3],int(sys.argv[4]),int(sys.argv[5]),int(sys.argv[6]),sys.argv[7],sys.argv[8])
-print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset["visual_type"]}))
-"#;
-        let mut last_error=String::new();
-        for python in ["python3","python"]{
-            match tokio::process::Command::new(python).arg("-c").arg(py).arg(&root).arg(if query.trim().is_empty(){prompt}else{query})
-                .arg(prompt).arg(width.to_string()).arg(height.to_string()).arg(scene.to_string()).arg(mode).arg(style_key).output().await{
-                Ok(output) if output.status.success()=>{
-                    let value:Value=serde_json::from_slice(&output.stdout).context("local asset library returned invalid JSON")?;
-                    let path=PathBuf::from(value["path"].as_str().context("local asset path missing")?);
-                    anyhow::ensure!(path.extension().and_then(|v|v.to_str())==Some("png")&&path.is_file(),"local asset library did not create a PNG");
-                    return Ok(VisualAsset{scene,model:format!("local:{mode}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
-                }
-                Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(400).collect();break;}
-                Err(error)=>last_error=error.to_string(),
-            }
-        }
-        anyhow::bail!("Python/Pillow asset library unavailable: {last_error}")
-    }
-
-    async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
-        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("offline-demo");
-        tokio::fs::create_dir_all(&directory).await?;
-        let key=ContentCache::key(&[prompt.as_bytes()]);
-        let path=directory.join(format!("scene-{scene}-{}.ppm",&key[..12]));
-        if tokio::fs::metadata(&path).await.is_err(){
-            let width=360usize;let height=640usize;
-            let seed=key.as_bytes();
-            let base=[u8::from_str_radix(&key[0..2],16).unwrap_or(35),u8::from_str_radix(&key[2..4],16).unwrap_or(65),u8::from_str_radix(&key[4..6],16).unwrap_or(100)];
-            let accent=[u8::from_str_radix(&key[6..8],16).unwrap_or(80),u8::from_str_radix(&key[8..10],16).unwrap_or(130),u8::from_str_radix(&key[10..12],16).unwrap_or(180)];
-            let mut bytes=format!("P6\n{width} {height}\n255\n").into_bytes();
-            for y in 0..height{
-                for x in 0..width{
-                    let nx=x as f64/width as f64;let ny=y as f64/height as f64;
-                    let dx=nx-(0.35+(seed[0] as f64/255.0)*0.3);let dy=ny-(0.32+(seed[1] as f64/255.0)*0.35);
-                    let glow=(1.0-(dx*dx*2.2+dy*dy*1.3).sqrt()).clamp(0.0,1.0);
-                    let stripe=if ((nx*7.0+ny*3.0+seed[2] as f64/255.0).sin()>0.94){0.10}else{0.0};
-                    for channel in 0..3{
-                        let v=base[channel] as f64*(0.38+0.42*ny)+accent[channel] as f64*(0.30*glow+stripe);
-                        bytes.push(v.clamp(0.0,255.0) as u8);
+            let order=sources.iter().filter(|v|!v.eq_ignore_ascii_case("local")).map(|v|v.to_ascii_lowercase()).collect::<Vec<_>>();
+            let first=order.first().map(String::as_str).unwrap_or("");
+            let stock_first=["pexels","pixabay","commons","wikimedia"].contains(&first);
+            if stock_first{
+                match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
+                    Ok(asset)=>Ok(asset),
+                    Err(stock_error)=>{
+                        self.generate_selected_ai(prompt,scene,&order).await
+                            .map_err(|image_error|anyhow::anyhow!("selected stock sources failed ({stock_error:#}); selected AI sources failed ({image_error:#})"))
                     }
                 }
+            }else{
+                match self.generate_selected_ai(prompt,scene,&order).await{
+                    Ok(asset)=>Ok(asset),
+                    Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
+                        .map_err(|stock_error|anyhow::anyhow!("selected AI sources failed ({image_error:#}); stock fallback failed ({stock_error:#})")),
+                    Err(error)=>Err(error),
+                }
             }
-            tokio::fs::write(&path,bytes).await?;
         }
-        Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
 
-    async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize, avoid:&[String], sources:&[String], used_in_job:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
-        let query=if search_query.trim().is_empty(){prompt}else{search_query};
-        anyhow::ensure!(!query.trim().is_empty(),"scene has no stock-media search query");
-        let results=self.media.search(MediaSearch{query:query.trim().to_owned(),kind:"video".into(),orientation:"portrait".into(),limit:12,sources:sources.to_vec()}).await?;
-        let selected=results.iter().filter(|item|{
-            let key=format!("{}:{}",item.source,item.id);
-            !avoid.contains(&key)&&!used_in_job.contains(&key)
-        }).min_by_key(|item|match item.source.as_str(){"pexels"=>0,"pixabay"=>1,"commons"=>2,_=>3}).cloned()
-            .or_else(||results.iter().min_by_key(|item|match item.source.as_str(){"pexels"=>0,"pixabay"=>1,"commons"=>2,_=>3}).cloned())
-            .context("no matching stock footage found from Pexels, Pixabay or Wikimedia Commons")?;
-        let media_key=format!("{}:{}",selected.source,selected.id);
-        used_in_job.insert(media_key.clone());
-        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
-        let path=self.media.download(&selected.url,&directory).await?;
-        let is_image=!path.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("mp4"));
-        let model=format!("stock:{}",selected.source);
-        let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"query":query,"source":selected.source,
-            "media_key":media_key,"attribution":selected.attribution,"width":selected.width,"height":selected.height,"is_image":is_image});
-        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-        Ok(VisualAsset{scene,model,path:path.display().to_string(),cached:false,is_image,media_key,prompt:prompt.to_owned()})
+    async fn generate_selected_ai(&self,prompt:&str,scene:usize,order:&[String])->Result<VisualAsset>{
+        let mut errors=Vec::new();
+        for source in order{
+            let result=match source.as_str(){
+                "openai"|"openai-images"|"ai"|"dalle"|"gpt-image"=>self.generate_openai_image(prompt,scene).await,
+                "pollinations"=>self.generate_pollinations_image(prompt,scene).await,
+                "vivago"=>self.generate_vivago_image(prompt,scene).await,
+                "cloudflare"=>self.generate_image(prompt,scene).await,
+                _=>continue,
+            };
+            match result{Ok(asset)=>return Ok(asset),Err(error)=>errors.push(format!("{source}: {error:#}"))}
+        }
+        anyhow::bail!("all selected AI image sources failed or were unavailable: {}",errors.join("; "))
     }
 
     async fn generate_openai_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
