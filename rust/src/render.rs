@@ -312,7 +312,9 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
         let typing_y=format!("{y}+h*0.58");
         card.push_str(&format!(",drawbox=x={x}+w*0.07:y={typing_y}:w=w*0.27:h=h*0.055:color=0x333744@0.95:t=fill:enable='between(t\\,{ts:.3}\\,{ms:.3})',drawtext=text='typing...':font='Sans':fontsize={}:fontcolor=0xC9CDD6:x={x}+w*0.09:y={typing_y}:enable='between(t\\,{ts:.3}\\,{ms:.3})'",request.height/58));
       }
-      card.push_str(&format!(",drawbox=x={bx}:y={by}:w={bw}:h=h*0.092:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{me:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={bx}+w*0.025:y={by}+h*0.024:enable='between(t\\,{ms:.3}\\,{me:.3})'",
+      let pop=format!("min(1\\,max(0.05\\,(t-{ms:.3})/0.12))");
+      let bubble_x=if incoming{bx.clone()}else{format!("({bx}+({bw})*(1-({pop})))")};
+      card.push_str(&format!(",drawbox=x={bubble_x}:y={by}:w=({bw})*({pop}):h=h*0.092:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{me:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{pop}':x={bubble_x}+w*0.025:y={by}+h*0.024:enable='between(t\\,{ms:.3}\\,{me:.3})'",
         msg,request.height/48));
     }
     card
