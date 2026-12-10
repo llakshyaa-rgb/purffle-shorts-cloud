@@ -34,7 +34,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 ### Analytics, learning and channel growth
 - Python `analytics.py` includes public-stat synchronization, Analytics API average-view metrics, evidence-backed insights, Thompson-sampling format selection, Spearman calibration, timezone-aware publish-hour analysis, creative evidence extraction, and channel/YPP growth metrics.
-- The new Rust learning module adds local calibration, style/topic/hour medians, saved script hook/ending evidence, manual notes and higher/lower performer examples. Still missing: Thompson-sampling style choice, richer creative recommendations, full mature-video evidence rules, live growth/YPP metrics, and the complete optional Analytics API refresh lifecycle.
+- The new Rust learning module adds mature-video-only calibration, style/topic/hour medians, saved script hook/ending evidence, manual notes and higher/lower performer examples. Its evidence summary is now fed into script-generation prompts. Still missing: Thompson-sampling style choice, richer creative recommendations, and a closer match to Python's top-10 mature-video selection and ranking rules. Rust already has YouTube Analytics average-view sync and channel metric calls; exact error/fallback and YPP threshold parity still need review.
 - Rust's existing `analytics.rs` report remains materially smaller than Python's full analytics module.
 
 ### SEO and topic discovery
@@ -84,3 +84,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - The advisory lint is also attached when an already-authored script enters visual preparation, not only when the LLM creates a new script.
 
 - Rust `story.rs` now maps Python's `image_prompt` field to the Rust visual prompt, accepts simple string scenes, drops empty scene entries, fills missing search/visual prompts and default durations, merges excess adjacent same-speaker scenes, and normalizes tag/hashtag lists. This is a core normalization subset, not a complete port of Python's format-specific cast and emphasis/emoji rules.
+
+- Generation now consumes the learning module's human-readable evidence notes and sample winning/low-performing hooks instead of injecting raw learning JSON into the topic prompt.
