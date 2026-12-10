@@ -1556,7 +1556,23 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None,&language,&emphasis_words);
   let _=tokio::fs::write(folder.join("captions.srt"),captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)).await;
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
-  let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
+  let mut overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
+  if config.boolean("CAPTION_EMOJI"){
+   let mut elapsed=0.0;
+   for scene in &script.scenes{
+    let text=format!("{} {}",scene.narration,scene.dialogue);
+    let emoji=if !scene.emoji.trim().is_empty(){Some(scene.emoji.trim().to_owned())}else{caption_emoji(&text).map(str::to_owned)};
+    if let Some(emoji)=emoji{
+     let at=elapsed+0.35;
+     if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
+      let emoji_image=cached_twemoji(&config,&emoji).await;
+      overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji,secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image});
+     }
+    }
+    elapsed+=scene.duration.unwrap_or(4.0);
+    if overlays.iter().filter(|v|v.kind=="emoji").count()>=8{break;}
+   }
+  }
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
   let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),width:w,height:h,
    fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:None,
