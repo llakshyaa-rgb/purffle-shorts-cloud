@@ -161,7 +161,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  for (overlay_index,item) in request.overlays.iter().enumerate(){
   if let Some(path)=item.emoji_image.as_ref().filter(|p|Path::new(p).is_file()){
    let input_index=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some())+usize::from(background_i.is_some())+emoji_inputs.len();
-   cmd.args(["-loop","1","-i",path]);
+   cmd.args(["-loop","1","-i"]).arg(path);
    emoji_inputs.push((overlay_index,input_index));
   }
  }
