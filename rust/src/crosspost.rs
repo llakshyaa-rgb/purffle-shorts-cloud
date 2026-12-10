@@ -61,9 +61,10 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
   .query(&params).header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
  let id=container["id"].as_str().context("Instagram did not return a Reel container ID")?;
  let uri=container["uri"].as_str().map(str::to_owned).unwrap_or_else(||format!("https://rupload.facebook.com/ig-api-upload/{version}/{id}"));
- let bytes=fs::read(path).await?;let size=bytes.len();
+ let file=fs::File::open(path).await?;let size=file.metadata().await?.len();
+ let stream=tokio_util::io::ReaderStream::new(file);
  client.post(uri).header(AUTHORIZATION,format!("OAuth {token}")).header("offset","0")
-  .header("file_size",size.to_string()).body(bytes).send().await?.error_for_status()?;
+  .header("file_size",size.to_string()).body(reqwest::Body::wrap_stream(stream)).send().await?.error_for_status()?;
  let mut finished=false;
  for _ in 0..60{
   tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -88,7 +89,10 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
  Ok(json!({"status":"posted","id":media_id,"url":permalink}))
 }
 async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,platforms:&[String],key:&str,user:&str)->Result<Value>{
- let bytes=fs::read(path).await.context("read video for cross-posting")?;
+ let file=fs::File::open(path).await.context("open video for cross-posting")?;
+ let size=file.metadata().await?.len();
+ let stream=tokio_util::io::ReaderStream::new(file);
+ let body=reqwest::Body::wrap_stream(stream);
  let name=Path::new(path).file_name().and_then(|s|s.to_str()).unwrap_or("purffle.mp4");
  let mut form=reqwest::multipart::Form::new().text("user",user.to_owned())
   .text("title",row["title"].as_str().unwrap_or("Purffle video").replace("#shorts",""))
@@ -104,7 +108,7 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
   form=form.text("scheduled_date",utc);
  }
  let key_id=format!("purffle-{}-{}-{}",row["id"].as_i64().unwrap_or(0),row["created_at"].as_str().unwrap_or(""),platforms.join("-"));
- let part=reqwest::multipart::Part::bytes(bytes).file_name(name.to_owned()).mime_str("video/mp4")?;
+ let part=reqwest::multipart::Part::stream_with_length(body,size).file_name(name.to_owned()).mime_str("video/mp4")?;
  let form=form.part("video",part);
  let client=Client::builder().timeout(std::time::Duration::from_secs(900)).build()?;
  let response=client.post(format!("{API}/upload")).header(AUTHORIZATION,auth(key)).header("Idempotency-Key",key_id).multipart(form).send().await?;
