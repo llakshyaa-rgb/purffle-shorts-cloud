@@ -15,13 +15,21 @@ Run `cargo test` and `cargo clippy --all-targets --all-features -- -D warnings` 
 CLI examples (Studio must be running; set `PURFFLE_ENGINE_URL` and, when configured, `PURFFLE_ENGINE_TOKEN`):
 
 ```sh
-purffle-engine make --topic "Why do cats purr?"
+purffle-engine studio --port 8765
+purffle-engine make --topic "Why do cats purr?" --count 2 --also-lang es,hi
+purffle-engine make --script /path/to/script.json --tts edge --voice en-US-AriaNeural --voice-b en-US-GuyNeural
+purffle-engine demo --topic "How curiosity works"
+purffle-engine translate 12 --language es
 purffle-engine make --url "https://example.com/article"
 purffle-engine make --from-file /path/to/notes.md
 purffle-engine draft --topic "How sleep works"
 purffle-engine clip /path/to/podcast.mp4 --count 4 --prompt "the most useful tips"
 purffle-engine plan --count 10 --niche science
 purffle-engine upload --id 12
+purffle-engine upload --pending
+purffle-engine ideas --add "Why do octopuses change colour" --style facts
+purffle-engine ideas --remove 7
+purffle-engine ideas --clear
 purffle-engine stats
 purffle-engine auth
 purffle-engine providers
@@ -36,11 +44,11 @@ purffle-engine run --count 3
 
 - Auto Creator topic discovery uses `TOPIC_SOURCES` weights and supports niche, `topics.txt`, Google Trends, Wikipedia On This Day, Reddit TIL, RSS feeds and YouTube search suggestions. Failed/empty sources fall back to a fresh niche.
 - `make --url URL` and `make --from-file PATH` can create a video from an article or local document; the same inputs are accepted by `draft`.
-- `LOCALIZE_METADATA=fr,es,...` optionally generates localized YouTube title/description metadata. Full translated video variants are not yet implemented.
-- `VOICE_CACHE=true` enables a persistent text/voice/model keyed narration cache. Edge TTS uses exact word-boundary events when the `edge-tts` Python package is installed, and `/api/voices` exposes its full installed catalog; otherwise it falls back to CLI synthesis and estimated timings. Kokoro and Coqui can use their Python packages if installed; Rust does not download model weights.
-- `OFFLINE=true` enables a no-network, clearly labelled structural demo script. It intentionally contains placeholder narration, makes no researched factual claims, and is not publishing-eligible.
+- `LOCALIZE_METADATA=fr,es,...` optionally generates localized YouTube title/description metadata. Full translated video variants are available from the Studio video drawer, translate ID --language es, or make --also-lang es,hi. They translate narration, dialogue and overlay copy, regenerate voice, reuse the source visual manifest, and create separate linked video records. Long scripts are translated in scene batches.
+- `VOICE_CACHE=true` enables a persistent text/voice/model keyed narration cache. Edge TTS uses exact word-boundary events when the `edge-tts` Python package is installed, and `/api/voices` exposes its full installed catalog; otherwise it falls back to CLI synthesis and estimated timings. Kokoro and Coqui can use their Python packages if installed; Rust does not download model weights. Per-job TTS engine, voice A and voice B can be overridden.
+- `OFFLINE=true` enables a no-network, clearly labelled structural demo script. It intentionally contains placeholder narration, makes no researched factual claims, and is private-only / not publishing-eligible.
 - Dark & Mature Themes videos are private-only. They cannot be approved, scheduled, uploaded or cross-posted.
-- Sparse optional script `overlays` can request timed callout, chat, Reddit, creator-panel, number-badge and emoji treatments. They are FFmpeg primitives, not pixel-identical replicas of the Python Pillow overlays.
+- Sparse optional script `overlays` can request timed callout, chat, Reddit, creator-panel, number-badge and emoji treatments. Captions use word-timed karaoke ASS with configurable style/position and an SRT sidecar. Panels are FFmpeg primitives, not pixel-identical replicas of every Python Pillow animation.
 - Fantasy generation now receives a deterministic per-topic film recipe (look, world, lighting, creature treatment, story engine and shot grammar) with strict cast/wardrobe/asset continuity rules.
 
 ## MCP server (Claude Desktop, Claude Code, Cursor)
@@ -84,7 +92,7 @@ cargo run --release -- serve --host 127.0.0.1 --port 8766
 The CLI reads the same environment and `.env` settings as Studio. `config` and `doctor` never print API keys or OAuth tokens. `history` and `ideas` use the same SQLite database as Studio (`DATA_DIR/history.db`, default `.purffle_assets/history.db`). The CLI is additive: the existing Python `purffle-shorts` entry point and `main` branch remain unchanged.
 
 
-The Rust CLI now includes the main operational commands (make, draft, clip, plan, run, upload, auth, stats, providers and voices) in addition to the local diagnostics/history commands. Commands that perform generation or publishing call the running Studio service; they do not create a second engine or a separate OAuth token store.
+The Rust CLI includes the main operational commands (make, demo, draft, clip, plan, run, upload, translate, auth, stats, providers and voices) in addition to the local diagnostics/history commands. Commands that perform generation or publishing call the running Studio service; they do not create a second engine or a separate OAuth token store.
 
 ## YouTube connection
 
@@ -110,7 +118,7 @@ The clipper always has scene-change-assisted sampling and synchronized long-sile
 - An SRT file with the same basename as the source video exists, or
 - whisper-cli is installed and a model file is available through WHISPER_MODEL_PATH, WHISPER_MODEL, or the supported models/ paths.
 
-Semantic ranking also needs the configured LLM provider. If any optional piece is unavailable, the clipper falls back to scene-change-assisted sampling rather than failing the job. Face-follow framing remains a center-crop fallback.
+Semantic ranking also needs the configured LLM provider. If any optional piece is unavailable, the clipper falls back to scene-change-assisted sampling rather than failing the job. Face-follow framing uses local OpenCV Haar-cascade tracking when opencv-python-headless is installed. It tracks anonymous face centres only; if OpenCV or the cascade is unavailable, it falls back to a centre crop. Silence removal is disabled in face mode so the face timeline stays aligned.
 
 ## Renderer additions
 

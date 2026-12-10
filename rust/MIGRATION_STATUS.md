@@ -8,29 +8,27 @@ This branch is an isolated Rust implementation. The Python application on `main`
 - Provider adapters for OpenAI, Anthropic, Gemini, Cloudflare Workers AI, Groq, APInex, DeepSeek, Mistral, Together, xAI, Ollama, LM Studio and OpenAI-compatible APIs.
 - Format-aware generation prompts, optional non-blocking Script Doctor, editable script persistence, visual direction and long-form chapter timestamps; coherent deterministic fantasy recipe library integrated into script and shot direction.
 - Weighted topic discovery with niche fallback, topic files, Google Trends RSS, Wikipedia On This Day, Reddit TIL RSS, configured RSS feeds and YouTube search suggestions; deduplication is persisted.
-- Topic, article URL and local text/Markdown/HTML document inputs; offline topic mode and explicit no-network offline demo-script generation.
-- Auto visual routing: stock footage for standard scenes, Cloudflare image generation for complex/graphic scenes, and fallback between routes.
-- FFmpeg video rendering, 120 effect presets (now selectively applied at subtle strength), 24 rotating transition types, music ducking, captions, procedural SFX, title/watermark/progress overlays and timed chat, Reddit-card, creator-panel, number-badge, emoji and callout primitives.
-- Edge TTS, OpenAI TTS, ElevenLabs, system TTS and silent timing tracks; optional Kokoro/Coqui local runtimes through the installed Python environment; persistent content-addressed voice cache; real Edge word-boundary timestamps when the Python package is installed; full installed Edge voice catalog with a fallback list; dialogue and narration are preserved as separate speaker turns.
-- Pexels, Pixabay and Wikimedia media discovery/download; scene-change clip extraction, optional transcript/LLM semantic ranking and synchronized silence removal.
+- Topic, article URL and local text/Markdown/HTML document inputs; offline topic mode and a complete no-network demo render with procedural PPM visuals and silent narration (demo records are private-only).
+- Auto visual routing: stock footage for standard scenes, Cloudflare image generation for complex/graphic scenes, fallback between routes, and persistent Pillow illustration/diagram assets for suitable scenes when the Python package is available. Canonical reusable character artwork is exposed in the Studio gallery.
+- FFmpeg video rendering, 120 effect presets, 24 rotating transitions, music ducking, word-timed karaoke ASS captions with speaker colouring and configurable styles, downloadable SRT sidecars, procedural SFX, title/watermark/progress overlays and timed chat, Reddit-card, creator-panel, number-badge, emoji and callout panels with configurable placement.
+- Edge TTS, OpenAI TTS, ElevenLabs, system TTS and silent timing tracks; optional Kokoro/Coqui local runtimes; persistent content-addressed voice cache capped at 500 audio entries with paired alignment sidecars; real Edge word-boundary timestamps and full installed Edge voice catalog when the Python package is installed; per-job engine and two-speaker voice overrides.
+- Pexels, Pixabay and Wikimedia media discovery/download; recently used stock assets are avoided across videos and within a render when alternatives exist; scene-change clip extraction, optional transcript/LLM semantic ranking, synchronized silence removal and local OpenCV face-follow crop tracking (face mode disables silence cuts to keep tracking aligned).
 - Studio video editing, ideas, learning notes, approvals, scheduling, assets, jobs and diagnostics.
-- YouTube OAuth, resumable upload, captions, scheduled publishing, localized title/description metadata, analytics and independent cross-post adapters.
+- YouTube OAuth, resumable upload, captions, scheduled publishing, localized title/description metadata, analytics and independent cross-post adapters. Full translated video variants translate narration/dialogue and overlay text, synthesize localized voices, reuse source visuals, render separate linked records and support chunked long-form translation.
 - Dark & Mature Themes are explicitly private-only and blocked from approval, scheduling, YouTube publishing and cross-posting.
-- MCP stdio bridge with generation, draft, clip, plan, list, upload, analytics, provider, voice, ideas and auth-status tools.
-- CLI commands for serve, make, draft, clip, plan, run, upload, auth, stats, providers, voices, doctor, config, history, ideas, MCP and version. Make/draft accept topic, URL or local document.
+- MCP stdio bridge with generation, draft, clip, plan, list, single/pending upload, translated-video, analytics, provider, voice, ideas and auth-status tools. Generation supports explicit upload, multi-language copies, offline demo, voice, caption, transition, sound-effect and emoji options.
+- CLI commands for serve/studio, make, demo, draft, clip, plan, run, upload single/pending, translate, auth, stats, providers, voices, doctor, config, history, ideas, MCP and version. Make supports count, script JSON, URL/file input, translated copies, voice and visual controls; ideas supports add/remove/clear; clip supports face crop and min/max duration. Global env-file and verbose options are available.
 - No GitHub Actions workflows added. Python `main` remains untouched.
 
 ## Remaining Python parity gaps
 
-These are still not claimed as complete:
+These are the specific items not represented as full parity:
 
-- Full multi-language translated video variants (translated narration/dialogue, regenerated voices and separate video records); Rust currently localizes upload title/description only.
-- Pixel-level parity for Python's Pillow/libass caption engine, chat-screen animations, Reddit cards, emoji sprite animation and creator panels; Rust currently provides FFmpeg text/box overlay primitives.
-- Word-level forced alignment for Edge TTS when its Python package is installed (other TTS providers still use estimated timings); full Kokoro/Coqui lifecycle management and complete TTS cache pruning.
-- Full face tracking and visual-semantic clip ranking from sampled frames; Rust face mode still falls back to center crop.
-- Full fantasy/character asset library and canonical character collection/reuse controls.
-- Offline demo generation and every Python CLI flag/import/MCP API surface.
-- Complete learned stage timing, adaptive media reuse, all review/SEO/source enrichment, and every Python pipeline recovery path.
+- Exact pixel-for-pixel Pillow overlay parity: Rust now has word-timed karaoke ASS captions, timed panels and placement controls, but not every Python chat-screen animation, Twemoji sprite pop, font-download fallback or Pillow composition detail.
+- Word-level forced alignment for non-Edge TTS providers still uses estimated timings unless an external aligner is added. Kokoro/Coqui support depends on installed packages; model lifecycle/download management is intentionally not automated.
+- Face-follow uses local Haar-cascade centre tracking rather than a modern neural face tracker; face mode disables silence removal to preserve time alignment.
+- Full background-video full/split rendering and every individual Python CLI/config override are not yet ported. The main CLI workflows and the most-used controls are available.
+- Learned stage timings are recorded and shown in Studio, but they are not yet used as a calibrated per-job ETA predictor. SEO autocomplete is available through SEO_KEYWORDS; deeper external source citation/verification and all Python recovery/retry nuances still need parity work.
 
 ## Release gate
 
