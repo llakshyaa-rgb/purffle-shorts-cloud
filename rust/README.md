@@ -16,6 +16,8 @@ CLI examples (Studio must be running; set `PURFFLE_ENGINE_URL` and, when configu
 
 ```sh
 purffle-engine make --topic "Why do cats purr?"
+purffle-engine make --url "https://example.com/article"
+purffle-engine make --from-file /path/to/notes.md
 purffle-engine draft --topic "How sleep works"
 purffle-engine clip /path/to/podcast.mp4 --count 4 --prompt "the most useful tips"
 purffle-engine plan --count 10 --niche science
