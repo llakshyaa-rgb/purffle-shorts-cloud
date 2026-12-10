@@ -23,15 +23,25 @@ fn is_public_route(path: &str) -> bool {
         || path == "/static" || path.starts_with("/static/")
 }
 
+fn studio_cookie_token(cookie_header: Option<&str>) -> Option<String> {
+    let encoded = cookie_header?.split(';').find_map(|part| {
+        part.trim().strip_prefix("purffle_studio_auth=")
+    })?;
+    String::from_utf8(hex::decode(encoded).ok()?).ok()
+}
+
 async fn require_studio_token(request: Request<Body>, next: Next)->Result<Response,(StatusCode,Json<Value>)>{
     let path=request.uri().path();
-    // The browser must be able to load the Studio shell and its static assets
-    // before app.js can read the injected token and attach it to API requests.
+    // The browser must load the shell first; it receives an HttpOnly cookie
+    // so media elements and direct file fetches are authenticated too.
     if is_public_route(path) { return Ok(next.run(request).await); }
     let expected=std::env::var("STUDIO_TOKEN").unwrap_or_default();
     if !expected.is_empty() {
-        let supplied=request.headers().get("X-Studio-Token").and_then(|v|v.to_str().ok()).unwrap_or("");
-        if supplied != expected { return Err((StatusCode::FORBIDDEN,Json(json!({"error":"bad token"})))); }
+        let header=request.headers().get("X-Studio-Token").and_then(|v|v.to_str().ok()).unwrap_or("");
+        let cookie=studio_cookie_token(request.headers().get(axum::http::header::COOKIE).and_then(|v|v.to_str().ok()).map(str::to_owned).as_deref());
+        if header != expected && cookie.as_deref() != Some(expected.as_str()) {
+            return Err((StatusCode::FORBIDDEN,Json(json!({"error":"bad token"}))));
+        }
     }
     Ok(next.run(request).await)
 }
@@ -48,10 +58,21 @@ mod auth_middleware_tests {
             assert!(!is_public_route(path), "{path} must remain protected");
         }
     }
+    #[test]
+    fn studio_cookie_decodes_and_rejects_unrelated_cookies() {
+        let encoded=hex::encode("local-secret");
+        let header=format!("theme=dark; purffle_studio_auth={encoded}; other=x");
+        assert_eq!(studio_cookie_token(Some(&header)).as_deref(),Some("local-secret"));
+        assert_eq!(studio_cookie_token(Some("theme=dark")),None);
+    }
 }
-async fn studio_index()->axum::response::Html<String>{
-    let html=include_str!("../web/index.html").replace("__TOKEN__", &std::env::var("STUDIO_TOKEN").unwrap_or_default()).replace("__VERSION__", VERSION);
-    axum::response::Html(html)
+async fn studio_index()->impl axum::response::IntoResponse {
+    let token=std::env::var("STUDIO_TOKEN").unwrap_or_default();
+    let html=include_str!("../web/index.html").replace("__TOKEN__", &token).replace("__VERSION__", VERSION);
+    let cookie=if token.is_empty(){String::new()}else{
+        format!("purffle_studio_auth={}; HttpOnly; SameSite=Strict; Path=/",hex::encode(token.as_bytes()))
+    };
+    ([(axum::http::header::SET_COOKIE,cookie)],axum::response::Html(html))
 }
 async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
     (StatusCode::OK,Json(Health{status:"ok",engine:"rust",version:VERSION,workers:state.config.worker_limit}))
