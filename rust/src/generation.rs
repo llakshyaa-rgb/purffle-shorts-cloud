@@ -177,7 +177,7 @@ impl GenerationEngine {
         self.prepare_project_with_options(script,generate_visuals,&[],&[],false).await
     }
     pub async fn prepare_project_offline(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
-        self.prepare_project_with_options(script,generate_visuals,&[],true).await
+        self.prepare_project_with_options(script,generate_visuals,&[],&[],true).await
     }
 
     async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
@@ -198,18 +198,19 @@ impl GenerationEngine {
                 if prompt.trim().is_empty(){continue;}
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
+                let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let visual=if offline {
                     self.generate_offline_visual(prompt,index+1).await
-                }else if local_assets&&matches!(visual_mode,"illustration"|"diagram"){
-                    match self.generate_local_visual(&scene.search_query,prompt,index+1,visual_mode,style_key).await{
+                }else if local_assets&&(matches!(visual_mode,"illustration"|"diagram")||local_requested){
+                    match self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key).await{
                         Ok(asset)=>Ok(asset),
                         Err(local_error)=>self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job).await
                             .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))
                     }
                 }else{
-                    self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await
+                    self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job).await
                 };
                 match visual {
                     Ok(asset)=>visuals.push(asset),
@@ -223,10 +224,15 @@ impl GenerationEngine {
 
 
     async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+        let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
+        let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
+        anyhow::ensure!(allow_stock||allow_cloudflare,"No supported remote visual source is enabled. Select local, cloudflare, pexels, pixabay or commons.");
+        if allow_stock&&!allow_cloudflare{return self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await;}
+        if allow_cloudflare&&!allow_stock{return self.generate_image(prompt,scene).await;}
         let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
         let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
         if prefer_stock{
-            match self.generate_stock_visual(search_query,prompt,scene,avoid,used).await{
+            match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
                 Ok(asset)=>Ok(asset),
                 Err(stock_error)=>self.generate_image(prompt,scene).await
                     .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
@@ -234,7 +240,7 @@ impl GenerationEngine {
         }else{
             match self.generate_image(prompt,scene).await{
                 Ok(asset)=>Ok(asset),
-                Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,avoid,used).await
+                Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
                     .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
             }
         }
@@ -298,7 +304,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
 
-    async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize, avoid:&[String], used_in_job:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+    async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize, avoid:&[String], sources:&[String], used_in_job:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let query=if search_query.trim().is_empty(){prompt}else{search_query};
         anyhow::ensure!(!query.trim().is_empty(),"scene has no stock-media search query");
         let results=self.media.search(MediaSearch{query:query.trim().to_owned(),kind:"video".into(),orientation:"portrait".into(),limit:12,sources:sources.to_vec()}).await?;
