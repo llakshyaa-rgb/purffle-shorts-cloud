@@ -274,7 +274,7 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
 pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:usize,min_seconds:f64,max_seconds:f64)->Vec<VisualMoment>{
  if features.len()<2||duration<=0.0||count==0{return Vec::new();}
  let mut span=max_seconds.min(duration);if span<min_seconds.min(1.0){return Vec::new();}
- span=span.max(min_seconds.min(duration)).min(span.max(min_seconds).min(32.0_f64.max(min_seconds)));
+ span=span.max(min_seconds.min(duration));
  let step=5.0_f64.max(span*0.45);let mut starts=Vec::new();let mut cursor=0.0;
  while cursor+span<=duration+0.01&&starts.len()<240{starts.push(cursor);cursor+=step;}
  if starts.is_empty(){starts.push(((duration-span)/2.0).max(0.0));}
