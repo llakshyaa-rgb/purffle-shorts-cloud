@@ -440,26 +440,18 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let raw=tokio::fs::read_to_string(path).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source file: {e}")}))))?;
   if raw.len()>200_000{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Source document exceeds the 200 KB extraction limit"}))));}
   let (title,content)=if matches!(path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),"html"|"htm"){
-   let clean=clean_article_html(&raw);let title=regex::Regex::new(r"(?is)Article title:\\s*(.*?)\\s*Article content:").ok().and_then(|r|r.captures(&clean).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).unwrap_or_default();(title,clean)
+   let clean=clean_article_html(&raw);let title=regex::Regex::new(r"(?is)Article title:\s*(.*?)\s*Article content:").ok().and_then(|r|r.captures(&clean).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).unwrap_or_default();(title,clean)
   }else{
    let title=raw.lines().find(|l|!l.trim().is_empty()).unwrap_or("").trim_start_matches('#').trim().chars().take(90).collect::<String>();(title,raw)
   };
   if content.trim().chars().count()<40{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Source document needs at least 40 characters of readable text"}))));}
-  topic=format!("Create a video based on this user-provided document. Preserve its facts and do not invent claims. Document title: {}\\n\\nDocument content: {}",if title.is_empty(){path.file_stem().and_then(|v|v.to_str()).unwrap_or("Source document")}else{&title},content.chars().take(12000).collect::<String>());
+  topic=format!("Create a video based on this user-provided document. Preserve its facts and do not invent claims. Document title: {}\n\nDocument content: {}",if title.is_empty(){path.file_stem().and_then(|v|v.to_str()).unwrap_or("Source document")}else{&title},content.chars().take(12000).collect::<String>());
  }
  if topic.is_empty()&&!url.is_empty(){topic=fetch_article_prompt(url).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source URL: {e:#}")}))))?;}
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a topic, prompt, URL, or readable source file"}))));}
  if let Some(brief)=body.get("creative_brief").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic.push_str("\n\nCreator's creative direction (follow this while preserving factual accuracy): ");
   topic.push_str(&brief.chars().take(1200).collect::<String>());
- }
- if let Some(context)=body.get("_topic_context").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
-  topic.push_str("\n\nSource context (use accurately; do not fabricate details): ");
-  topic.push_str(&context.chars().take(3000).collect::<String>());
- }
- if let Some(keywords)=body.get("_topic_keywords").and_then(Value::as_array){
-  let list=keywords.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
-  if !list.is_empty(){topic.push_str("\n\nReal YouTube search phrases (use only if relevant): ");topic.push_str(&list.join("; "));}
  }
  if let Some(context)=body.get("_topic_context").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic.push_str("\n\nSource context (use accurately; do not fabricate details): ");

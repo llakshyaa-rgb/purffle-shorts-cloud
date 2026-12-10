@@ -80,8 +80,8 @@ async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
 
 async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Result<Value>{
  let (method,path,body)=match name{
-  "make_short"=>("POST","/api/make".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"],"aspect":args["aspect"],"script":args["script"],"music":args["music"],"grade":args["grade"]})),
-  "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"]})),
+  "make_short"=>("POST","/api/make".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"],"aspect":args["aspect"],"script":args["script"],"music":args["music"],"grade":args["grade"],"from_file":args["from_file"],"creative_brief":args["creative_brief"]})),
+  "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"],"from_file":args["from_file"],"creative_brief":args["creative_brief"]})),
   "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"],"zoom":args["zoom"]})),
   "plan_ideas"=>("POST","/api/plan".to_owned(),json!({"count":args["count"],"niche":args["niche"]})),
   "list_videos"|"history"=>("GET","/api/videos".to_owned(),Value::Null),

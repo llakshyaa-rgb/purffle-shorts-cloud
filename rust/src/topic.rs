@@ -7,7 +7,7 @@ use std::{path::Path,time::{SystemTime,UNIX_EPOCH}};
 #[derive(Clone,Debug,Default)] pub struct TopicPick{pub subject:String,pub source:String,pub key:String,pub context:String,pub keywords:Vec<String>}
 fn decode(s:&str)->String{s.replace("<![CDATA[","").replace("]]>","").replace("&amp;","&").replace("&quot;","\"").replace("&apos;","'").replace("&#39;","'").replace("&lt;","<").replace("&gt;",">").replace("&nbsp;"," ")}
 fn tag(s:&str,n:&str)->String{regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{n}\b[^>]*>(.*?)</(?:[\w.-]+:)?{n}\s*>")).ok().and_then(|r|r.captures(s).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).map(|v|decode(&v)).unwrap_or_default().trim().to_owned()}
-fn blocks(s:&str,n:&str)->Vec<String>{let r=regex::Regex::new(&format!(r"(?is)<{n}\b[^>]*>(.*?)</{n}\s*>")).unwrap();r.captures_iter(s).filter_map(|c|c.get(1).map(|m|m.as_str().to_owned())).collect()}
+fn blocks(s:&str,n:&str)->Vec<String>{let r=regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{n}\b[^>]*>(.*?)</(?:[\w.-]+:)?{n}\s*>")).unwrap();r.captures_iter(s).filter_map(|c|c.get(1).map(|m|m.as_str().to_owned())).collect()}
 fn clean(s:&str)->String{regex::Regex::new(r"(?is)<[^>]+>").unwrap().replace_all(&decode(s)," ").split_whitespace().collect::<Vec<_>>().join(" ")}
 fn sensitive()->regex::Regex{regex::Regex::new(r"(?i)\b(dies|died|dead|death|killed|kills|murder\w*|shooting|shot|crash\w*|funeral|obituary|suicide|attack\w*|wars?|bomb\w*|hostage|victims?|arrested|charged|rape|abuse|massacre|genocide|terror\w*|assassinat\w*|coup|elect\w*|ballot|campaign|president|prime minister|parliament)\b").unwrap()}
 fn fresh(h:&History,k:&str)->bool{h.topic_used(k).map(|v|!v).unwrap_or(false)}
