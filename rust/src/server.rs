@@ -526,7 +526,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let list=keywords.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
   if !list.is_empty(){topic.push_str("\n\nReal YouTube search phrases (use only if relevant): ");topic.push_str(&list.join("; "));}
  }
- if body.get("mature_tone").and_then(Value::as_bool).unwrap_or(state.config.boolean("MATURE_TONE")){
+ if body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||state.config.boolean("MATURE_TONE"){
   topic.push_str("\n\nCreator enabled Dark & Mature Themes. Mature storytelling is allowed, but keep it fictional or factual as appropriate, avoid graphic exploitation, and mark this video private-only. Never enable publishing.");
  }
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
@@ -638,7 +638,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         fields.insert("title".into(),json!(project.script.title));fields.insert("description".into(),json!(longform_chapter_description(&project.script.description,&project.script,result.duration)));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
-        let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(config.boolean("MATURE_TONE"));
+        let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||config.boolean("MATURE_TONE");
         fields.insert("mature_tone".into(),json!(mature));
         if mature{fields.insert("approval_status".into(),json!("private-only"));}
         fields.insert("folder".into(),json!(out_dir.display().to_string()));
