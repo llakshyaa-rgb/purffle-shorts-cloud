@@ -619,8 +619,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
  if topic.is_empty(){
   let source=body.get("source").and_then(Value::as_str).unwrap_or("");
   if source.eq_ignore_ascii_case("queue"){
-   let pending=state.history.ideas("pending",1).unwrap_or_default();
-   if let Some(idea)=pending.first(){
+   let queued=state.history.take_next_idea().map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+   if let Some(idea)=queued{
     topic=idea.subject.clone();body["_idea_id"]=json!(idea.id);
     if body.get("style").and_then(Value::as_str).unwrap_or("auto")=="auto"{body["style"]=json!(idea.style);}
     body["_topic_source"]=json!("queue");
