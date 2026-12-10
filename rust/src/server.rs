@@ -879,7 +879,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
          let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
          let engine_name=tts_override.unwrap_or("").to_owned();
          let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
-         speech.synthesize(audio_request,&audio_dir).await
+         speech.synthesize_with_fallback(audio_request,&audio_dir,Some(config.string("TTS_VOICE_B").unwrap_or(""))).await
         }
        }=>result
       };
