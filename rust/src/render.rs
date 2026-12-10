@@ -100,8 +100,25 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
  let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
- let background=request.background_path.as_ref().filter(|p|Path::new(p).is_file());
- let background_i=if let Some(path)=background{let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i",path]);Some(i)}else{None};
+ let background=if let Some(raw)=request.background_path.as_ref().filter(|p|!p.trim().is_empty()){
+   let candidate=Path::new(raw);
+   if candidate.is_file(){Some(candidate.to_path_buf())}
+   else if candidate.is_dir(){
+     let mut entries=tokio::fs::read_dir(candidate).await?;
+     let mut files=Vec::new();
+     while let Some(entry)=entries.next_entry().await?{
+       let path=entry.path();
+       let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+       if path.is_file()&&["mp4","mov","m4v","mkv","webm"].contains(&ext.as_str()){files.push(path);}
+     }
+     files.sort();
+     if files.is_empty(){None}else{
+       let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize;
+       Some(files[seed%files.len()].clone())
+     }
+   }else{None}
+ }else{None};
+ let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let split=background.is_some()&&request.background_layout.eq_ignore_ascii_case("split");
  let scene_height=if split{(request.height/2/2)*2}else{request.height};
  let mut f=Vec::<String>::new();
