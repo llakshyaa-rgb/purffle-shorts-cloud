@@ -97,7 +97,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
  else{req=req.json(&body);}
  let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
  anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
- if method=="GET"||name=="auth"{return Ok(data);}
+ if method=="GET"||name=="auth"||name=="stats"{return Ok(data);}
  let job=data["job"].as_u64().context("Studio did not return a job ID")?;
  let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(1800);
  loop{
