@@ -26,7 +26,7 @@ enum CommandKind {
         port: u16,
     },
     /// Start the Studio dashboard on the familiar default port.
-    Studio { #[arg(long, env = "PURFFLE_ENGINE_HOST", default_value = "127.0.0.1")] host:String, #[arg(long,default_value_t=8765)] port:u16 },
+    Studio { #[arg(long, env = "PURFFLE_ENGINE_HOST", default_value = "127.0.0.1")] host:String, #[arg(long,default_value_t=8766)] port:u16 },
     /// Diagnose runtime dependencies and configuration without exposing secrets.
     Doctor {
         /// Emit machine-readable JSON.

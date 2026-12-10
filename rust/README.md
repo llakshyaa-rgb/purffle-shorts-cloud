@@ -15,7 +15,7 @@ Run `cargo test` and `cargo clippy --all-targets --all-features -- -D warnings` 
 CLI examples (Studio must be running; set `PURFFLE_ENGINE_URL` and, when configured, `PURFFLE_ENGINE_TOKEN`):
 
 ```sh
-purffle-engine studio --port 8765
+purffle-engine studio --port 8766
 purffle-engine make --topic "Why do cats purr?" --count 2 --also-lang es,hi
 purffle-engine make --script /path/to/script.json --tts edge --voice en-US-AriaNeural --voice-b en-US-GuyNeural
 purffle-engine demo --topic "How curiosity works"
