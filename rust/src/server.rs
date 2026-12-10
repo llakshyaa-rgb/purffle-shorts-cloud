@@ -890,6 +890,10 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }
   }else{Path::new(&source).to_path_buf()};
   if !source_path.is_file(){jobs.fail(id,format!("Source video does not exist: {}",source_path.display()));return;}
+  let source_path_text=source_path.to_string_lossy().to_string();
+  let source_record=history.recent(1000).unwrap_or_default().into_iter().find(|row|row.get("video_path").and_then(Value::as_str)==Some(source_path_text.as_str()));
+  let source_private=source_record.as_ref().is_some_and(is_private_only_record);
+  let source_mature=source_record.as_ref().is_some_and(is_mature_record);
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",15,"probe","Reading source duration");
   let probe=tokio::process::Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(&source_path).output().await;
@@ -1000,6 +1004,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      fields.insert("title".into(),json!(format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))));
      fields.insert("folder".into(),json!(temp_folder.display().to_string()));fields.insert("video_path".into(),json!(temp_output.display().to_string()));
      fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
+     fields.insert("mature_tone".into(),json!(source_mature));
+     if source_private{fields.insert("approval_status".into(),json!("private-only"));}
      let video_id=match history.add_video(&fields){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Could not save clip in library: {e:#}"));return;}};
      let library_folder=output_root.join(video_id.to_string());
      if let Err(e)=tokio::fs::create_dir_all(&library_folder).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not create clip library folder: {e}"));return;}
@@ -1007,7 +1013,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
-     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),"source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
