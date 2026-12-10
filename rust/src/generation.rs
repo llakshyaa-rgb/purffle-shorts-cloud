@@ -236,6 +236,7 @@ impl GenerationEngine {
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let py=r#"import json,sys
 from pathlib import Path
+sys.path.insert(0,str(Path.cwd().parent))
 from purffle_shorts.asset_library import get_or_create_asset,ensure_character_collection
 root=Path(sys.argv[1])
 if sys.argv[8].startswith("purffle_"): ensure_character_collection(root,int(sys.argv[4]),int(sys.argv[5]))

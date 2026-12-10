@@ -1091,6 +1091,7 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
  let (cw,ch)=crate::config::parse_resolution(state.config.string("RESOLUTION").unwrap_or("1080x1920"));
  let py=r#"import json,sys
 from pathlib import Path
+sys.path.insert(0,str(Path.cwd().parent))
 from purffle_shorts.asset_library import ensure_character_collection,list_assets
 root=Path(sys.argv[1]); w=int(sys.argv[2]); h=int(sys.argv[3])
 ensure_character_collection(root,w,h)
