@@ -119,7 +119,7 @@ impl JobRegistry{
   let id=self.next.fetch_add(1,Ordering::Relaxed);let token=CancellationToken::new();
   if let Ok(mut m)=self.tokens.lock(){m.insert(id,token.clone());}
   if let Ok(mut m)=self.inner.lock(){
-   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":"","eta_seconds":null,"eta_updated_at":null}));
+   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":"","eta_seconds":null,"eta":null,"eta_updated_at":null}));
    while m.len()>MAX_HISTORY{
     let remove=m.iter().find(|(_,v)|!matches!(v.get("status").and_then(Value::as_str),Some("queued"|"running"|"cancelling"))).map(|(k,_)|*k);
     if let Some(key)=remove{m.remove(&key);}else{break;}
@@ -142,8 +142,8 @@ impl JobRegistry{
    j["stage"]=json!(stage);j["message"]=json!(message);
    if status=="running"{
     let kind=j["kind"].as_str().unwrap_or("").to_owned();
-    if let Some(eta)=self.estimate_eta(&kind,stage,progress.min(100)){j["eta_seconds"]=json!(eta);j["eta_updated_at"]=json!(chrono::Utc::now().timestamp());}
-    else{j["eta_seconds"]=Value::Null;}
+    if let Some(eta)=self.estimate_eta(&kind,stage,progress.min(100)){j["eta_seconds"]=json!(eta);j["eta"]=json!(eta);j["eta_updated_at"]=json!(chrono::Utc::now().timestamp());}
+    else{j["eta_seconds"]=Value::Null;j["eta"]=Value::Null;}
    }else{j["eta_seconds"]=Value::Null;}
    if j["started"].is_null()&&status=="running"{j["started"]=json!(chrono::Utc::now().timestamp());}
    if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("[{progress}%] {stage}: {message}")));if log.len()>200{log.remove(0);}}
