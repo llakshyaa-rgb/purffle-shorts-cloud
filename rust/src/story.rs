@@ -152,4 +152,8 @@ impl ScriptDocument {
   let mut d=ScriptDocument::from_json(r#"{"scenes":["A spoken line"]}"#).unwrap();
   d.normalize("topic","hybrid","en",30).unwrap();assert_eq!(d.scenes[0].narration,"A spoken line");
  }
+ #[test] fn preserves_emphasis_and_scene_emoji(){
+  let mut d=ScriptDocument::from_json(r#"{"scenes":[{"narration":"This is absolutely HUGE.","emphasis":["HUGE","HUGE"],"emoji":"🔥"}]}"#).unwrap();
+  d.normalize("topic","hybrid","en",30).unwrap();assert_eq!(d.scenes[0].emphasis,vec!["huge"]);assert_eq!(d.scenes[0].emoji,"🔥");
+ }
 }
