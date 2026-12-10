@@ -87,3 +87,6 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - MCP now exposes the wider Studio API, including video detail/delete/approval/scheduling, job cancellation, reusable asset listing, idea management, saved learning notes, growth/diagnostics/effects, media search/download, TTS synthesis and direct visual planning. Its generation tool schema now exposes the expanded caption and visual-provider controls.
 
 - The configured `END_CTA` now renders as a timed Pillow CTA card in the final beat, with chat-specific vertical placement matching Python's hook/CTA layout.
+
+- Cross-post uploads now stream Instagram and Upload-Post video bytes from disk rather than buffering the full render, and the cross-post metadata path handles Unicode caption limits, Instagram cover offsets, UTC schedule normalization and relay terminal failures.
+- Learning and analytics now query the full history table for calibration and growth reports instead of limiting the dataset to 1,000 recent videos.
