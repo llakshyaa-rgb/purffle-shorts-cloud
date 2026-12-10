@@ -55,11 +55,14 @@ impl SpeechEngine {
             self.config.string("TTS_INSTRUCTIONS").unwrap_or(""));
         let cache_dir=self.config.cache_dir.join("voice_cache");
         let cache_path=cache_dir.join(format!("{cache_key}.mp3"));
+        let cache_words=cache_path.with_extension("words.json");
+        let output_words=path.with_extension("words.json");
         if self.config.boolean("VOICE_CACHE") && fs::metadata(&cache_path).await.is_ok() {
             fs::copy(&cache_path,&path).await.context("could not restore cached narration")?;
             let duration=probe_duration(&path).await.unwrap_or_else(|_|estimate_duration(&req.text));
             let tokens=tokenize(&req.text,&language);
-            let words=estimate_timings(&tokens,duration,0.02,0.04);
+            let aligned=fs::read(&cache_words).await.ok().and_then(|raw|serde_json::from_slice::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
+            let words=aligned.unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
             return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words});
         }
         let aligned_words = match engine.as_str() {
@@ -80,6 +83,14 @@ impl SpeechEngine {
         let duration = probe_duration(&path).await.unwrap_or_else(|_| estimate_duration(&req.text));
         let tokens = tokenize(&req.text, &language);
         let words = aligned_words.filter(|v|!v.is_empty()).unwrap_or_else(||estimate_timings(&tokens, duration, 0.02, 0.04));
+        if self.config.boolean("VOICE_CACHE") {
+            if let Ok(encoded)=serde_json::to_vec(&words) {
+                let tmp=output_words.with_extension("words.json.tmp");
+                if fs::write(&tmp,encoded).await.is_ok(){let _=fs::rename(&tmp,&output_words).await;}
+                let cache_tmp=cache_words.with_extension("words.json.tmp");
+                if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
+            }
+        }
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
     }
 
