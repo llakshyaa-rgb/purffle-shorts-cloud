@@ -913,11 +913,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        let mut start=0.0;
        for scene in &project.script.scenes{
         let text=format!("{} {}",scene.narration,scene.dialogue);
-        if let Some(emoji)=caption_emoji(&text){
+        let chosen_emoji=if !scene.emoji.trim().is_empty(){Some(scene.emoji.trim().to_owned())}else{caption_emoji(&text).map(str::to_owned)};
+        if let Some(emoji)=chosen_emoji{
          let at=start+0.35;
          if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
-          let emoji_image=cached_twemoji(&config,emoji).await;
-          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji.into(),secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image});
+          let emoji_image=cached_twemoji(&config,&emoji).await;
+          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji,secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image});
          }
         }
         start+=scene.duration.unwrap_or(4.0);
