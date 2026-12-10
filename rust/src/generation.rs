@@ -239,7 +239,7 @@ impl GenerationEngine {
     async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
-        let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","vivago","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
+        let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
         anyhow::ensure!(allow_stock||allow_cloudflare||allow_ai,
             "No supported remote visual source is enabled. Select cloudflare, openai, pollinations, vivago, pexels, pixabay or commons.");
         // An empty source list retains automatic stock-vs-FLUX routing. An explicit list
@@ -289,7 +289,7 @@ impl GenerationEngine {
             let result=match source.as_str(){
                 "openai"|"openai-images"|"ai"|"dalle"|"gpt-image"=>self.generate_openai_image(prompt,scene).await,
                 "pollinations"=>self.generate_pollinations_image(prompt,scene).await,
-                "vivago"=>self.generate_vivago_image(prompt,scene).await,
+                
                 "cloudflare"=>self.generate_image(prompt,scene).await,
                 _=>continue,
             };
@@ -320,42 +320,6 @@ impl GenerationEngine {
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height}))).await;
         Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
-    }
-
-    async fn generate_vivago_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
-        let token=self.config.string("VIVAGO_API_KEY").context("VIVAGO_API_KEY is required for the Vivago image source")?;
-        let version=self.config.string("VIVAGO_IMAGE_VERSION").unwrap_or("v1.0-fast");
-        let resolution=self.config.string("VIVAGO_IMAGE_RESOLUTION").unwrap_or("832*1248");
-        let cache_key=ContentCache::key(&[b"vivago-image",version.as_bytes(),resolution.as_bytes(),prompt.as_bytes()]);
-        if let Some(path)=self.cache.get(&cache_key,"png").await?{
-            return Ok(VisualAsset{scene,model:format!("vivago:{version}"),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
-        }
-        let request_id=format!("purffle-{}-{}-{}",std::process::id(),chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default(),scene);
-        let response=self.http.post("https://www.vivago.ai/api-pub/gw/v3/image/txt2img/async").bearer_auth(token)
-            .json(&json!({"prompt":prompt,"negative_prompt":"","img_count":1,"version":version,"resolution":resolution,"request_id":request_id}))
-            .timeout(Duration::from_secs(30)).send().await.context("Vivago image submission failed")?;
-        let status=response.status();let payload:Value=response.json().await.context("Vivago image submission returned invalid JSON")?;
-        anyhow::ensure!(status.is_success()&&payload["code"].as_i64()==Some(0),"Vivago image submission failed (HTTP {status}): {}",payload["message"].as_str().unwrap_or("unknown provider error"));
-        let task_id=payload.pointer("/result/task_id").and_then(Value::as_str).context("Vivago response omitted task_id")?.to_owned();
-        let deadline=tokio::time::Instant::now()+Duration::from_secs(120);
-        loop{
-            if tokio::time::Instant::now()>=deadline{anyhow::bail!("Vivago image task {task_id} timed out after 120 seconds");}
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            let request_id=format!("purffle-result-{}-{}",chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default(),scene);
-            let response=self.http.get("https://www.vivago.ai/api-pub/gw/v3/image/txt2img/async/results").bearer_auth(token)
-                .query(&[("task_id",task_id.as_str()),("request_id",request_id.as_str())]).timeout(Duration::from_secs(20)).send().await?;
-            let status=response.status();let result:Value=response.json().await.context("Vivago image result returned invalid JSON")?;
-            anyhow::ensure!(status.is_success()&&result["code"].as_i64()==Some(0),"Vivago image result failed (HTTP {status}): {}",result["message"].as_str().unwrap_or("unknown provider error"));
-            let tasks=result.pointer("/result/sub_task_results").and_then(Value::as_array).cloned().unwrap_or_default();
-            if let Some(url)=tasks.iter().find(|v|v["task_status"].as_i64()==Some(1)).and_then(|v|v["image"].as_str()){
-                let bytes=self.http.get(url).timeout(Duration::from_secs(60)).send().await?.error_for_status()?.bytes().await?;
-                anyhow::ensure!(!bytes.is_empty(),"Vivago returned an empty image");
-                let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
-                let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":format!("vivago:{version}"),"prompt":prompt}))).await;
-                return Ok(VisualAsset{scene,model:format!("vivago:{version}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
-            }
-            if tasks.iter().any(|v|matches!(v["task_status"].as_i64(),Some(3|4))){anyhow::bail!("Vivago image generation failed or was rejected");}
-        }
     }
 
     async fn generate_pollinations_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
