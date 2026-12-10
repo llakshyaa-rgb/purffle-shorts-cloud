@@ -50,9 +50,9 @@ enum CommandKind {
         json: bool,
     },
     /// Generate one video through the running Studio service.
-    Make { #[arg(long)] topic:String, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String },
+    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String },
     /// Draft a script without rendering.
-    Draft { #[arg(long)] topic:String, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
+    Draft { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Clip a local or remote source video.
     Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String> },
     /// Plan ideas into the Studio queue.
@@ -149,12 +149,12 @@ async fn main() -> Result<()> {
         .init();
 
     match Cli::parse().command {
-        CommandKind::Make { topic, style, language, duration, aspect } => {
-            let value=run_api("make_short",json!({"topic":topic,"style":style,"language":language,"duration_seconds":duration,"aspect":aspect})).await?;
+        CommandKind::Make { topic, url, from_file, style, language, duration, aspect } => {
+            let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"style":style,"language":language,"duration":duration,"aspect":aspect})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Draft { topic, style, language, duration } => {
-            let value=run_api("draft_script",json!({"topic":topic,"style":style,"language":language,"duration_seconds":duration})).await?;
+        CommandKind::Draft { topic, url, from_file, style, language, duration } => {
+            let value=run_api("draft_script",json!({"topic":topic,"url":url,"from_file":from_file,"style":style,"language":language,"duration":duration})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Clip { source, count, crop, prompt } => {

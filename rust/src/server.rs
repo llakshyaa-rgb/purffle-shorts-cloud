@@ -434,8 +434,21 @@ async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
 async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let url=body.get("url").and_then(Value::as_str).unwrap_or("").trim();
  let mut topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).or_else(||body.pointer("/script/title").and_then(Value::as_str)).or_else(||body.pointer("/script/topic").and_then(Value::as_str)).unwrap_or("").trim().to_owned();
+ let source_file=body.get("from_file").and_then(Value::as_str).unwrap_or("").trim();
+ if topic.is_empty()&&!source_file.is_empty(){
+  let path=Path::new(source_file);
+  let raw=tokio::fs::read_to_string(path).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source file: {e}")}))))?;
+  if raw.len()>200_000{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Source document exceeds the 200 KB extraction limit"}))));}
+  let (title,content)=if matches!(path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),"html"|"htm"){
+   let clean=clean_article_html(&raw);let title=regex::Regex::new(r"(?is)Article title:\\s*(.*?)\\s*Article content:").ok().and_then(|r|r.captures(&clean).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).unwrap_or_default();(title,clean)
+  }else{
+   let title=raw.lines().find(|l|!l.trim().is_empty()).unwrap_or("").trim_start_matches('#').trim().chars().take(90).collect::<String>();(title,raw)
+  };
+  if content.trim().chars().count()<40{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Source document needs at least 40 characters of readable text"}))));}
+  topic=format!("Create a video based on this user-provided document. Preserve its facts and do not invent claims. Document title: {}\\n\\nDocument content: {}",if title.is_empty(){path.file_stem().and_then(|v|v.to_str()).unwrap_or("Source document")}else{&title},content.chars().take(12000).collect::<String>());
+ }
  if topic.is_empty()&&!url.is_empty(){topic=fetch_article_prompt(url).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source URL: {e:#}")}))))?;}
- if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a topic, prompt, or readable article URL"}))));}
+ if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a topic, prompt, URL, or readable source file"}))));}
  if let Some(brief)=body.get("creative_brief").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic.push_str("\n\nCreator's creative direction (follow this while preserving factual accuracy): ");
   topic.push_str(&brief.chars().take(1200).collect::<String>());
