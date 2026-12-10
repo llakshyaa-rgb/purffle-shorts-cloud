@@ -379,12 +379,45 @@ fn srt_timestamp(seconds:f64)->String{
  let ms=(seconds.max(0.0)*1000.0).round() as u64;
  format!("{:02}:{:02}:{:02},{:03}",ms/3_600_000,(ms/60_000)%60,(ms/1000)%60,ms%1000)
 }
-fn captions_srt(words:&[crate::timing::Word])->String{
- let mut out=String::new();
- for (i,chunk) in words.chunks(5).enumerate(){
+fn ass_timestamp(seconds:f64)->String{
+ let cs=(seconds.max(0.0)*100.0).round() as u64;
+ format!("{}:{:02}:{:02}.{:02}",cs/360000,(cs/6000)%60,(cs/100)%60,cs%100)
+}
+fn ass_escape(text:&str)->String{
+ text.replace('\\',"\\\\").replace('{',"\\{").replace('}',"\\}").replace('\n'," ")
+}
+fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32)->String{
+ let style=config.string("CAPTION_STYLE").unwrap_or("bold").to_ascii_lowercase();
+ let max_words=config.number("CAPTION_MAX_WORDS").unwrap_or(4.0).clamp(1.0,12.0) as usize;
+ let uppercase=config.boolean("CAPTION_UPPERCASE");
+ let (primary,secondary,outline,back,border,outline_w,shadow)=match style.as_str(){
+  "neon"=>("&H0000FF39","&H00FF3EC8","&H00101800","&H00000000",1,3,0),
+  "boxed"=>("&H00FFFFFF","&H0000DFFF","&H00000000","&HCC7C3AED",3,2,0),
+  "clean"=>("&H00FFFFFF","&H0000D6FF","&H00000000","&H00000000",1,1,1),
+  "minimal"=>("&H00FFFFFF","&H00FFE11A","&H00000000","&H00000000",1,0,0),
+  _=>("&H00FFFFFF","&H0000E1FF","&H00000000","&H64000000",1,4,2)
+ };
+ let alignment=match config.string("CAPTION_POSITION").unwrap_or("lower").to_ascii_lowercase().as_str(){"upper"=>8,"center"=>5,"top"=>8,_=>2};
+ let fontsize=config.number("CAPTION_FONTSIZE").filter(|v|*v>0.0).unwrap_or((height as f64/25.0).clamp(34.0,88.0)) as u32;
+ let font=config.string("CAPTION_FONT").filter(|v|!v.trim().is_empty()).unwrap_or("Anton");
+ let margin=if alignment==8{180}else if alignment==5{0}else{250};
+ let mut out=format!("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: {height}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,{font},{fontsize},{primary},{secondary},{outline},{back},-1,0,{border},{outline_w},{shadow},{alignment},70,70,{margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
+ for chunk in words.chunks(max_words){
   if chunk.is_empty(){continue;}
-  let text=chunk.iter().map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ");
-  out.push_str(&format!("{}\n{} --> {}\n{}\n\n",i+1,srt_timestamp(chunk[0].start),srt_timestamp(chunk[chunk.len()-1].end),text));
+  let start=chunk[0].start.max(0.0);
+  let end=chunk.last().map(|w|w.end.max(start+0.04)).unwrap_or(start+0.04);
+  let mut line=String::new();
+  for (i,word) in chunk.iter().enumerate(){
+   let next=chunk.get(i+1).map(|w|w.start).unwrap_or(word.end);
+   let duration=((next.max(word.end)-word.start.max(0.0))*100.0).round().clamp(1.0,6000.0) as u32;
+   let mut text=if uppercase{word.text.to_uppercase()}else{word.text.clone()};
+   text=ass_escape(&text);
+   if word.speaker.to_ascii_lowercase().contains('b'){line.push_str("{\\c&H00F0C34F&}");}
+   line.push_str(&format!("{{\\k{duration}}}{text}"));
+   if word.speaker.to_ascii_lowercase().contains('b'){line.push_str("{\\rDefault}");}
+   if i+1<chunk.len(){line.push(' ');}
+  }
+  out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an{alignment}}}{}\n",ass_timestamp(start),ass_timestamp(end),line));
  }
  out
 }
@@ -601,8 +634,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
       let output=out_dir.join("video.mp4");
-      let subtitle_path=out_dir.join("captions.srt");
-      let subtitle_text=captions_srt(&audio.words);
+      let subtitle_path=out_dir.join("captions.ass");
+      let subtitle_text=captions_ass(&audio.words,&config,h);
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
@@ -1090,8 +1123,8 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    }
   }
   let out=folder.join("video.mp4");
-  let subtitle_path=folder.join("captions.srt");
-  let subtitle_text=captions_srt(&audio.words);
+  let subtitle_path=folder.join("captions.ass");
+  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1);
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
