@@ -276,6 +276,19 @@ fn notify_event(config:&EngineConfig,event:&str,data:Value){
   }
  });
 }
+fn caption_emoji(text:&str)->Option<&'static str>{
+ let text=text.to_ascii_lowercase();
+ let map:[(&[&str],&str);14]=[
+  (&["brain","psychology","therapy","mind"],"🧠"),(&["heart","love","emotion"],"❤️"),
+  (&["space","planet","universe","rocket"],"🚀"),(&["ocean","sea","shark","wave"],"🌊"),
+  (&["money","wealth","cash","profit"],"💰"),(&["time","clock","second","hour"],"⏳"),
+  (&["mystery","secret","hidden","unknown"],"🔍"),(&["science","experiment","chemical"],"🧪"),
+  (&["history","ancient","civilization"],"🏛️"),(&["animal","dog","cat","wildlife"],"🐾"),
+  (&["danger","warning","risk"],"⚠️"),(&["food","eat","fruit","cooking"],"🍎"),
+  (&["travel","explore","journey"],"🧭"),(&["technology","robot","computer","AI"],"🤖")
+ ];
+ map.iter().find(|(words,_)|words.iter().any(|word|text.contains(word))).map(|(_,emoji)|*emoji)
+}
 fn string_list_field(row:&Value,key:&str)->Vec<String>{
  match row.get(key){
   Some(Value::Array(values))=>values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
@@ -763,7 +776,22 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let sound_effects=body.get("sound_effects").and_then(Value::as_bool).unwrap_or(config.boolean("SOUND_EFFECTS"));
       let sfx_path=crate::sfx::build(&scene_starts,cursor,&sfx_file,sound_effects,config.number("SFX_VOLUME").unwrap_or(0.75)).await.ok().flatten();
       let mut overlays:Vec<RenderOverlay>=serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
-      if body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false){overlays.retain(|overlay|overlay.kind!="emoji");}
+      let no_emoji=body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false);
+      if no_emoji{overlays.retain(|overlay|overlay.kind!="emoji");}
+      else if config.boolean("CAPTION_EMOJI"){
+       let mut start=0.0;
+       for scene in &project.script.scenes{
+        let text=format!("{} {}",scene.narration,scene.dialogue);
+        if let Some(emoji)=caption_emoji(&text){
+         let at=start+0.35;
+         if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
+          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji.into(),secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into()});
+         }
+        }
+        start+=scene.duration.unwrap_or(4.0);
+        if overlays.iter().filter(|v|v.kind=="emoji").count()>=8{break;}
+       }
+      }
       if let Some(cta)=config.string("END_CTA").filter(|v|!v.trim().is_empty()){
        let total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
        overlays.push(RenderOverlay{kind:"callout".into(),text:cta.to_owned(),secondary:String::new(),body:String::new(),
