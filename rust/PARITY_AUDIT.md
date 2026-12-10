@@ -31,7 +31,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 ### Media and visual asset system — major gap
 - Python `media.py` (1,370 lines) includes Pexels/Pixabay/Commons search, source-specific ranking and relevance checks, adaptive search queries, media reuse/avoidance, local assets, OpenAI/Pollinations/Cloudflare image generation, image prompt construction, character rendering, and a multi-scene visual orchestration layer.
 - Rust `media.rs` remains a compact stock-search/download adapter. `image_router.rs` selects a model/complexity route.
-- Rust generation now has stock, Cloudflare FLUX, OpenAI, Pollinations, Vivago and local Pillow asset paths, plus source priority and cache fallbacks. Remaining: exact provider-specific request/response parity (including reference-image/edit support), Python's relevance scoring and adaptive query construction, full visual diversity/reuse rules, and multi-scene orchestration details.
+- Rust generation now has stock, Cloudflare FLUX, OpenAI, Pollinations and local Pillow asset paths, plus source priority and cache fallbacks. Remaining: exact provider-specific request/response parity (including reference-image/edit support), Python's relevance scoring and adaptive query construction, full visual diversity/reuse rules, and multi-scene orchestration details.
 - Python `asset_library.py` and `visual_library.py` do not have dedicated Rust modules. Character-asset bridging exists, but the broader asset-library indexing, metadata, deduplication, persistence and visual-library behaviours are not demonstrated equivalent.
 
 ### Analytics, learning and channel growth
