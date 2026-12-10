@@ -183,24 +183,20 @@ impl GenerationEngine {
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
                 if prompt.trim().is_empty(){continue;}
+                let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
+                let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
+                let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
+                let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let visual=if offline {
                     self.generate_offline_visual(prompt,index+1).await
-                } else {
-                let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
-                let prefer_stock=self.config.cloudflare_image_model=="auto" && decision.complexity==image_router::VisualComplexity::Standard;
-                let visual=if prefer_stock {
-                    match self.generate_stock_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await {
+                }else if local_assets&&matches!(visual_mode,"illustration"|"diagram"){
+                    match self.generate_local_visual(&scene.search_query,prompt,index+1,visual_mode,style_key).await{
                         Ok(asset)=>Ok(asset),
-                        Err(stock_error)=>self.generate_image(prompt,index+1).await
-                            .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
+                        Err(local_error)=>self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await
+                            .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))
                     }
-                } else {
-                    match self.generate_image(prompt,index+1).await {
-                        Ok(asset)=>Ok(asset),
-                        Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await
-                            .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
-                    }
-                }
+                }else{
+                    self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await
                 };
                 match visual {
                     Ok(asset)=>visuals.push(asset),
@@ -212,6 +208,52 @@ impl GenerationEngine {
     }
 
 
+
+    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+        let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
+        let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
+        if prefer_stock{
+            match self.generate_stock_visual(search_query,prompt,scene,avoid,used).await{
+                Ok(asset)=>Ok(asset),
+                Err(stock_error)=>self.generate_image(prompt,scene).await
+                    .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
+            }
+        }else{
+            match self.generate_image(prompt,scene).await{
+                Ok(asset)=>Ok(asset),
+                Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,avoid,used).await
+                    .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
+            }
+        }
+    }
+
+    async fn generate_local_visual(&self,query:&str,prompt:&str,scene:usize,mode:&str,style_key:&str)->Result<VisualAsset>{
+        let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+        tokio::fs::create_dir_all(&root).await?;
+        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let py=r#"import json,sys
+from pathlib import Path
+from purffle_shorts.asset_library import get_or_create_asset
+root=Path(sys.argv[1])
+asset=get_or_create_asset(root,sys.argv[2],sys.argv[3],int(sys.argv[4]),int(sys.argv[5]),int(sys.argv[6]),sys.argv[7],sys.argv[8])
+print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset["visual_type"]}))
+"#;
+        let mut last_error=String::new();
+        for python in ["python3","python"]{
+            match tokio::process::Command::new(python).arg("-c").arg(py).arg(&root).arg(if query.trim().is_empty(){prompt}else{query})
+                .arg(prompt).arg(width.to_string()).arg(height.to_string()).arg(scene.to_string()).arg(mode).arg(style_key).output().await{
+                Ok(output) if output.status.success()=>{
+                    let value:Value=serde_json::from_slice(&output.stdout).context("local asset library returned invalid JSON")?;
+                    let path=PathBuf::from(value["path"].as_str().context("local asset path missing")?);
+                    anyhow::ensure!(path.extension().and_then(|v|v.to_str())==Some("png")&&path.is_file(),"local asset library did not create a PNG");
+                    return Ok(VisualAsset{scene,model:format!("local:{mode}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+                }
+                Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(400).collect();break;}
+                Err(error)=>last_error=error.to_string(),
+            }
+        }
+        anyhow::bail!("Python/Pillow asset library unavailable: {last_error}")
+    }
 
     async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
         let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("offline-demo");
