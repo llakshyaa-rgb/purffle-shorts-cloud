@@ -352,8 +352,15 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
         return if words.is_empty(){None}else{Some(words)};
     }
     let configured=config.string("WHISPER_MODEL").unwrap_or("auto");
-    let model=if configured=="auto"{"small"}else{configured};
     let local_model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty()).unwrap_or("");
+    // Alignment is optional: never download multi-GB Whisper weights as a side effect
+    // of rendering. An explicit path must exist; named models must already be cached.
+    let model=if configured=="auto"{"small"}else{configured};
+    let cache_root=config.cache_dir.join("models").join("faster-whisper");
+    let model_path=std::path::Path::new(model);
+    let cached_named=cache_root.join(format!("models--Systran--faster-whisper-{model}"));
+    if local_model.is_empty() && !model_path.exists() && !cached_named.exists(){return None;}
+    if !local_model.is_empty() && !std::path::Path::new(local_model).exists(){return None;}
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
     let script=r#"import json,sys,os,subprocess
 audio,model,language,prompt,local_model,mode,cache=sys.argv[1:]
@@ -375,8 +382,9 @@ try:
   cuda=ctranslate2.get_cuda_device_count()>0
  except Exception:
   pass
- m=WhisperModel(model,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
-                download_root=cache+"/faster-whisper")
+ selected=local_model if local_model else model
+ m=WhisperModel(selected,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
+                download_root=cache+"/faster-whisper",local_files_only=True)
  segments,_=m.transcribe(samples,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
  for seg in segments:
   for item in (seg.words or []):
