@@ -289,6 +289,27 @@ fn caption_emoji(text:&str)->Option<&'static str>{
  ];
  map.iter().find(|(words,_)|words.iter().any(|word|text.contains(word))).map(|(_,emoji)|*emoji)
 }
+async fn cached_twemoji(config:&EngineConfig,emoji:&str)->Option<String>{
+ if emoji.trim().is_empty(){return None;}
+ let mut points=emoji.chars().map(|c|c as u32).collect::<Vec<_>>();
+ if !points.contains(&0x200d){points.retain(|v|*v!=0xfe0f);}
+ let code=points.iter().map(|v|format!("{v:x}")).collect::<Vec<_>>().join("-");
+ if code.is_empty(){return None;}
+ let root=config.cache_dir.join("twemoji");
+ let path=root.join(format!("{code}.png"));
+ if tokio::fs::metadata(&path).await.ok().is_some_and(|m|m.len()>0){return Some(path.display().to_string());}
+ let url=format!("https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.2/assets/72x72/{code}.png");
+ let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(7)).build().ok()?;
+ let response=client.get(url).send().await.ok()?;
+ if !response.status().is_success(){return None;}
+ let bytes=response.bytes().await.ok()?;
+ if bytes.is_empty()||bytes.len()>512*1024||!bytes.starts_with(b"\x89PNG\r\n\x1a\n"){return None;}
+ tokio::fs::create_dir_all(&root).await.ok()?;
+ let tmp=path.with_extension("part");
+ tokio::fs::write(&tmp,&bytes).await.ok()?;
+ tokio::fs::rename(&tmp,&path).await.ok()?;
+ Some(path.display().to_string())
+}
 fn string_list_field(row:&Value,key:&str)->Vec<String>{
  match row.get(key){
   Some(Value::Array(values))=>values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
@@ -829,7 +850,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if let Some(emoji)=caption_emoji(&text){
          let at=start+0.35;
          if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
-          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji.into(),secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),emoji_image:None});
+          let emoji_image=cached_twemoji(&config,emoji).await;
+          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji.into(),secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),emoji_image});
          }
         }
         start+=scene.duration.unwrap_or(4.0);
