@@ -30,7 +30,7 @@ impl ScriptDocument {
     pub fn from_json(input: &str) -> Result<Self> {
         let mut value: Value = serde_json::from_str(input).context("script is not valid JSON")?;
         if let Some(scenes)=value.get_mut("scenes").and_then(Value::as_array_mut){
-            for scene in scenes.iter_mut(){if let Some(line)=scene.as_str(){*scene=json!({"narration":line});}}
+            for scene in scenes.iter_mut(){if let Some(line)=scene.as_str().map(str::to_owned){*scene=json!({"narration":line});}}
         }
         let doc: Self = serde_json::from_value(value).context("script does not match the supported script shape")?;
         doc.validate()?; Ok(doc)
@@ -136,4 +136,14 @@ impl ScriptDocument {
   assert_eq!(d.extra["custom"]["x"],1);
  }
  #[test] fn rejects_empty_scenes(){assert!(ScriptDocument::from_json(r#"{"scenes":[]}"#).is_err());}
+ #[test] fn normalizes_python_image_prompt_and_missing_visual_fields(){
+  let mut d=ScriptDocument::from_json(r#"{"title":"Test","scenes":[{"narration":"A very clear narrated scene.","image_prompt":"A person opens a red door in a dark hallway."}]}"#).unwrap();
+  assert_eq!(d.scenes[0].visual_prompt,"A person opens a red door in a dark hallway.");
+  d.normalize("test subject","hybrid","en",40).unwrap();
+  assert!(!d.scenes[0].search_query.is_empty());assert!(d.scenes[0].duration.is_some());
+ }
+ #[test] fn accepts_string_scenes(){
+  let mut d=ScriptDocument::from_json(r#"{"scenes":["A spoken line"]}"#).unwrap();
+  d.normalize("topic","hybrid","en",30).unwrap();assert_eq!(d.scenes[0].narration,"A spoken line");
+ }
 }
