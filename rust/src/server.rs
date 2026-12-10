@@ -173,27 +173,27 @@ async fn clear_ideas(State(state):State<AppState>)->Result<Json<Value>,(StatusCo
  match state.history.clear_pending_ideas(){Ok(count)=>Ok(Json(json!({"ok":true,"cleared":count}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn learning(State(state):State<AppState>)->Json<Value>{
-    let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
-    let report=state.history.get_meta("learning_report").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
-    let updated_at=state.history.get_meta("learning_report_updated_at").ok().flatten();
-    let stage_timings=state.history.get_meta("stage_timing_v1").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({"stages":{}}));
+    let mut payload=crate::learning::read(&state.history);
     let rows=state.history.recent(1000).unwrap_or_default();
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
     let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
     let with_retention=rows.iter().filter(|v|v.get("average_view_percentage").and_then(Value::as_f64).unwrap_or(0.0)>0.0).count();
     let now=chrono::Utc::now();
-    let mature=rows.iter().filter(|v|{
-      v.get("uploaded_at").and_then(Value::as_str).and_then(|x|chrono::DateTime::parse_from_rfc3339(x).ok())
-       .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)
-    }).count();
+    let mature=rows.iter().filter(|v|v.get("uploaded_at").and_then(Value::as_str).and_then(|x|chrono::DateTime::parse_from_rfc3339(x).ok())
+       .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)).count();
     let stats_updated=rows.iter().filter(|v|v.get("stats_at").and_then(Value::as_str).is_some_and(|x|!x.is_empty())).count();
-    Json(json!({"notes":notes,"manual_notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS"),
-        "tracked_videos":uploaded,"videos_with_stats":with_stats,"videos_with_retention":with_retention,
-        "mature_videos":mature,"stats_updated":stats_updated,"updated_at":updated_at,"calibration":report,"report":report,"stage_timings":stage_timings}))
+    payload["enabled"]=json!(state.config.boolean("LEARN_FROM_STATS"));
+    payload["tracked_videos"]=json!(uploaded);payload["videos_with_stats"]=json!(with_stats);
+    payload["videos_with_retention"]=json!(with_retention);payload["mature_videos"]=json!(mature);
+    payload["stats_updated"]=json!(stats_updated);
+    payload["stage_timings"]=state.history.get_meta("stage_timing_v1").ok().flatten()
+       .and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({"stages":{}}));
+    Json(payload)
 }
 async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
-    match state.history.set_meta("learning_notes",Some(notes)){Ok(())=>{let payload=learning(State(state)).await;Ok(Json(json!({"ok":true,"notes":notes,"learning":payload.0})))},Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+    match crate::learning::save_manual(&state.history,notes){Ok(learning)=>Ok(Json(json!({"ok":true,"notes":notes,"learning":learning}))),
+      Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn channel(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.recent(1000).unwrap_or_default();
@@ -233,10 +233,8 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
   jobs.update(id,"running",15,"syncing","Refreshing live YouTube video statistics");
   let stats=youtube::sync_stats(&config,&history).await;
   let retention=if stats.is_ok(){youtube::sync_retention(&config,&history).await.unwrap_or(0)}else{0};
-  let rows=history.recent(1000).unwrap_or_default();
-  let report=crate::analytics::report(&rows);
+  let report=crate::learning::refresh(&history,config.string("TIMEZONE").unwrap_or(""));
   let updated=chrono::Utc::now().to_rfc3339();
-  let _=history.set_meta("learning_report",Some(&report.to_string()));
   let _=history.set_meta("learning_report_updated_at",Some(&updated));
   match stats{
    Ok(count)=>jobs.finish(id,json!({"updated":count,"retention_updated":retention,"source":"YouTube Data API + local history","updated_at":updated,"report":report})),
