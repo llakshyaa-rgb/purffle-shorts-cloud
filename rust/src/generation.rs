@@ -263,7 +263,8 @@ mod tests {
         assert!(style_guidance("fantasy").contains("no narrator"));
         assert!(style_guidance("gaming").contains("exact named game"));
         assert!(style_guidance("auto").contains("one consistent narrator"));
-    }\n    #[test] fn detects_raw_png() {
+    }
+    #[test] fn detects_raw_png() {
         assert!(decode_cloudflare_image(b"\x89PNG\r\n\x1a\n").is_ok());
     }
 }
