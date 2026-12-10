@@ -70,7 +70,8 @@ impl ScriptDocument {
                 if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
             }
             scene.search_query=scene.search_query.split_whitespace().take(12).collect::<Vec<_>>().join(" ");
-            scene.emphasis=scene.emphasis.iter().map(|v|v.trim().to_lowercase()).filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>().into_iter().collect();
+            let mut seen_emphasis=std::collections::HashSet::new();
+            scene.emphasis=scene.emphasis.iter().map(|v|v.trim().to_lowercase()).filter(|v|!v.is_empty()&&seen_emphasis.insert(v.clone())).collect();
             scene.emoji=scene.emoji.trim().chars().take(8).collect();
             if scene.visual_prompt.trim().is_empty(){
                 scene.visual_prompt=format!("A clear, specific cinematic shot showing {} in a relevant real-world setting, vertical composition, no text.",scene.search_query);
