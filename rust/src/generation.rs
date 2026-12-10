@@ -29,6 +29,7 @@ pub struct GenerateRequest {
     #[serde(default)] pub skip_review: bool,
     #[serde(default)] pub provider_override: Option<String>,
     #[serde(default)] pub model_override: Option<String>,
+    #[serde(default)] pub visual_sources: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -72,7 +73,7 @@ impl GenerationEngine {
         let style_guidance = style_guidance(style);
         if self.config.boolean("OFFLINE") || request.offline_demo {
             let script = offline_demo(&request.prompt, style, language, seconds)?;
-            let mut project = self.prepare_project_with_options(script,request.generate_visuals,&[],true).await?;
+            let mut project = self.prepare_project_with_options(script,request.generate_visuals,&[],&request.visual_sources,true).await?;
             project.warnings.push("Offline demo mode: generated a clearly-labelled structural demo script and local procedural visuals without external AI, image, or media requests. It contains no researched factual claims.".into());
             return Ok(project);
         }
@@ -168,18 +169,18 @@ impl GenerationEngine {
                 Err(error)=>tracing::warn!("Optional metadata localization skipped: {error:#}")
             }
         }
-        self.prepare_project_with_options(script, request.generate_visuals, &request.avoid_media_ids, false).await
+        self.prepare_project_with_options(script, request.generate_visuals, &request.avoid_media_ids, &request.visual_sources, false).await
     }
 
     /// Prepare an already-authored script without rewriting its content.
     pub async fn prepare_project(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
-        self.prepare_project_with_options(script,generate_visuals,&[],false).await
+        self.prepare_project_with_options(script,generate_visuals,&[],&[],false).await
     }
     pub async fn prepare_project_offline(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
         self.prepare_project_with_options(script,generate_visuals,&[],true).await
     }
 
-    async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],offline:bool)->Result<GeneratedProject>{
+    async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
         script.validate()?;
         let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
         tokio::fs::create_dir_all(&script_dir).await?;
@@ -204,7 +205,7 @@ impl GenerationEngine {
                 }else if local_assets&&matches!(visual_mode,"illustration"|"diagram"){
                     match self.generate_local_visual(&scene.search_query,prompt,index+1,visual_mode,style_key).await{
                         Ok(asset)=>Ok(asset),
-                        Err(local_error)=>self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await
+                        Err(local_error)=>self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job).await
                             .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))
                     }
                 }else{
@@ -221,7 +222,7 @@ impl GenerationEngine {
 
 
 
-    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
         let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
         if prefer_stock{
@@ -300,7 +301,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
     async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize, avoid:&[String], used_in_job:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let query=if search_query.trim().is_empty(){prompt}else{search_query};
         anyhow::ensure!(!query.trim().is_empty(),"scene has no stock-media search query");
-        let results=self.media.search(MediaSearch{query:query.trim().to_owned(),kind:"video".into(),orientation:"portrait".into(),limit:12}).await?;
+        let results=self.media.search(MediaSearch{query:query.trim().to_owned(),kind:"video".into(),orientation:"portrait".into(),limit:12,sources:sources.to_vec()}).await?;
         let selected=results.iter().filter(|item|{
             let key=format!("{}:{}",item.source,item.id);
             !avoid.contains(&key)&&!used_in_job.contains(&key)

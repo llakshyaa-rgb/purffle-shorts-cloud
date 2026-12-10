@@ -7,7 +7,7 @@ use std::{path::{Path,PathBuf},time::Duration};
 use tokio::fs;
 
 #[derive(Clone,Debug,Deserialize)]
-pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub kind:String, #[serde(default="default_orientation")] pub orientation:String, #[serde(default)] pub limit:usize }
+pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub kind:String, #[serde(default="default_orientation")] pub orientation:String, #[serde(default)] pub limit:usize, #[serde(default)] pub sources:Vec<String> }
 fn default_kind()->String{"video".into()}
 fn default_orientation()->String{"portrait".into()}
 
@@ -29,9 +29,10 @@ impl MediaClient {
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
         let limit=request.limit.clamp(1,30);
         let mut out=Vec::new();
-        if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }
-        if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }
-        out.extend(self.commons_search(&request,limit).await.unwrap_or_default());
+        let allow=if request.sources.is_empty(){vec!["pexels".to_owned(),"pixabay".to_owned(),"commons".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
+        if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
+        if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
+        if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
         out.sort_by(|a,b| a.source.cmp(&b.source));
         out.truncate(limit);
         Ok(out)
