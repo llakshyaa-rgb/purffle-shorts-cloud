@@ -64,13 +64,13 @@ enum CommandKind {
         json: bool,
     },
     /// Generate one video through the running Studio service.
-    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] grade:Option<String>, #[arg(long)] caption_style:Option<String>, #[arg(long)] caption_position:Option<String>, #[arg(long)] transition:Option<String>, #[arg(long)] resolution:Option<String>, #[arg(long)] fps:Option<u32>, #[arg(long)] no_sfx:bool, #[arg(long)] no_emoji:bool },
+    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] grade:Option<String>, #[arg(long)] caption_style:Option<String>, #[arg(long)] caption_position:Option<String>, #[arg(long)] transition:Option<String>, #[arg(long)] resolution:Option<String>, #[arg(long)] fps:Option<u32>, #[arg(long)] no_sfx:bool, #[arg(long)] no_emoji:bool, #[arg(long)] upload:bool },
     /// Render a local no-key demo video with procedural visuals and silent narration.
     Demo { #[arg(long,default_value="A short visual tour of curiosity")] topic:String, #[arg(long,default_value="explainer")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Draft a script without rendering.
     Draft { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Clip a local or remote source video.
-    Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String>, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long,default_value_t=20)] min_seconds:u32, #[arg(long,default_value_t=58)] max_seconds:u32 },
+    Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String>, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long,default_value_t=20)] min_seconds:u32, #[arg(long,default_value_t=58)] max_seconds:u32, #[arg(long)] upload:bool },
     /// Plan ideas into the Studio queue.
     Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Option<String> },
     /// Upload a rendered video by history ID.
@@ -169,14 +169,14 @@ async fn main() -> Result<()> {
         .init();
 
     match cli.command {
-        CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, voice_b, grade, caption_style, caption_position, transition, resolution, fps, no_sfx, no_emoji } => {
+        CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, voice_b, grade, caption_style, caption_position, transition, resolution, fps, no_sfx, no_emoji, upload } => {
             let script_value=if let Some(path)=script{Some(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path)?)?)}else{None};
             for _ in 0..count.clamp(1,20){
                 let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"script":script_value,
                     "style":style,"language":language,"duration":duration,"aspect":aspect,"music":!no_music,
                     "no_review":no_review,"tts":tts,"voice":voice,"voice_b":voice_b,"grade":grade,
                     "caption_style":caption_style,"caption_position":caption_position,"transition":transition,"resolution":resolution,"fps":fps,
-                    "sound_effects":!no_sfx,"no_emoji":no_emoji})).await?;
+                    "sound_effects":!no_sfx,"no_emoji":no_emoji,"upload":upload})).await?;
                 if let Some(id)=value["id"].as_i64(){
                     if let Some(languages)=also_lang.as_deref(){
                         for lang in languages.split(',').map(str::trim).filter(|v|!v.is_empty()){
@@ -197,9 +197,9 @@ async fn main() -> Result<()> {
             let value=run_api("draft_script",json!({"topic":topic,"url":url,"from_file":from_file,"style":style,"language":language,"duration":duration})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Clip { source, count, crop, prompt, no_jump_cuts, no_zoom, min_seconds, max_seconds } => {
+        CommandKind::Clip { source, count, crop, prompt, no_jump_cuts, no_zoom, min_seconds, max_seconds, upload } => {
             let value=run_api("clip_video",json!({"source":source,"count":count,"crop":crop,"prompt":prompt,
-                "jump_cuts":!no_jump_cuts,"zoom":!no_zoom,"min_seconds":min_seconds,"max_seconds":max_seconds})).await?;
+                "jump_cuts":!no_jump_cuts,"zoom":!no_zoom,"min_seconds":min_seconds,"max_seconds":max_seconds,"upload":upload})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Plan { count, niche } => {
