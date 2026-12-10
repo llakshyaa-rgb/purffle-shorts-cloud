@@ -463,7 +463,20 @@ fn ass_timestamp(seconds:f64)->String{
 fn ass_escape(text:&str)->String{
  text.replace('\\',"\\\\").replace('{',"\\{").replace('}',"\\}").replace('\n'," ")
 }
-fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,style_override:Option<&str>,position_override:Option<&str>)->String{
+fn caption_font_for_language(language:&str)->&'static str{
+ match language.split(['-','_']).next().unwrap_or("en").to_ascii_lowercase().as_str(){
+  "hi"|"mr"|"ne"=>"Noto Sans Devanagari",
+  "ta"=>"Noto Sans Tamil","te"=>"Noto Sans Telugu","bn"|"as"=>"Noto Sans Bengali",
+  "gu"=>"Noto Sans Gujarati","kn"=>"Noto Sans Kannada","ml"=>"Noto Sans Malayalam",
+  "pa"=>"Noto Sans Gurmukhi","or"=>"Noto Sans Oriya",
+  "ar"|"ur"|"fa"=>"Noto Sans Arabic","th"=>"Noto Sans Thai",
+  "ja"=>"Noto Sans JP","ko"=>"Noto Sans KR","zh"=>"Noto Sans SC",
+  "ru"|"uk"|"bg"|"sr"=>"Noto Sans","el"=>"Noto Sans",
+  _=>"Anton"
+ }
+}
+
+fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,style_override:Option<&str>,position_override:Option<&str>,language:&str)->String{
  let style=style_override.unwrap_or_else(||config.string("CAPTION_STYLE").unwrap_or("bold")).to_ascii_lowercase();
  let max_words=config.number("CAPTION_MAX_WORDS").unwrap_or(4.0).clamp(1.0,12.0) as usize;
  let uppercase=config.boolean("CAPTION_UPPERCASE");
@@ -477,7 +490,7 @@ fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,sty
  };
  let alignment=match position_override.unwrap_or_else(||config.string("CAPTION_POSITION").unwrap_or("lower")).to_ascii_lowercase().as_str(){"upper"=>8,"center"=>5,"top"=>8,_=>2};
  let fontsize=config.number("CAPTION_FONTSIZE").filter(|v|*v>0.0).unwrap_or((height as f64/25.0).clamp(34.0,88.0)) as u32;
- let font=config.string("CAPTION_FONT").filter(|v|!v.trim().is_empty()).unwrap_or("Anton");
+ let font=config.string("CAPTION_FONT").filter(|v|!v.trim().is_empty()).unwrap_or_else(||caption_font_for_language(language));
  let margin=if alignment==8{180}else if alignment==5{0}else{250};
  let mut out=format!("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: {height}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,{font},{fontsize},{primary},{secondary},{outline},{back},-1,0,{border},{outline_w},{shadow},{alignment},70,70,{margin},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
  for chunk in words.chunks(max_words){
@@ -762,7 +775,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let _=tokio::fs::create_dir_all(&out_dir).await;
       let output=out_dir.join("video.mp4");
       let subtitle_path=out_dir.join("captions.ass");
-      let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str));
+      let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str),&language);
       let srt_text=captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize);
       let _=tokio::fs::write(out_dir.join("captions.srt"),srt_text).await;
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
@@ -1374,7 +1387,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   }}
   let out=folder.join("video.mp4");
   let subtitle_path=folder.join("captions.ass");
-  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None);
+  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None,&language);
   let _=tokio::fs::write(folder.join("captions.srt"),captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)).await;
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
@@ -1550,6 +1563,13 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
 #[cfg(test)]
 mod caption_format_tests {
     use super::*;
+    #[test]
+    fn caption_fonts_follow_script_language_and_region_tags() {
+        assert_eq!(caption_font_for_language("hi-IN"), "Noto Sans Devanagari");
+        assert_eq!(caption_font_for_language("ta"), "Noto Sans Tamil");
+        assert_eq!(caption_font_for_language("ja-JP"), "Noto Sans JP");
+        assert_eq!(caption_font_for_language("en-US"), "Anton");
+    }
     #[test]
     fn ass_timestamp_uses_centisecond_precision() {
         assert_eq!(ass_timestamp(61.239), "0:01:01.24");
