@@ -822,7 +822,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
           let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&saved_script).unwrap_or_else(|_|"null".into())));
           let media_keys=project.visuals.iter().filter_map(|v|if v.media_key.is_empty(){None}else{Some(v.media_key.clone())}).collect::<Vec<_>>();
           let _=history.mark_media(&media_keys);
-          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references});
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
@@ -1275,8 +1275,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
  let raw_meta=state.history.get_meta(&format!("video_{source_id}_metadata")).ok().flatten().unwrap_or_else(||"{}".into());
  let metadata=serde_json::from_str::<Value>(&raw_meta).unwrap_or_else(|_|json!({}));
  let visuals=metadata.get("visuals").and_then(Value::as_array).cloned().unwrap_or_default();
- if visuals.is_empty(){return Err((StatusCode::CONFLICT,Json(json!({"error":"Source video has no reusable scene-visual manifest"}))));}
- let missing=source_script.scenes.iter().enumerate().filter(|(i,_)|!visuals.iter().any(|v|v["scene"].as_u64()==Some((*i+1) as u64)&&v["path"].as_str().is_some_and(|p|Path::new(p).is_file()))).count();
+ let background_video=metadata.get("background_video").and_then(Value::as_str).filter(|p|Path::new(p).is_file()).map(str::to_owned);
+ if visuals.is_empty()&&background_video.is_none(){return Err((StatusCode::CONFLICT,Json(json!({"error":"Source video has no reusable scene-visual manifest or background video"}))));}
+ let missing=if background_video.is_some(){0}else{source_script.scenes.iter().enumerate().filter(|(i,_)|!visuals.iter().any(|v|v["scene"].as_u64()==Some((*i+1) as u64)&&v["path"].as_str().is_some_and(|p|Path::new(p).is_file()))).count()};
  if missing>0{return Err((StatusCode::CONFLICT,Json(json!({"error":format!("{missing} source scene visuals are missing; translated variants require the original visual files")}))));}
  let provider=providers::resolve_provider(&state.config).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
  let llm=ProviderClient::new(state.config.http_timeout(),8).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
@@ -1335,13 +1336,13 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let audio=match audio{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Localized voice generation failed: {e:#}"));return;}};
   let mut scenes=Vec::new();
   let shot_plan=director::direct(&script);
-  for (index,scene) in script.scenes.iter().enumerate(){
+  if background_video.is_none(){for (index,scene) in script.scenes.iter().enumerate(){
    if let Some(asset)=visuals.iter().find(|v|v["scene"].as_u64()==Some((index+1) as u64)){
     let path=asset["path"].as_str().unwrap_or("").to_owned();
     let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
     scenes.push(RenderScene{path,duration:scene.duration.unwrap_or(4.0),is_image:asset["is_image"].as_bool().unwrap_or(false),effect:String::new(),camera});
    }
-  }
+  }}
   let out=folder.join("video.mp4");
   let subtitle_path=folder.join("captions.ass");
   let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None);
@@ -1358,7 +1359,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    title:if config.boolean("HOOK_OVERLAY"){Some(script.title.clone())}else{None},
    watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
    progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
-   music_ducking:config.boolean("MUSIC_DUCKING"),overlays};
+   music_ducking:config.boolean("MUSIC_DUCKING"),overlays,
+   background_path:background_video.clone(),background_layout:"full".into(),
+   encoder:config.string("VIDEO_ENCODER").unwrap_or("libx264").into(),preset:config.string("PRESET").unwrap_or("veryfast").into()};
   jobs.update(job_id,"running",68,"rendering","Rendering localized video with the original visual sequence");
   let rendered=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=render_video(request)=>r};
   match rendered{

@@ -57,7 +57,7 @@ fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
 fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()}
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
-pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
+pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
 fn grade(name:&str)->&'static str{match name.to_ascii_lowercase().as_str(){
  "vivid"=>"eq=contrast=1.06:saturation=1.20",
@@ -281,7 +281,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  if !result.status.success(){let _=tokio::fs::remove_file(&temp).await;anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&result.stderr).chars().rev().take(2400).collect::<String>().chars().rev().collect::<String>());}
  tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
  let bytes=tokio::fs::metadata(&output).await?.len();
- Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes})
+ Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes,background_path:background.as_ref().map(|p|p.display().to_string())})
 }
 
 #[cfg(test)]
