@@ -220,14 +220,14 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let accent=if item.accent.len()==7&&item.accent.starts_with('#')&&item.accent[1..].chars().all(|c|c.is_ascii_hexdigit()){format!("0x{}@0.86",&item.accent[1..])}else{"0x172033@0.86".to_owned()};
    let kind=item.kind.to_ascii_lowercase();
    let (mut x,mut y,size)=match kind.as_str(){
-    "chat"=>("w*0.08","h*0.66",request.height/30),
+    "chat"=>("w*0.06","h*0.25",request.height/30),
     "reddit"|"post_card"=>("w*0.08","h*0.17",request.height/34),
     "creator_panel"|"panel"=>("w*0.08","h*0.68",request.height/32),
     "number_badge"|"badge"=>("w*0.08","h*0.18",request.height/18),
     "emoji"=>("(w-text_w)/2","h*0.52",request.height/9),
     _=>("(w-text_w)/2","h*0.70",request.height/28),
    };
-   match item.position.to_ascii_lowercase().as_str(){
+   if kind!="chat"{match item.position.to_ascii_lowercase().as_str(){
     "top"|"upper"|"upper_center"=>{x="(w-text_w)/2";y="h*0.12";},
     "upper_left"=>{x="w*0.06";y="h*0.12";},
     "upper_right"=>{x="w*0.58";y="h*0.12";},
@@ -236,7 +236,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     "right"|"lower_right"=>{x="w*0.58";y="h*0.72";},
     "bottom"|"lower"|"lower_center"=>{x="(w-text_w)/2";y="h*0.78";},
     _=>{}
-   }
+   }}
    let mut x=x.to_owned();let mut y=y.to_owned();
    let entrance=format!("min(1\\,max(0\\,(t-{start:.3})/0.22))");
    let animation=match item.animation.to_ascii_lowercase().as_str(){
@@ -260,7 +260,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    }else if kind=="chat"{
     let header=if item.secondary.trim().is_empty(){"MESSAGE"}else{item.secondary.trim()};
     let header=wrap_overlay_text(header,32);
-    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.205:color=0x0b1020@0.94:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.84:h=h*0.052:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.012:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.025:y={y}+h*0.067:w=w*0.79:h=h*0.112:color=0x202a3b@0.98:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.045:y={y}+h*0.086:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&header),request.height/48,esc_filter(&text),size)
+    format!("drawbox=x={x}:y={y}:w=w*0.88:h=h*0.66:color=0x0e0f14@0.96:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.88:h=h*0.105:color=0x1c1d24@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.035:y={y}+h*0.022:w=h*0.060:h=h*0.060:color=0x6366f1@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.052:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.115:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.035:y={y}+h*0.145:w=w*0.78:h=h*0.16:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.055:y={y}+h*0.185:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&header.chars().take(1).collect::<String>().to_uppercase()),request.height/44,esc_filter(&header),request.height/52,esc_filter(&text),size)
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else{
