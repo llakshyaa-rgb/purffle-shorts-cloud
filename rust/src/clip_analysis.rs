@@ -94,6 +94,75 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  if result.len()<count{return Ok(None);}
  result.truncate(count);result.sort_by(f64::total_cmp);Ok(Some(result))
 }
+
+/// Return an FFmpeg crop/scale chain that follows the largest detected face through a clip.
+/// Detection is local and anonymous (centre points only); it never stores face images or identities.
+/// OpenCV is optional: None means the caller should keep its normal centre-crop fallback.
+pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_h:u32)->Result<Option<String>>{
+ let probe=Command::new("ffprobe").args(["-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=p=0:s=x"]).arg(source).output().await;
+ let Ok(probe)=probe else{return Ok(None);};
+ if !probe.status.success(){return Ok(None);}
+ let dimensions=String::from_utf8_lossy(&probe.stdout);
+ let Some((sw,sh))=dimensions.trim().split_once('x').and_then(|(w,h)|Some((w.parse::<u32>().ok()?,h.parse::<u32>().ok()?)))else{return Ok(None);};
+ if sw==0||sh==0{return Ok(None);}
+ let py=r#"import cv2,json,sys
+path,start,duration=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
+cap=cv2.VideoCapture(path)
+if not cap.isOpened(): print("[]"); raise SystemExit(0)
+cascade=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
+if cascade.empty(): print("[]"); raise SystemExit(0)
+width=cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0
+height=cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0
+samples=[]
+for i in range(9):
+ t=duration*i/8
+ cap.set(cv2.CAP_PROP_POS_MSEC,(start+t)*1000)
+ ok,frame=cap.read()
+ if not ok: continue
+ scale=min(1.0,640.0/max(frame.shape[1],1))
+ if scale<1: frame=cv2.resize(frame,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
+ gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+ faces=cascade.detectMultiScale(gray,scaleFactor=1.12,minNeighbors=4,minSize=(28,28))
+ if len(faces):
+  x,y,w,h=max(faces,key=lambda f:f[2]*f[3])
+  cx=(x+w/2)/frame.shape[1]
+  samples.append([round(t,3),round(cx,6)])
+cap.release()
+print(json.dumps(samples))
+"#;
+ let mut centres:Vec<(f64,f64)>=Vec::new();
+ for python in ["python3","python"]{
+  let result=Command::new(python).arg("-c").arg(py).arg(source).arg(format!("{start:.3}")).arg(format!("{duration:.3}")).output().await;
+  if let Ok(output)=result{
+   if output.status.success(){
+    if let Ok(rows)=serde_json::from_slice::<Vec<Vec<f64>>>(&output.stdout){
+     centres=rows.into_iter().filter_map(|r|if r.len()>=2&&r[0].is_finite()&&r[1].is_finite(){Some((r[0].clamp(0.0,duration),r[1].clamp(0.0,1.0)))}else{None}).collect();
+    }
+   }
+   break;
+  }
+ }
+ if centres.is_empty(){return Ok(None);}
+ centres.sort_by(|a,b|a.0.total_cmp(&b.0));
+ let target=out_w as f64/out_h.max(1) as f64;
+ let (crop_w,crop_h)=if sw as f64/sh as f64>target{(sh as f64*target,sh as f64)}else{(sw as f64,sw as f64/target)};
+ let max_x=(sw as f64-crop_w).max(0.0);
+ let mut points=centres.into_iter().map(|(t,n)|(t,(n*sw as f64-crop_w/2.0).clamp(0.0,max_x))).collect::<Vec<_>>();
+ if points[0].0>0.0{let x=points[0].1;points.insert(0,(0.0,x));}
+ if points.last().is_some_and(|p|p.0<duration){let x=points.last().map(|p|p.1).unwrap_or(max_x/2.0);points.push((duration,x));}
+ // Smooth small detector jitter while retaining meaningful subject movement.
+ for i in 1..points.len().saturating_sub(1){
+  points[i].1=(points[i-1].1+2.0*points[i].1+points[i+1].1)/4.0;
+ }
+ let mut expr=format!("{:.2}",points.last().map(|p|p.1).unwrap_or(max_x/2.0));
+ for pair in points.windows(2).rev(){
+  let (t0,x0)=pair[0];let (t1,x1)=pair[1];
+  let segment=if t1-t0>0.001{format!("{x0:.2}+({:.2})*(t-{t0:.3})/{:.3}",x1-x0,t1-t0)}else{format!("{x1:.2}")};
+  expr=format!("if(lt(t\\,{t1:.3})\\,{segment}\\,{expr})");
+ }
+ Ok(Some(format!("crop=w={crop_w:.0}:h={crop_h:.0}:x='{expr}':y='(ih-{crop_h:.0})/2',scale={out_w}:{out_h}:flags=lanczos,setsar=1")))
+}
+
 #[cfg(test)]mod tests{
  use super::*;
  #[test]fn parses_srt_timestamps_and_text(){let s=parse_srt("1\n00:00:01,200 --> 00:00:03,500\nHello there.\n\n2\n00:00:04,000 --> 00:00:05,000\nGoodbye.");assert_eq!(s.len(),2);assert!((s[0].start-1.2).abs()<0.001);assert_eq!(s[1].text,"Goodbye.");}
