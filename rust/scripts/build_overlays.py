@@ -91,7 +91,7 @@ def main() -> int:
                 from PIL import Image
                 ui_font,_=resolve_font(settings,"anton" if settings.caption_uppercase else "sans")
                 if kind=="hook":
-                    path,y=hook_png(settings,ui_font,str(item.get("text") or ""),out/f"hook_{i:02d}.png",y_ratio=0.15,max_lines=3)
+                    path,y=hook_png(settings,ui_font,str(item.get("text") or ""),out/f"hook_{i:02d}.png",y_ratio=0.09 if payload.get("chat_timeline") else 0.15,max_lines=2 if payload.get("chat_timeline") else 3)
                 elif kind=="callout":
                     path,y=cta_png(settings,ui_font,str(item.get("text") or ""),out/f"cta_{i:02d}.png",y_ratio=0.10 if payload.get("chat_timeline") else 0.18)
                 else:
