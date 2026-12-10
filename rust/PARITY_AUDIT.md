@@ -53,7 +53,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Rust has YouTube OAuth/upload, caption upload, scheduling, analytics sync and cross-post adapters, but Python's quota handling, auth compatibility/migration, publish-slot selection, upload retry semantics, destination-specific response normalization and per-platform safeguards need complete comparison.
 - Rust `crosspost.rs` has Instagram and Upload-Post relay paths; Python `crosspost.py` destination routing and platform-specific details require a full parity pass.
 - Rust `notify.rs` is smaller than Python `notify.py`; webhook payload compatibility and failure handling need comparison.
-- Rust MCP exposes fewer tool definitions than Python's MCP server. The full tool schemas, descriptions, result/error contracts and tool coverage still need parity.
+- Rust MCP now exposes the wider Studio API surface, including video lifecycle, approvals/scheduling, job cancellation, assets, ideas, learning notes, growth, diagnostics, effects, media, TTS and direct visual planning. Exact parity with every Python MCP tool schema and result/error contract still needs a tool-by-tool comparison.
 - Rust CLI exposes core commands, but Python CLI has richer console progress, shared option aliases, output formatting and command-specific flags. Exact parser and behaviour parity remains open.
 - Rust configuration defaults and aliases cover the main path, but the full Python settings surface, validation rules, path resolution and override semantics still need a key-by-key comparison.
 
@@ -77,7 +77,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Python `studio.py` has a distinct job/log persistence and worker lifecycle. Rust has its own job registry and Axum API, but full API payload, UI action, filtering, pagination, live log and recovery parity remains unverified.
 - Python `ffmpeg.py` includes capability probing, process cancellation, progress parsing, loudness analysis, stream probing and silence detection. Rust render/process/server paths cover common render/probe/cancel operations, but not every helper has a proven equivalent.
 - Python `utils.py` supplies shared retry, download, cancellation, redaction, slug and narration-cleaning helpers. Rust equivalents are distributed across providers, media, process and generation; retry/backoff and download contracts still need a full comparison.
-- Python `mcp_server.py` exposes more detailed tool schemas and operations than the currently smaller Rust MCP surface. The complete tool-by-tool schema and result contract parity remains open.
+- The Rust MCP catalogue has expanded substantially; remaining work is to compare every Python MCP schema, optional argument default, response envelope and cancellation behaviour against the new Rust tools.
 
 
 ## Latest additions
