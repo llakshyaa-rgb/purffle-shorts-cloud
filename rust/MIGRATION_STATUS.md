@@ -85,3 +85,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Cross-posting now removes #shorts case-insensitively, enforces per-network caption limits by Unicode character count, forwards Instagram cover offsets, converts scheduled relay timestamps to UTC, mirrors Python's immediate-post behaviour for direct Instagram Reels when a schedule is supplied, and preserves per-network relay failure outcomes with clearer HTTP hints.
 
 - MCP now exposes the wider Studio API, including video detail/delete/approval/scheduling, job cancellation, reusable asset listing, idea management, saved learning notes, growth/diagnostics/effects, media search/download, TTS synthesis and direct visual planning. Its generation tool schema now exposes the expanded caption and visual-provider controls.
+
+- The configured `END_CTA` now renders as a timed Pillow CTA card in the final beat, with chat-specific vertical placement matching Python's hook/CTA layout.
