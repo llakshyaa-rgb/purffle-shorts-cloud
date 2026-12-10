@@ -302,8 +302,22 @@ asyncio.run(main())"#;
         let mut words=Vec::new();
         let mut cursor=0.0;
         let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
-        let voice_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or("")).to_owned();
-        let engine=engine_override.unwrap_or("").to_owned();
+        let engine=engine_override.unwrap_or_else(||self.config.string("TTS_ENGINE").unwrap_or("edge")).to_owned();
+        let configured_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or(""));
+        let lang=script.language.split('-').next().unwrap_or("en");
+        let default_b=match engine.as_str(){
+            "edge"=>match lang{
+                "en"=>"en-US-AvaMultilingualNeural","es"=>"es-MX-DaliaNeural","fr"=>"fr-FR-DeniseNeural","de"=>"de-DE-KatjaNeural",
+                "it"=>"it-IT-ElsaNeural","pt"=>"pt-BR-FranciscaNeural","hi"=>"hi-IN-SwaraNeural","ta"=>"ta-IN-PallaviNeural",
+                "te"=>"te-IN-ShrutiNeural","bn"=>"bn-IN-TanishaaNeural","mr"=>"mr-IN-AarohiNeural","ur"=>"ur-PK-UzmaNeural",
+                "ar"=>"ar-SA-ZariyahNeural","ru"=>"ru-RU-SvetlanaNeural","ja"=>"ja-JP-NanamiNeural","ko"=>"ko-KR-SunHiNeural",
+                "zh"=>"zh-CN-XiaoxiaoNeural","id"=>"id-ID-GadisNeural","tr"=>"tr-TR-EmelNeural","nl"=>"nl-NL-ColetteNeural",
+                "pl"=>"pl-PL-ZofiaNeural","vi"=>"vi-VN-HoaiMyNeural","th"=>"th-TH-PremwadeeNeural","fil"=>"fil-PH-BlessicaNeural",
+                "uk"=>"uk-UA-PolinaNeural","sv"=>"sv-SE-SofieNeural",_=>"en-US-AvaMultilingualNeural"
+            },
+            "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
+        };
+        let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
         let mut line_index=0usize;
         for scene in &script.scenes {
             if !scene.narration.trim().is_empty() {
