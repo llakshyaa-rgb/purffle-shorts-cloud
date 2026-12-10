@@ -257,12 +257,12 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
    let r=px[0] as f64;let g=px[1] as f64;let b=px[2] as f64;
    let y=(0.299*r+0.587*g+0.114*b).round().clamp(0.0,255.0) as u8;gray.push(y);
    sum+=y as f64;sum_sq+=(y as f64).powi(2);
-   hist[(px[0] as usize/8).min(255)]+=1;hist[256+(px[1] as usize/8).min(255)]+=1;hist[512+(px[2] as usize/8).min(255)]+=1;
+   hist[px[0] as usize]+=1;hist[256+px[1] as usize]+=1;hist[512+px[2] as usize]+=1;
   }
   let total=gray.len() as f64;let mean=sum/total;let std=(sum_sq/total-mean*mean).max(0.0).sqrt();
   let mut edges=0u64;for y in 0..height{for x in 0..width{let i=y*width+x;if x+1<width{edges+=gray[i].abs_diff(gray[i+1]) as u64;}if y+1<height{edges+=gray[i].abs_diff(gray[i+width]) as u64;}}}
   let edge=(edges as f64/(2.0*width as f64*height as f64*255.0*0.22)).min(1.0);
-  let spread=hist.iter().filter(|v|**v as f64>total*0.002).count() as f64/96.0;
+  let spread=hist.iter().filter(|v|**v as f64>total*3.0*0.002).count() as f64/96.0;
   let change=previous.as_ref().map(|old|gray.iter().zip(old).map(|(a,b)|a.abs_diff(*b) as f64).sum::<f64>()/total/64.0).unwrap_or(0.0).min(1.0);
   result.push(VisualFeature{time:(index as f64*every).min(duration),luminance:mean/255.0,contrast:(std/96.0).min(1.0),edge,colour:spread.min(1.0),change,face_signal:0.0,eye_signal:0.0,animation_texture:0.0,scene_cut:change>=0.42});
   previous=Some(gray);
