@@ -519,7 +519,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       for (index,scene) in project.script.scenes.iter().enumerate(){
        let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
        let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-       scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect:String::new(),camera});
+       let effect_pool=["cinema_subtle","vivid_subtle","warm_subtle","cool_subtle","teal_subtle","mono_subtle","noir_subtle","bleach_subtle","soft_subtle","crisp_subtle","grain_subtle","dream_subtle","punch_subtle","faded_subtle","sunset_subtle","arctic_subtle","mystery_subtle","comic_subtle","pastel_subtle","neon_subtle","earth_subtle","silver_subtle","bright_subtle","deep_subtle","twilight_subtle","amber_subtle","ice_subtle","dramatic_subtle","natural_subtle"];
+        let effect=if index%4==2{effect_pool[(index+project.script.title.len())%effect_pool.len()].to_owned()}else{String::new()};
+        scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect,camera});
       }
       if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let (default_w,default_h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
@@ -545,9 +547,13 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
        subtitles,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
-       sfx_path,sfx_volume:1.0,overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
-       transition:"random".into(),transition_seconds:0.35,grade:body.get("grade").and_then(Value::as_str).unwrap_or("").into(),
-       ken_burns:true,title:Some(project.script.title.clone()),watermark:None,progress_bar:true,voice_volume:1.0,music_ducking:true};
+       sfx_path,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
+       transition:config.string("TRANSITION").unwrap_or("random").into(),transition_seconds:config.number("TRANSITION_SECONDS").unwrap_or(0.35),
+       grade:body.get("grade").and_then(Value::as_str).or_else(||config.string("COLOR_GRADE")).unwrap_or("").into(),
+       ken_burns:config.boolean("KEN_BURNS"),title:Some(project.script.title.clone()),
+       watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
+       progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
+       music_ducking:config.boolean("MUSIC_DUCKING")};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
       match rendered{
        Ok(result)=>{

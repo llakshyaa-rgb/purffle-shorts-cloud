@@ -104,7 +104,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let mut elapsed=request.scenes[0].duration;
    for i in 1..request.scenes.len(){
       let label=format!("xf{i}");
-      let chosen=if transition=="random" { ["fade","smoothleft","wipeleft","dissolve","zoomin","circleopen"][i%6] } else { transition.as_str() };
+      let chosen=if transition=="random" { ["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"][i%24] } else { transition.as_str() };
       f.push(format!("[{last}][v{i}]xfade=transition={chosen}:duration={t:.3}:offset={:.3}[{label}]",(elapsed-t).max(0.0)));
       elapsed+=request.scenes[i].duration-t;last=label;
    }
