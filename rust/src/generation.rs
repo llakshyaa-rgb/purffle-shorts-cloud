@@ -431,18 +431,19 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
     }
 
     async fn generate_pollinations_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let key=self.config.string("POLLINATIONS_API_KEY").filter(|v|!v.trim().is_empty())
+            .context("Pollinations anonymous requests are heavily rate-limited; configure POLLINATIONS_API_KEY or choose another image source")?;
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
         let w=(((width as f64*scale/64.0).round() as u32)*64).max(512);
         let h=(((height as f64*scale/64.0).round() as u32)*64).max(512);
-        let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as u64^scene as u64;
+        let seed=(chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as u64^scene as u64)%1_000_000_000+1;
         let url=format!("https://image.pollinations.ai/prompt/{}?width={w}&height={h}&nologo=true&model=flux&seed={seed}",percent_encode(&prompt.chars().take(900).collect::<String>()));
         let cache_key=ContentCache::key(&[b"pollinations",prompt.as_bytes(),w.to_string().as_bytes(),h.to_string().as_bytes()]);
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
             return Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
         }
-        let mut request=self.http.get(url);
-        if let Some(key)=self.config.string("POLLINATIONS_API_KEY").filter(|v|!v.trim().is_empty()){request=request.bearer_auth(key);}
+        let request=self.http.get(url).bearer_auth(key);
         let response=request.timeout(Duration::from_secs(180)).send().await.context("Pollinations image request failed")?;
         let status=response.status();let bytes=response.bytes().await?;
         anyhow::ensure!(status.is_success(),"Pollinations image HTTP {status}: {}",String::from_utf8_lossy(&bytes).chars().take(300).collect::<String>());
