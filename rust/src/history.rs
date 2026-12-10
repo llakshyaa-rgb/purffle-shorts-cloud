@@ -17,7 +17,7 @@ const VIDEO_COLUMNS: &[&str] = &[
  "created_at","subject","source","topic","style","language","title","description","tags",
  "folder","video_path","duration","llm","voice","status","youtube_id","publish_at","uploaded_at",
  "error","score","parent_id","views","likes","comments","stats_at","approval_status",
- "mature_tone","approved_at","average_view_duration","average_view_percentage","estimated_minutes_watched"
+ "mature_tone","approved_at","average_view_duration","average_view_percentage","estimated_minutes_watched","privacy","publish_to","publish_times"
 ];
 const VIDEO_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS videos(
  id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,subject TEXT,source TEXT,topic TEXT,style TEXT,
@@ -25,7 +25,7 @@ const VIDEO_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS videos(
  status TEXT NOT NULL,youtube_id TEXT,publish_at TEXT,uploaded_at TEXT,error TEXT,score INTEGER,parent_id INTEGER,
  views INTEGER,likes INTEGER,comments INTEGER,stats_at TEXT,approval_status TEXT NOT NULL DEFAULT 'pending',
  mature_tone INTEGER NOT NULL DEFAULT 0,approved_at TEXT,average_view_duration REAL,
- average_view_percentage REAL,estimated_minutes_watched REAL);
+ average_view_percentage REAL,estimated_minutes_watched REAL,privacy TEXT,publish_to TEXT,publish_times TEXT);
  CREATE TABLE IF NOT EXISTS media_used(key TEXT PRIMARY KEY,used_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS topics_used(key TEXT PRIMARY KEY,used_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS ideas(id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL,subject TEXT NOT NULL,
@@ -49,7 +49,8 @@ impl History {
   for (name,kind) in [
    ("score","INTEGER"),("parent_id","INTEGER"),("views","INTEGER"),("likes","INTEGER"),("comments","INTEGER"),
    ("stats_at","TEXT"),("approval_status","TEXT NOT NULL DEFAULT 'pending'"),("mature_tone","INTEGER NOT NULL DEFAULT 0"),
-   ("approved_at","TEXT"),("average_view_duration","REAL"),("average_view_percentage","REAL"),("estimated_minutes_watched","REAL")
+   ("approved_at","TEXT"),("average_view_duration","REAL"),("average_view_percentage","REAL"),("estimated_minutes_watched","REAL"),
+   ("privacy","TEXT"),("publish_to","TEXT"),("publish_times","TEXT")
   ] { if !existing.contains(name){db.execute_batch(&format!("ALTER TABLE videos ADD COLUMN {name} {kind}"))?;} }
   Ok(Self{db:Arc::new(Mutex::new(db))})
  }

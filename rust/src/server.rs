@@ -276,6 +276,13 @@ fn notify_event(config:&EngineConfig,event:&str,data:Value){
   }
  });
 }
+fn string_list_field(row:&Value,key:&str)->Vec<String>{
+ match row.get(key){
+  Some(Value::Array(values))=>values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+  Some(Value::String(raw))=>serde_json::from_str::<Vec<String>>(raw).unwrap_or_else(|_|raw.split(',').map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect()),
+  _=>Vec::new()
+ }
+}
 fn is_private_only_record(row:&Value)->bool{
  is_mature_record(row)||row.get("approval_status").and_then(Value::as_str)==Some("private-only")
   ||row.get("source").and_then(Value::as_str)==Some("offline_demo")
@@ -288,8 +295,8 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
  let mut upload_config=(*config).clone();
  let mut upload_row=row.clone();
  if let Some(privacy)=row.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)){upload_config.settings.insert("PRIVACY".into(),json!(privacy));upload_config.settings.insert("YT_PRIVACY".into(),json!(privacy));}
- if let Some(platforms)=row.get("publish_to").and_then(Value::as_array){let selected=platforms.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();if !selected.is_empty(){upload_config.settings.insert("PUBLISH_TO".into(),json!(selected));}}
- if let Some(times)=row.get("publish_times").and_then(Value::as_array){let slots=times.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();if !slots.is_empty(){upload_config.settings.insert("PUBLISH_TIMES".into(),json!(slots));}}
+  let platforms=string_list_field(&row,"publish_to");if !platforms.is_empty(){upload_config.settings.insert("PUBLISH_TO".into(),json!(platforms));}
+ let times=string_list_field(&row,"publish_times");if !times.is_empty(){upload_config.settings.insert("PUBLISH_TIMES".into(),json!(times));}
  if upload_row.get("publish_at").and_then(Value::as_str).unwrap_or("").is_empty(){
   if let Some(slot)=youtube::next_publish_slot(&upload_config,&history){upload_row["publish_at"]=json!(slot);let _=history.update_video(video_id,&serde_json::Map::from_iter([("publish_at".into(),json!(slot))]));}
  }
