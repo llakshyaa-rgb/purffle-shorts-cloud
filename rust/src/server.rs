@@ -484,7 +484,7 @@ fn background_options(config:&EngineConfig)->Vec<Value>{
 }
 async fn provider_list(State(state):State<AppState>)->Json<Value>{
  let ready=providers::available_provider_names();
- let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"ready":ready.iter().any(|v|v==p.name)||p.local})).collect::<Vec<_>>();
+ let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"ready":ready.iter().any(|v|v.as_str()==p.name)||p.local})).collect::<Vec<_>>();
  let styles=json!({
   "auto":"Hybrid · choose the strongest editorial approach","fantasy":"Character Film · cinematic multi-character story",
   "facts":"Verified facts","gaming":"Game-native story or explainer","story":"True story","listicle":"Top-three countdown",
@@ -809,9 +809,19 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    let background_raw=body.get("background_video").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").filter(|v|!v.trim().is_empty()));
    let background_layout=body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full");
    let full_background=background_layout.eq_ignore_ascii_case("full")&&background_raw.is_some_and(has_background_source);
+   let mut visual_sources=body.get("visual_sources").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).filter(|v|!v.is_empty()).unwrap_or_else(||config.list("VISUAL_SOURCES"));
+   for source in &mut visual_sources{*source=match source.to_ascii_lowercase().as_str(){"openai-images"|"dalle"|"gpt-image"|"ai"=>"openai",other=>other}.to_owned();}
+   let visual_mode=body.get("visual_mode").and_then(Value::as_str).unwrap_or("match");
+   let priorities:&[&str]=match visual_mode{
+    "ai"=>&["pollinations","openai","vivago","cloudflare","pexels","pixabay","commons","local"],
+    "local"=>&["local","pexels","pixabay","commons","pollinations","openai","vivago","cloudflare"],
+    "mixed"=>&["pexels","pixabay","commons","pollinations","openai","vivago","cloudflare","local"],
+    _=>&["pexels","pixabay","commons","local","pollinations","openai","vivago","cloudflare"]
+   };
+   visual_sources.sort_by_key(|source|priorities.iter().position(|v|*v==source).unwrap_or(usize::MAX));
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids:avoid_media_ids.clone(),offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
     provider_override:body.get("provider").and_then(Value::as_str).map(str::to_owned),model_override:body.get("model").and_then(Value::as_str).map(str::to_owned),
-    visual_sources:body.get("visual_sources").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_else(||config.list("VISUAL_SOURCES"))};
+    visual_sources};
    let supplied=supplied_script(&body);
    let visual_sources=request.visual_sources.clone();
    let offline_mode=offline_demo||config.boolean("OFFLINE");
