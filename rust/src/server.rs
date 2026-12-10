@@ -836,6 +836,20 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if overlays.iter().filter(|v|v.kind=="emoji").count()>=8{break;}
        }
       }
+      // Chat-format scripts become an animated conversation timeline.
+      let chat_style=project.script.style.eq_ignore_ascii_case("chat")
+       || body.get("style").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("chat"));
+      if chat_style&&!overlays.iter().any(|v|v.kind=="chat"){
+       let messages=project.script.scenes.iter().filter_map(|scene|{
+        let value=if !scene.dialogue.trim().is_empty(){scene.dialogue.trim()}else{scene.narration.trim()};
+        if value.is_empty(){None}else{Some(value.to_owned())}
+       }).collect::<Vec<_>>();
+       if !messages.is_empty(){
+        overlays.push(RenderOverlay{kind:"chat".into(),text:messages[0].clone(),secondary:"Conversation".into(),
+         body:String::new(),start:0.0,duration:cursor.max(1.0),position:"center".into(),
+         accent:"#5268D8".into(),animation:"slide_left".into(),messages});
+       }
+      }
       if let Some(cta)=config.string("END_CTA").filter(|v|!v.trim().is_empty()){
        let total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
        overlays.push(RenderOverlay{kind:"callout".into(),text:cta.to_owned(),secondary:String::new(),body:String::new(),
