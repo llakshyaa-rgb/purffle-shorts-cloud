@@ -64,9 +64,9 @@ pub fn rubric_score(rubric:&Value)->Option<u8>{
  for (key,weight) in RUBRIC{
   let value=object.get(*key).and_then(Value::as_f64).map(|v|v.clamp(0.0,10.0)).unwrap_or(5.0);
   if object.get(*key).and_then(Value::as_f64).is_some(){seen+=1;}
-  total+=weight*value;
+  total+=*weight*value;
  }
- if seen==0{return None;}let sum=RUBRIC.iter().map(|(_,w)|w).sum::<f64>();
+ if seen==0{return None;}let sum=RUBRIC.iter().map(|(_,w)|*w).sum::<f64>();
  Some((total/sum*10.0).round().clamp(0.0,100.0) as u8)
 }
 pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
