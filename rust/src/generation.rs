@@ -6,7 +6,7 @@ use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
-use crate::{cache::ContentCache, config::EngineConfig, image_router, providers::{ChatMessage, ProviderClient, resolve_provider}, story::ScriptDocument};
+use crate::{cache::ContentCache, config::EngineConfig, image_router, media::{MediaClient,MediaSearch}, providers::{ChatMessage, ProviderClient, resolve_provider}, story::ScriptDocument};
 
 #[derive(Clone)]
 pub struct GenerationEngine {
@@ -14,6 +14,7 @@ pub struct GenerationEngine {
     http: Client,
     llm: ProviderClient,
     cache: ContentCache,
+    media: MediaClient,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -39,6 +40,7 @@ pub struct VisualAsset {
     pub model: String,
     pub path: String,
     pub cached: bool,
+    #[serde(default)] pub is_image: bool,
     pub prompt: String,
 }
 
@@ -52,7 +54,8 @@ impl GenerationEngine {
             .build()?;
         let llm = ProviderClient::new(config.http_timeout(), 8)?;
         let cache = ContentCache::new(config.cache_dir.join("visuals"));
-        Ok(Self { config, http, llm, cache })
+        let media = MediaClient::new(config.http_timeout())?;
+        Ok(Self { config, http, llm, cache, media })
     }
 
     pub async fn generate(&self, request: GenerateRequest) -> Result<GeneratedProject> {
@@ -135,13 +138,45 @@ impl GenerationEngine {
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
                 if prompt.trim().is_empty(){continue;}
-                match self.generate_image(prompt,index+1).await{
+                let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
+                let prefer_stock=decision.complexity==image_router::VisualComplexity::Standard;
+                let visual=if prefer_stock {
+                    match self.generate_stock_visual(&scene.search_query,prompt,index+1).await {
+                        Ok(asset)=>Ok(asset),
+                        Err(stock_error)=>self.generate_image(prompt,index+1).await
+                            .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
+                    }
+                } else {
+                    match self.generate_image(prompt,index+1).await {
+                        Ok(asset)=>Ok(asset),
+                        Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1).await
+                            .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
+                    }
+                };
+                match visual {
                     Ok(asset)=>visuals.push(asset),
                     Err(error)=>warnings.push(format!("Scene {} visual: {error:#}",index+1)),
                 }
             }
         }
         Ok(GeneratedProject{script,script_path:script_path.display().to_string(),visuals,warnings})
+    }
+
+
+    async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize)->Result<VisualAsset>{
+        let query=if search_query.trim().is_empty(){prompt}else{search_query};
+        anyhow::ensure!(!query.trim().is_empty(),"scene has no stock-media search query");
+        let results=self.media.search(MediaSearch{query:query.trim().to_owned(),kind:"video".into(),orientation:"portrait".into(),limit:12}).await?;
+        let selected=results.into_iter().min_by_key(|item|match item.source.as_str(){"pexels"=>0,"pixabay"=>1,"commons"=>2,_=>3})
+            .context("no matching stock footage found from Pexels, Pixabay or Wikimedia Commons")?;
+        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
+        let path=self.media.download(&selected.url,&directory).await?;
+        let is_image=!path.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("mp4"));
+        let model=format!("stock:{}",selected.source);
+        let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"query":query,"source":selected.source,
+            "attribution":selected.attribution,"width":selected.width,"height":selected.height,"is_image":is_image});
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
+        Ok(VisualAsset{scene,model,path:path.display().to_string(),cached:false,is_image,prompt:prompt.to_owned()})
     }
 
     async fn generate_image(&self, prompt: &str, scene: usize) -> Result<VisualAsset> {
@@ -155,7 +190,7 @@ impl GenerationEngine {
         if let Some(path) = self.cache.get(&key, "png").await? {
             let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
             let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-            return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, prompt: prompt.to_owned() });
+            return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, is_image:true, prompt: prompt.to_owned() });
         }
         let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
         let response = self.http.post(url)
@@ -169,7 +204,7 @@ impl GenerationEngine {
         let path = self.cache.put_bytes(&key, "png", &image_bytes).await?;
         let manifest=json!({"scene":scene,"model":model,"prompt":prompt});
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-        Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: false, prompt: prompt.to_owned() })
+        Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: false, is_image:true, prompt: prompt.to_owned() })
     }
 }
 
