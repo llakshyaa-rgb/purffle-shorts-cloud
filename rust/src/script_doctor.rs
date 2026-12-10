@@ -21,7 +21,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
   out.push("The hook opens with a greeting or generic intro; consider starting closer to the subject.".into());
  }
  let total=script.narration_text().split_whitespace().count();
- let expected=(target_seconds.saturating_sub(1) as f64*2.45).round() as usize;
+ let expected=(target_seconds.max(1) as f64*3.8).round() as usize;
  if expected>0&&total.abs_diff(expected)>expected/4{
   out.push(format!("About {total} spoken words for a {target_seconds}-second video; roughly {expected} is a useful pacing estimate, not a hard limit."));
  }
