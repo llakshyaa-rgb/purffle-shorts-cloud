@@ -23,6 +23,8 @@ pub struct RenderOverlay {
  #[serde(default)] pub accent:String,
  #[serde(default)] pub animation:String,
  #[serde(default)] pub messages:Vec<String>,
+ #[serde(default)] pub message_speakers:Vec<String>,
+ #[serde(default)] pub message_times:Vec<f64>,
  #[serde(default)] pub emoji_image:Option<String>,
 }
 #[derive(Clone,Debug,Deserialize)]
