@@ -22,6 +22,7 @@ fn cooling(key:&str)->bool{
  PROVIDER_COOLDOWNS.get_or_init(||Mutex::new(HashMap::new())).lock().ok()
   .and_then(|m|m.get(key).copied()).is_some_and(|until|until>Instant::now())
 }
+fn uncool(key:&str){if let Ok(mut map)=PROVIDER_COOLDOWNS.get_or_init(||Mutex::new(HashMap::new())).lock(){map.remove(key);}}
 fn cool(key:&str){
  if let Ok(mut map)=PROVIDER_COOLDOWNS.get_or_init(||Mutex::new(HashMap::new())).lock(){
   map.insert(key.to_owned(),Instant::now()+Duration::from_secs(90));
@@ -61,6 +62,7 @@ impl ProviderClient {
             if !seen.insert(name.clone()){continue;}
             let mut candidate_config=config.clone();
             candidate_config.settings.insert("LLM_PROVIDER".into(),json!(name));
+            if name!=primary.name{candidate_config.settings.remove("LLM_MODEL");}
             let candidate=match resolve_provider(&candidate_config){
                 Ok(p)=>p,
                 Err(e)=>{errors.push(format!("{name}: {e}"));continue;}
@@ -70,7 +72,7 @@ impl ProviderClient {
             let mut last=None;
             for attempt in 0..2{
                 match self.complete(&candidate,messages,temperature,max_tokens).await{
-                    Ok(value)=>return Ok(value),
+                    Ok(value)=>{uncool(&key);return Ok(value)},
                     Err(error)=>{
                         let retry=transient(&error);
                         if retry{cool(&key);}
