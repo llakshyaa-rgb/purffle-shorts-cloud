@@ -1,0 +1,88 @@
+//! MCP stdio bridge for Claude Desktop, Claude Code, Cursor and other MCP clients.
+//! The Rust Studio service must be running; MCP forwards typed tools to its authenticated API.
+use anyhow::{Context,Result};
+use reqwest::{Client,header::{HeaderMap,HeaderValue}};
+use serde_json::{json,Value};
+use tokio::io::{AsyncBufReadExt,AsyncWriteExt,BufReader};
+
+const TOOLS:&str=r#"[
+ {"name":"make_short","description":"Generate and render a complete video. Does not publish; use upload_video only when explicitly requested.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"},"style":{"type":"string"},"language":{"type":"string"},"duration_seconds":{"type":"integer","minimum":15,"maximum":900},"aspect":{"type":"string","enum":["9:16","16:9","1:1","4:5","2:3","3:2","3:4","21:9"]},"script":{"type":"object"},"music":{"type":"boolean"},"grade":{"type":"string"}},"required":["topic"]}},
+ {"name":"draft_script","description":"Draft a script without rendering a video.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"},"style":{"type":"string"},"language":{"type":"string"},"duration_seconds":{"type":"integer"}},"required":["topic"]}},
+ {"name":"clip_video","description":"Create vertical clips from a local video or public URL. Only use content the user may reuse.","inputSchema":{"type":"object","properties":{"source":{"type":"string"},"count":{"type":"integer","minimum":1,"maximum":10},"crop":{"type":"string","enum":["center","blur","face"]},"prompt":{"type":"string"},"jump_cuts":{"type":"boolean"},"zoom":{"type":"boolean"}},"required":["source"]}},
+ {"name":"plan_ideas","description":"Generate ideas and add them to the Studio idea queue.","inputSchema":{"type":"object","properties":{"count":{"type":"integer","minimum":3,"maximum":30},"niche":{"type":"string"}}}},
+ {"name":"list_videos","description":"List recent videos from the Studio library.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100},"status":{"type":"string"},"q":{"type":"string"}}}},
+ {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}
+]"#;
+
+pub async fn serve(base_url:String,token:String)->Result<()> {
+ let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
+ let stdin=tokio::io::stdin();let mut lines=BufReader::new(stdin).lines();
+ let mut stdout=tokio::io::stdout();
+ while let Some(line)=lines.next_line().await? {
+  if line.trim().is_empty(){continue;}
+  let response=match serde_json::from_str::<Value>(&line){
+   Ok(msg)=>handle(&client,&base_url,&token,msg).await,
+   Err(_)=>Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}))
+  };
+  if let Some(value)=response {
+   stdout.write_all(serde_json::to_string(&value)?.as_bytes()).await?;
+   stdout.write_all(b"\n").await?;stdout.flush().await?;
+  }
+ }
+ Ok(())
+}
+
+async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
+ let id=msg.get("id")?.clone();let method=msg.get("method").and_then(Value::as_str).unwrap_or("");
+ let ok=|result:Value|json!({"jsonrpc":"2.0","id":id,"result":result});
+ let err=|code:i64,message:String|json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}});
+ match method{
+  "initialize"=>Some(ok(json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"purffle-shorts-rust","version":crate::VERSION},"instructions":"Generate, draft, clip and manage Purffle videos. Publishing is only performed through upload_video when explicitly requested."}))),
+  "ping"=>Some(ok(json!({}))),
+  "tools/list"=>Some(ok(json!({"tools":serde_json::from_str::<Value>(TOOLS).unwrap_or_else(|_|json!([]))}))),
+  "tools/call"=>{
+   let params=&msg["params"];let name=params["name"].as_str().unwrap_or("");let args=params.get("arguments").cloned().unwrap_or_else(||json!({}));
+   match call_tool(client,base,token,name,args).await{
+    Ok(value)=>Some(ok(json!({"content":[{"type":"text","text":value.to_string()}],"isError":false}))),
+    Err(e)=>Some(ok(json!({"content":[{"type":"text","text":format!("Error: {e:#}")}],"isError":true})))
+   }
+  },
+  _=>Some(err(-32601,format!("Method not found: {method}")))
+ }
+}
+
+async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Result<Value>{
+ let (method,path,body)=match name{
+  "make_short"=>("POST","/api/make".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"],"aspect":args["aspect"],"script":args["script"],"music":args["music"],"grade":args["grade"]})),
+  "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"]})),
+  "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"],"zoom":args["zoom"]})),
+  "plan_ideas"=>("POST","/api/plan".to_owned(),json!({"count":args["count"],"niche":args["niche"]})),
+  "list_videos"=>("GET","/api/videos".to_owned(),Value::Null),
+  "upload_video"=>("POST",format!("/api/upload/{}",args["id"].as_i64().context("id is required")?),json!({})),
+  _=>anyhow::bail!("Unknown tool '{name}'")
+ };
+ let mut headers=HeaderMap::new();
+ if !token.is_empty(){headers.insert("X-Studio-Token",HeaderValue::from_str(token)?);}
+ let url=format!("{}{}",base.trim_end_matches('/'),path);
+ let mut req=client.request(method.parse()?,url).headers(headers);
+ if method=="GET"{req=req.query(&[("limit",args["limit"].as_i64().unwrap_or(20).to_string()),("status",args["status"].as_str().unwrap_or("").to_owned()),("q",args["q"].as_str().unwrap_or("").to_owned())]);}
+ else{req=req.json(&body);}
+ let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
+ anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
+ if name=="list_videos"||name=="upload_video"{return Ok(data);}
+ let job=data["job"].as_u64().context("Studio did not return a job ID")?;
+ let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(1800);
+ loop{
+  anyhow::ensure!(tokio::time::Instant::now()<deadline,"Job {job} exceeded the 30-minute MCP wait limit; check Studio job history.");
+  tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+  let mut req=client.get(format!("{}/api/jobs/{}",base.trim_end_matches('/'),job));
+  if !token.is_empty(){req=req.header("X-Studio-Token",token);}
+  let response=req.send().await?;let status=response.status();let state:Value=response.json().await.unwrap_or_else(|_|json!({}));
+  anyhow::ensure!(status.is_success(),"Could not read Studio job {job}: HTTP {status}");
+  match state["status"].as_str().unwrap_or(""){
+   "completed"|"succeeded"=>return Ok(state.get("result").cloned().unwrap_or(state)),
+   "failed"|"cancelled"|"interrupted"=>anyhow::bail!("Studio job {job} {}: {}",state["status"],state["error"].as_str().unwrap_or("no error detail")),
+   _=>{}
+  }
+ }
+}

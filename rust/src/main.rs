@@ -49,6 +49,14 @@ enum CommandKind {
         #[arg(long)]
         json: bool,
     },
+    /// Run an MCP stdio server; the Rust Studio HTTP service must already be running.
+    Mcp {
+        #[arg(long, env = "PURFFLE_ENGINE_URL", default_value = "http://127.0.0.1:8766")]
+        url: String,
+        /// Optional Studio API token. Prefer PURFFLE_ENGINE_TOKEN in the environment.
+        #[arg(long, env = "PURFFLE_ENGINE_TOKEN", default_value = "")]
+        token: String,
+    },
     /// Print version information.
     Version,
 }
@@ -115,6 +123,7 @@ async fn main() -> Result<()> {
         .init();
 
     match Cli::parse().command {
+        CommandKind::Mcp { url, token } => { purffle_engine::mcp::serve(url, token).await?; }
         CommandKind::Version => println!("purffle-engine {VERSION}"),
         CommandKind::Doctor { json } => {
             let cfg = EngineConfig::from_env()?;

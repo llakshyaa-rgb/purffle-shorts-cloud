@@ -14,6 +14,7 @@ pub mod history;
 pub mod image_router;
 pub mod jobs;
 pub mod media;
+pub mod mcp;
 pub mod notify;
 pub mod process;
 pub mod providers;

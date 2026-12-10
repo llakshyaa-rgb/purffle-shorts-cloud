@@ -11,6 +11,30 @@ The Rust Studio runs as a separate engine and does not replace the Python app on
 
 Run `cargo test` and `cargo clippy --all-targets --all-features -- -D warnings` from `rust/` before a release build. Android/Termux and provider smoke tests remain release gates; they are not represented as passed here.
 
+## MCP server (Claude Desktop, Claude Code, Cursor)
+
+Start Studio first, then launch the stdio bridge as a separate MCP process:
+
+```sh
+cargo run --release -- serve --host 127.0.0.1 --port 8766
+```
+
+MCP client configuration (adjust the binary path and set the token in the client environment if Studio uses `STUDIO_TOKEN`):
+
+```json
+{
+  "mcpServers": {
+    "purffle-shorts": {
+      "command": "/absolute/path/to/purffle-engine",
+      "args": ["mcp", "--url", "http://127.0.0.1:8766"],
+      "env": {"PURFFLE_ENGINE_TOKEN": "your-local-studio-token"}
+    }
+  }
+}
+```
+
+The MCP bridge exposes `make_short`, `draft_script`, `clip_video`, `plan_ideas`, `list_videos` and `upload_video`. The bridge uses the Studio API and polls long-running generation jobs; keep the Studio process running. Publishing is a separate tool and is never triggered by `make_short`.
+
 ## Rust CLI
 
 Run commands from the repository's `rust/` directory (or the directory containing the compiled binary):
