@@ -869,7 +869,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        if !messages.is_empty(){
         overlays.push(RenderOverlay{kind:"chat".into(),text:messages[0].clone(),secondary:"Conversation".into(),
          body:String::new(),start:0.0,duration:cursor.max(1.0),position:"center".into(),
-         accent:"#5268D8".into(),animation:"slide_left".into(),messages});
+         accent:"#5268D8".into(),animation:"slide_left".into(),messages,emoji_image:None});
        }
       }
       if let Some(cta)=config.string("END_CTA").filter(|v|!v.trim().is_empty()){
