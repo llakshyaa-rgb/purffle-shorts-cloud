@@ -136,7 +136,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  if let Some(text)=request.overlay_text.as_ref().filter(|s|!s.trim().is_empty()){
    let start=request.overlay_start.max(0.0);let end=(start+request.overlay_duration.max(0.1)).min(total);
    let y=if request.overlay_position=="top"{"h*0.22"}else if request.overlay_position=="bottom"{"h*0.72"}else{"(h-text_h)/2"};
-   f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.58:boxborderw=22:x=(w-text_w)/2:y={}:enable='between(t,{start:.3},{end:.3})'[voverlay]",esc_filter(text),request.height/24,y));last="voverlay".into();
+   f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.58:boxborderw=22:x=(w-text_w)/2:y={}:enable='between(t\\,{start:.3}\\,{end:.3})'[voverlay]",esc_filter(text),request.height/24,y));last="voverlay".into();
  }
 
  for (index,item) in request.overlays.iter().take(40).enumerate(){
