@@ -442,7 +442,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
  let target_hits=target_terms.intersection(&tags).count();
  let query_hits=query_terms.intersection(&tags).count();
  let required=if target_terms.len()<=2{1}else{2};
- if target_hits<required||target_hits as f64/target_terms.len().max(1) as f64<0.30{return false;}
+ if target_hits<required||(target_hits as f64/target_terms.len().max(1) as f64)<0.30{return false;}
  if !query_terms.is_empty()&&query_hits==0&&target_hits<2{return false;}
  let upper=prompt.to_ascii_uppercase();
  if upper.contains("REAL-WORLD DOCUMENTARY FOOTAGE:")||upper.contains("REALISTIC EDITORIAL PHOTOGRAPH:"){
