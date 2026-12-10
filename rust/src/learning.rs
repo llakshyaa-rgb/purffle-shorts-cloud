@@ -43,9 +43,11 @@ fn creative(row:&Value,history:&History)->Value{
  let hook=scenes.first().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
  let ending=scenes.last().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
  let sources=metadata.get("visuals").and_then(Value::as_array).into_iter().flatten().filter_map(|v|v.get("source").and_then(Value::as_str)).collect::<std::collections::BTreeSet<_>>();
+ let queries=scenes.iter().filter_map(|s|s.get("search_query").and_then(Value::as_str)).filter(|v|!v.trim().is_empty()).take(4).map(|v|v.chars().take(100).collect::<String>()).collect::<Vec<_>>();
+ let prompts=scenes.iter().filter_map(|s|s.get("image_prompt").and_then(Value::as_str)).filter(|v|!v.trim().is_empty()).take(2).map(|v|v.chars().take(130).collect::<String>()).collect::<Vec<_>>();
  json!({"hook":hook.chars().take(220).collect::<String>(),"ending":ending.chars().take(220).collect::<String>(),
   "scene_count":scenes.len(),"visual_coverage":metadata.get("visual_coverage_percent").cloned().unwrap_or(Value::Null),
-  "visual_sources":sources.into_iter().take(8).collect::<Vec<_>>()})
+  "visual_sources":sources.into_iter().take(8).collect::<Vec<_>>(),"visual_queries":queries,"visual_prompts":prompts})
 }
 
 /// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
@@ -115,6 +117,12 @@ pub fn read(history:&History)->Value{
       item["views"].as_u64().unwrap_or(0),item["average_view_percentage"].as_f64().map(|v|format!("{v:.1}")).unwrap_or_else(||"unavailable".into()),
       item.pointer("/creative/hook").and_then(Value::as_str).unwrap_or("unavailable"),
       item.pointer("/creative/ending").and_then(Value::as_str).unwrap_or("unavailable")));
+     for (label,key) in [("visual queries","visual_queries"),("visual prompts","visual_prompts")]{
+      if let Some(values)=item.pointer(&format!("/creative/{key}")).and_then(Value::as_array){
+       let snippets=values.iter().filter_map(Value::as_str).take(4).collect::<Vec<_>>();
+       if !snippets.is_empty(){evidence.push_str(&format!("\\n  {label}: {}",snippets.join("; ")));}
+      }
+     }
     }
    }
   }
