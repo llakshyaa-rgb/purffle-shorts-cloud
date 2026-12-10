@@ -46,6 +46,7 @@ pub struct RenderRequest {
     #[serde(default)] pub watermark:Option<String>,
     #[serde(default)] pub progress_bar:bool,
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
+    #[serde(default="default_voice_enhance")] pub voice_enhance:bool,
     #[serde(default)] pub music_ducking:bool,
     #[serde(default)] pub overlays:Vec<RenderOverlay>,
     #[serde(default)] pub background_path:Option<String>,
@@ -55,7 +56,7 @@ pub struct RenderRequest {
 }
 fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
 fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()}
-fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
+fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
@@ -137,11 +138,15 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let (scene_height,split_background_height)=if split{split_heights(request.height)}else{(request.height,request.height)};
  let mut f=Vec::<String>::new();
+ let resolved_grade=if request.grade.eq_ignore_ascii_case("random"){
+   let choices=["vivid","cinematic","warm","cool","bw","manga"];
+   choices[(chrono::Utc::now().timestamp_millis().unsigned_abs() as usize)%choices.len()].to_owned()
+ }else{request.grade.clone()};
  let use_motion=request.ken_burns;
  if !full_background { for (i,s) in request.scenes.iter().enumerate(){
    let base=if use_motion&&s.is_image{camera_filter(&s.camera,request.width,scene_height,s.duration,request.fps)}else{format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={}",request.width,scene_height,request.width,scene_height,request.fps)};
    let mut chain=base;
-   if !grade(&request.grade).is_empty(){chain.push(',');chain.push_str(grade(&request.grade));}
+   if !grade(&resolved_grade).is_empty(){chain.push(',');chain.push_str(grade(&resolved_grade));}
    let effect=effect_filter(&s.effect);if !effect.is_empty(){chain.push(',');chain.push_str(&effect);}
    chain.push_str(&format!(",trim=duration={:.3},setpts=PTS-STARTPTS,format=yuv420p",s.duration));
    f.push(format!("[{i}:v]{chain}[v{i}]"));
@@ -247,7 +252,11 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let voice_volume=request.voice_volume.clamp(0.1,2.0);
  let music_vol=request.music_volume.clamp(0.0,1.5);
  let sfx_vol=request.sfx_volume.clamp(0.0,2.0);
- f.push(format!("[{audio_i}:a]volume={voice_volume:.3}[voice]"));
+ if request.voice_enhance{
+   f.push(format!("[{audio_i}:a]volume={voice_volume:.3},highpass=f=75,acompressor=threshold=0.08:ratio=2.5:attack=8:release=140:makeup=1.6[voice]"));
+ }else{
+   f.push(format!("[{audio_i}:a]volume={voice_volume:.3}[voice]"));
+ }
  let mut audio_labels=vec!["voice".to_owned()];
  if let Some(mi)=music_i{
    if request.music_ducking{
@@ -262,7 +271,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    audio_labels.push("sfx".into());
  }
  let inputs=audio_labels.iter().map(|x|format!("[{x}]")).collect::<String>();
- f.push(format!("{inputs}amix=inputs={}:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",audio_labels.len()));
+ f.push(format!("{inputs}amix=inputs={}:duration=first:dropout_transition=2,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",audio_labels.len()));
  cmd.args(["-filter_complex",&f.join(";")]);
  let encoder=request.encoder.to_ascii_lowercase();
  let mut encode=match encoder.as_str(){
@@ -274,7 +283,13 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let mut args=Vec::<String>::new();
  if encoder=="h264_nvenc"{args.extend(encode.drain(..).map(str::to_owned));args.push(request.crf.to_string());}
  else if encoder=="h264_videotoolbox"{args.extend(encode.drain(..).map(str::to_owned));}
- else{args.extend(encode.drain(..).map(str::to_owned));args.push(request.preset.clone());args.extend(["-crf".into(),request.crf.to_string()]);}
+ else{
+   let preset=match request.preset.to_ascii_lowercase().as_str(){
+    "ultrafast"|"superfast"|"veryfast"|"faster"|"fast"|"medium"|"slow"|"slower"|"veryslow"=>request.preset.to_ascii_lowercase(),
+    _=>"veryfast".to_owned()
+   };
+   args.extend(encode.drain(..).map(str::to_owned));args.push(preset);args.extend(["-crf".into(),request.crf.to_string()]);
+ }
  cmd.args(["-map",&format!("[{last}]"),"-map","[aout]"]);
  cmd.args(&args).args(["-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
  let result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
