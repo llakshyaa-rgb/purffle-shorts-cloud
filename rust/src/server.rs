@@ -1001,6 +1001,26 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
 }
 async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
  let lang=q.get("lang").map(String::as_str).unwrap_or("en");
+ // edge-tts exposes the complete maintained Microsoft voice catalog. Use it
+ // when its Python package is present; retain a small useful fallback otherwise.
+ let script="import asyncio,json,edge_tts; print(json.dumps(asyncio.run(edge_tts.list_voices())))";
+ for python in ["python3","python"] {
+  if let Ok(output)=tokio::process::Command::new(python).arg("-c").arg(script).output().await {
+   if output.status.success() {
+    if let Ok(items)=serde_json::from_slice::<Vec<Value>>(&output.stdout) {
+     let filtered=items.into_iter().filter_map(|v|{
+      let name=v.get("ShortName")?.as_str()?;
+      let locale=v.get("Locale").and_then(Value::as_str).unwrap_or("");
+      if !lang.is_empty()&&!locale.to_lowercase().starts_with(&lang.to_lowercase()){return None;}
+      Some(json!({"name":name,"gender":v.get("Gender").and_then(Value::as_str).unwrap_or("Unknown").to_lowercase(),
+       "locale":locale,"full_name":v.get("FriendlyName").and_then(Value::as_str).unwrap_or(name)}))
+     }).collect::<Vec<_>>();
+     if !filtered.is_empty(){return Json(json!(filtered));}
+    }
+   }
+   break;
+  }
+ }
  let voices=if lang.starts_with("hi"){vec![("hi-IN-SwaraNeural","female","hi-IN"),("hi-IN-MadhurNeural","male","hi-IN")]}else{vec![("en-US-AriaNeural","female","en-US"),("en-US-GuyNeural","male","en-US"),("en-GB-SoniaNeural","female","en-GB"),("en-GB-RyanNeural","male","en-GB")]};
  Json(json!(voices.into_iter().map(|(name,gender,locale)|json!({"name":name,"gender":gender,"locale":locale})).collect::<Vec<_>>()))
 }
