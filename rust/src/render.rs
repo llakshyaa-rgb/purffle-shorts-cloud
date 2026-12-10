@@ -288,23 +288,31 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     messages.truncate(12);
     let span=(end-start).max(0.2);
     let step=span/messages.len().max(1) as f64;
-    let first=messages.len().saturating_sub(4);
-    let mut card=format!("drawbox=x={x}:y={y}:w=w*0.88:h=h*0.66:color=0x0e0f14@0.97:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.88:h=h*0.105:color=0x1c1d24@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.115:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})'",
-      esc_filter(&header),request.height/52);
-    for (mi,msg) in messages.iter().enumerate().skip(first){
+    let mut card=format!("drawbox=x={x}:y={y}:w=w*0.88:h=h*0.66:color=0x0e0f14@0.97:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.88:h=h*0.105:color=0x1c1d24@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.035:y={y}+h*0.022:w=h*0.060:h=h*0.060:color=0x6366f1@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.052:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.115:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})'",
+      esc_filter(&header.chars().take(1).collect::<String>().to_uppercase()),request.height/44,esc_filter(&header),request.height/52);
+    for (mi,msg) in messages.iter().enumerate(){
       let ms=start+mi as f64*step;
-      let me=if mi+1<messages.len(){start+(mi+1) as f64*step}else{end};
-      let incoming=mi%2==1;
+      let last_visible=(mi+4).min(messages.len());
+      let me=(start+last_visible as f64*step).min(end);
+      let incoming=mi%2==0;
       let bx=if incoming{format!("{x}+w*0.07")}else{format!("{x}+w*0.38")};
       let bw=if incoming{"w*0.48"}else{"w*0.45"};
-      let by=format!("{y}+h*{:.3}",0.16+(mi-first) as f64*0.105);
+      // As newer messages arrive, existing bubbles move upward like a scrolling chat.
+      let mut row_expr="0.160".to_owned();
+      for age in (0..3).rev(){
+        let threshold=ms+(age+1) as f64*step;
+        let row=0.16+(3-age) as f64*0.105;
+        row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row:.3}\\,{row_expr})");
+      }
+      let by=format!("{y}+h*({row_expr})");
       let color=if incoming{"0x303542@1.0"}else{accent.as_str()};
       let msg=esc_filter(&wrap_overlay_text(msg,22));
-      if incoming && step>0.65{
+      if incoming && step>0.55{
         let ts=(ms-0.45).max(start);
-        card.push_str(&format!(",drawbox=x={x}+w*0.07:y={y}+h*0.57:w=w*0.27:h=h*0.055:color=0x333744@0.95:t=fill:enable='between(t\\,{ts:.3}\\,{ms:.3})',drawtext=text='typing...':font='Sans':fontsize={}:fontcolor=0xC9CDD6:x={x}+w*0.09:y={y}+h*0.58:enable='between(t\\,{ts:.3}\\,{ms:.3})'",request.height/58));
+        let typing_y=format!("{y}+h*0.58");
+        card.push_str(&format!(",drawbox=x={x}+w*0.07:y={typing_y}:w=w*0.27:h=h*0.055:color=0x333744@0.95:t=fill:enable='between(t\\,{ts:.3}\\,{ms:.3})',drawtext=text='typing...':font='Sans':fontsize={}:fontcolor=0xC9CDD6:x={x}+w*0.09:y={typing_y}:enable='between(t\\,{ts:.3}\\,{ms:.3})'",request.height/58));
       }
-      card.push_str(&format!(",drawbox=x={bx}:y={by}:w={bw}:h=h*0.092:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={bx}+w*0.025:y={by}+h*0.024:enable='between(t\\,{ms:.3}\\,{me:.3})'",
+      card.push_str(&format!(",drawbox=x={bx}:y={by}:w={bw}:h=h*0.092:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{me:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={bx}+w*0.025:y={by}+h*0.024:enable='between(t\\,{ms:.3}\\,{me:.3})'",
         msg,request.height/48));
     }
     card
