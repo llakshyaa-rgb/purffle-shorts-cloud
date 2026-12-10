@@ -215,7 +215,7 @@ impl GenerationEngine {
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
-                let remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job);
+                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job);
                 let visual=if offline{
                     self.generate_offline_visual(prompt,index+1).await
                 }else if local_assets&&local_first{
