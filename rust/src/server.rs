@@ -400,6 +400,25 @@ mod mature_record_tests{
  }
 }
 
+
+fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f64)->String{
+ if !script.style.eq_ignore_ascii_case("longform")||script.scenes.len()<3||total<60.0{return description.to_owned();}
+ let weights=script.scenes.iter().map(|scene|scene.duration.filter(|v|*v>0.0).unwrap_or(0.0)).collect::<Vec<_>>();
+ let supplied=weights.iter().sum::<f64>();
+ let durations=if supplied>0.0{weights.iter().map(|v|if *v>0.0{*v*total/supplied}else{total/script.scenes.len() as f64}).collect::<Vec<_>>()}else{vec![total/script.scenes.len() as f64;script.scenes.len()]};
+ let mut elapsed=0.0;let mut chapters=Vec::new();
+ for (index,scene) in script.scenes.iter().enumerate(){
+  if index>0&&elapsed<10.0{elapsed+=durations[index];continue;}
+  let raw=if scene.search_query.trim().is_empty(){scene.narration.trim()}else{scene.search_query.trim()};
+  let label=raw.split_whitespace().take(7).collect::<Vec<_>>().join(" ").trim_matches(|c:char|",.;:!?-".contains(c)).chars().take(58).collect::<String>();
+  if label.is_empty(){elapsed+=durations[index];continue;}
+  let seconds=elapsed.floor() as u64;let stamp=format!("{:02}:{:02}",seconds/60,seconds%60);
+  chapters.push(format!("{stamp} {label}"));elapsed+=durations[index];
+ }
+ if chapters.len()<3{return description.to_owned();}
+ format!("{}\\n\\nChapters\\n{}",description.trim(),chapters.join("\\n"))
+}
+
 fn supplied_script(body:&Value)->Option<Value>{
  body.get("script").filter(|value|!value.is_null()).cloned()
 }
@@ -579,7 +598,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
-        fields.insert("title".into(),json!(project.script.title));fields.insert("description".into(),json!(project.script.description));
+        fields.insert("title".into(),json!(project.script.title));fields.insert("description".into(),json!(longform_chapter_description(&project.script.description,&project.script,result.duration)));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
         let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(config.boolean("MATURE_TONE"));
