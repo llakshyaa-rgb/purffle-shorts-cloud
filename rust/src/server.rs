@@ -675,7 +675,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    let background_raw=body.get("background_video").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").filter(|v|!v.trim().is_empty()));
    let background_layout=body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full");
    let full_background=background_layout.eq_ignore_ascii_case("full")&&background_raw.is_some_and(has_background_source);
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids,offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids:avoid_media_ids.clone(),offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
     provider_override:body.get("provider").and_then(Value::as_str).map(str::to_owned),model_override:body.get("model").and_then(Value::as_str).map(str::to_owned),
     visual_sources:body.get("visual_sources").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_else(||config.list("VISUAL_SOURCES"))};
    let supplied=supplied_script(&body);
