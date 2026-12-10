@@ -283,9 +283,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     let header=if item.secondary.trim().is_empty(){"MESSAGE"}else{item.secondary.trim()};
     let header=wrap_overlay_text(header,32);
     let mut messages=item.messages.clone();
-    if messages.is_empty(){
-      messages=item.body.lines().map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect();
-    }
+    if messages.is_empty(){messages=item.body.lines().map(str::trim).filter(|v|!v.is_empty()).map(str::to_owned).collect();}
     if messages.is_empty(){messages=vec![item.text.clone()];}
     messages.truncate(12);
     let speakers=item.message_speakers.iter().take(messages.len()).cloned().collect::<Vec<_>>();
@@ -293,36 +291,62 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     let span=(end-start).max(0.2);
     let step=span/messages.len().max(1) as f64;
     let message_at=|index:usize|->f64{start+times.get(index).copied().unwrap_or(index as f64*step).clamp(0.0,span)};
-    let mut card=format!("drawbox=x={x}:y={y}:w=w*0.88:h=h*0.66:color=0x0e0f14@0.97:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.88:h=h*0.105:color=0x1c1d24@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.035:y={y}+h*0.022:w=h*0.060:h=h*0.060:color=0x6366f1@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.052:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.115:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})'",
-      esc_filter(&header.chars().take(1).collect::<String>().to_uppercase()),request.height/44,esc_filter(&header),request.height/52);
+    // Match ChatScreen's reference geometry relative to the Python unit size.
+    let unit=request.width.min((request.height as f64*0.75) as u32).max(2);
+    let panel_w=((request.width as f64*0.88).min(unit as f64*0.92) as u32/2)*2;
+    let panel_x=(request.width-panel_w)/2;
+    let panel_y=(request.height as f64*0.25) as u32;
+    let panel_h=((request.height as f64*0.66) as u32/2)*2;
+    let header_h=(unit as f64*0.13) as u32;
+    let pad=(unit as f64*0.03) as u32;
+    let avatar=(header_h as f64*0.58) as u32;
+    let font_size=(unit as f64*0.043).max(8.0) as u32;
+    let pad_x=(font_size as f64*0.7) as u32;
+    let pad_y=(font_size as f64*0.45) as u32;
+    let line_h=(font_size as f64*1.12) as u32;
+    let gap=(font_size as f64*0.45) as u32;
+    let max_bubble=(panel_w as f64*0.74) as u32;
+    let top=panel_y+header_h+pad;
+    let row_step=font_size*2+gap;
+    let initial=esc_filter(&header.chars().take(1).collect::<String>().to_uppercase());
+    let mut card=format!("drawbox=x={panel_x}:y={panel_y}:w={panel_w}:h={panel_h}:color=0x0e0f14@0.97:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={panel_x}:y={panel_y}:w={panel_w}:h={header_h}:color=0x1c1d24@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={}:y={}:w={avatar}:h={avatar}:color=0x6366f1@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})'",
+      panel_x+pad,panel_y+(header_h.saturating_sub(avatar))/2,initial,(avatar/2).max(8),
+      panel_x+pad+avatar+(pad as f64*0.8) as u32,panel_y+(header_h/2).saturating_sub(font_size/2),
+      esc_filter(&header),font_size,panel_x+pad+avatar+(pad as f64*0.8) as u32,panel_y+(header_h/2).saturating_sub(font_size/2));
     for (mi,msg) in messages.iter().enumerate(){
       let ms=message_at(mi).clamp(start,end);
       let me=if mi+4<messages.len(){message_at(mi+4).clamp(ms,end)}else{end};
       let incoming=speakers.get(mi).map(|v|v.eq_ignore_ascii_case("A")||v.eq_ignore_ascii_case("contact")).unwrap_or(mi%2==0);
-      let bx=if incoming{format!("{x}+w*0.07")}else{format!("{x}+w*0.38")};
-      let bw=if incoming{"w*0.48"}else{"w*0.45"};
-      // As newer messages arrive, existing bubbles move upward like a scrolling chat.
-      let mut row_expr="0.160".to_owned();
+      let max_chars=((max_bubble.saturating_sub(pad_x*2) as f64/(font_size as f64*0.55)).floor() as usize).max(8);
+      let wrapped=wrap_overlay_text(msg,max_chars);
+      let line_count=wrapped.lines().count().max(1) as u32;
+      let widest=wrapped.lines().map(|line|line.chars().count()).max().unwrap_or(1) as f64;
+      let bubble_w=((widest*font_size as f64*0.55+2.0*pad_x as f64).ceil() as u32).clamp((pad_x*2).max(12),max_bubble.max(12));
+      let bubble_h=line_count*line_h+(font_size as f64*0.9) as u32;
+      let bx=if incoming{panel_x+pad}else{panel_x+panel_w-pad-bubble_w};
+      let mut row_expr=top.to_string();
       for age in (1..=3).rev(){
         if mi+age<messages.len(){
-         let threshold=message_at(mi+age);
-         let row=0.16+(4-age) as f64*0.105;
-         row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row:.3}\\,{row_expr})");
+          let threshold=message_at(mi+age);
+          let row_y=top+(4-age) as u32*row_step;
+          row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row_y}\\,{row_expr})");
         }
       }
-      let by=format!("{y}+h*({row_expr})");
+      let by=row_expr;
       let color=if incoming{"0x303542@1.0"}else{accent.as_str()};
-      let msg=esc_filter(&wrap_overlay_text(msg,22));
+      let text=esc_filter(&wrapped);
       let previous=if mi==0{start}else{message_at(mi-1)};
-      if incoming && mi>0 && ms-previous>0.55{
+      if incoming&&mi>0&&ms-previous>0.55{
         let ts=(ms-0.55).max(previous);
-        let typing_y=format!("{y}+h*0.58");
-        card.push_str(&format!(",drawbox=x={x}+w*0.07:y={typing_y}:w=w*0.27:h=h*0.055:color=0x333744@0.95:t=fill:enable='between(t\\,{ts:.3}\\,{ms:.3})',drawtext=text='typing...':font='Sans':fontsize={}:fontcolor=0xC9CDD6:x={x}+w*0.09:y={typing_y}:enable='between(t\\,{ts:.3}\\,{ms:.3})'",request.height/58));
+        let ty=top+3*row_step;
+        let typing_w=(font_size as f64*2.6) as u32;
+        let typing_h=line_h+(font_size as f64*0.9) as u32;
+        card.push_str(&format!(",drawbox=x={}:y={ty}:w={typing_w}:h={typing_h}:color=0x333744@0.95:t=fill:enable='between(t\\,{ts:.3}\\,{ms:.3})',drawtext=text='typing...':font='Sans':fontsize={font_size}:fontcolor=0xC9CDD6:x={}:y={}:enable='between(t\\,{ts:.3}\\,{ms:.3})'",
+          panel_x+pad,panel_x+pad+pad_x,ty+pad_y));
       }
       let pop=format!("min(1\\,max(0.05\\,(t-{ms:.3})/0.12))");
-      let bubble_x=if incoming{bx.clone()}else{format!("({bx}+({bw})*(1-({pop})))")};
-      card.push_str(&format!(",drawbox=x={bubble_x}:y={by}:w=({bw})*({pop}):h=h*0.092:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{me:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{pop}':x={bubble_x}+w*0.025:y={by}+h*0.024:enable='between(t\\,{ms:.3}\\,{me:.3})'",
-        msg,request.height/48));
+      let bubble_x=if incoming{bx.to_string()}else{format!("({bx}+{bubble_w}*(1-({pop})))")};
+      card.push_str(&format!(",drawbox=x={bubble_x}:y={by}:w={bubble_w}*({pop}):h={bubble_h}:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{me:.3})',drawtext=text='{}':font='Sans':fontsize={font_size}:fontcolor=white:alpha='{pop}':x={bubble_x}+{pad_x}:y={by}+{pad_y}:enable='between(t\\,{ms:.3}\\,{me:.3})'",text));
     }
     card
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
