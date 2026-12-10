@@ -355,31 +355,39 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
     let model=if configured=="auto"{"small"}else{configured};
     let local_model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty()).unwrap_or("");
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
-    let script=r#"import json,sys
-audio,model,language,prompt,local_model,mode=sys.argv[1:]
+    let script=r#"import json,sys,os,subprocess
+audio,model,language,prompt,local_model,mode,cache=sys.argv[1:]
+os.environ.setdefault("HF_HOME",cache+"/huggingface")
+os.environ.setdefault("TORCH_HOME",cache+"/torch")
+os.environ.setdefault("XDG_CACHE_HOME",cache+"/xdg")
 language=language.split("-")[0] or None
 words=[]
 try:
+ import numpy as np
  from faster_whisper import WhisperModel
- import ctranslate2
- cuda=ctranslate2.get_cuda_device_count()>0
- if mode=="auto" and not cuda:
-  print("[]"); raise SystemExit(0)
- name="large-v3-turbo" if cuda and model=="small" else model
- m=WhisperModel(name,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8")
- segments,_=m.transcribe(audio,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
+ ffmpeg=os.environ.get("FFMPEG_BIN","ffmpeg")
+ proc=subprocess.run([ffmpeg,"-v","error","-nostdin","-i",audio,"-vn","-ac","1","-ar","16000","-f","f32le","-"],capture_output=True,check=True)
+ samples=np.frombuffer(proc.stdout,dtype=np.float32)
+ if not samples.size: raise RuntimeError("audio decode returned no samples")
+ cuda=False
+ try:
+  import ctranslate2
+  cuda=ctranslate2.get_cuda_device_count()>0
+ except Exception:
+  pass
+ m=WhisperModel(model,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
+                download_root=cache+"/faster-whisper")
+ segments,_=m.transcribe(samples,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
  for seg in segments:
   for item in (seg.words or []):
    value=(item.word or "").strip()
    start=float(item.start); end=float(item.end)
    if value and end>start: words.append({"text":value,"start":start,"end":end,"speaker":"A"})
-except SystemExit:
- raise
 except Exception:
  if local_model:
   try:
    import whisper,whisper_timestamped
-   m=whisper.load_model(local_model,device="cpu")
+   m=whisper.load_model(local_model,device="cpu",download_root=cache+"/openai-whisper")
    result=whisper_timestamped.transcribe(m,audio,language=language,verbose=False)
    for seg in result.get("segments",[]):
     for item in seg.get("words",[]):
@@ -389,13 +397,13 @@ except Exception:
   except Exception:
    pass
 print(json.dumps(words,ensure_ascii=False))
-"#;
+"#
     let run=async{
         let mut missing=std::collections::HashSet::new();
         for executable in [python.as_str(),"python"]{
             if !missing.insert(executable){continue;}
             match Command::new(executable).arg("-c").arg(script).arg(path).arg(model)
-                .arg(language).arg(text).arg(local_model).arg(&mode).output().await{
+                .arg(language).arg(text).arg(local_model).arg(&mode).arg(config.cache_dir.join("models").display().to_string()).output().await{
                 Ok(output)=>{
                     if !output.status.success(){return None;}
                     let words=serde_json::from_slice::<Vec<Word>>(&output.stdout).ok()?;
