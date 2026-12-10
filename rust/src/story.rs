@@ -32,7 +32,8 @@ impl ScriptDocument {
         if let Some(scenes)=value.get_mut("scenes").and_then(Value::as_array_mut){
             for scene in scenes.iter_mut(){if let Some(line)=scene.as_str().map(str::to_owned){*scene=json!({"narration":line});}}
         }
-        let doc: Self = serde_json::from_value(value).context("script does not match the supported script shape")?;
+        let mut doc: Self = serde_json::from_value(value).context("script does not match the supported script shape")?;
+        doc.scenes.retain(|scene|!scene.narration.trim().is_empty()||!scene.dialogue.trim().is_empty());
         doc.validate()?; Ok(doc)
     }
     pub fn load(path: &Path) -> Result<Self> {
