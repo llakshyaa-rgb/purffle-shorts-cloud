@@ -11,7 +11,13 @@ const TOOLS:&str=r#"[
  {"name":"clip_video","description":"Create vertical clips from a local video or public URL. Only use content the user may reuse.","inputSchema":{"type":"object","properties":{"source":{"type":"string"},"count":{"type":"integer","minimum":1,"maximum":10},"crop":{"type":"string","enum":["center","blur","face"]},"prompt":{"type":"string"},"jump_cuts":{"type":"boolean"},"zoom":{"type":"boolean"}},"required":["source"]}},
  {"name":"plan_ideas","description":"Generate ideas and add them to the Studio idea queue.","inputSchema":{"type":"object","properties":{"count":{"type":"integer","minimum":3,"maximum":30},"niche":{"type":"string"}}}},
  {"name":"list_videos","description":"List recent videos from the Studio library.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100},"status":{"type":"string"},"q":{"type":"string"}}}},
- {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}
+ {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"make_next","description":"Run one Auto Creator cycle using queued ideas or configured topic sources.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"stats","description":"Refresh channel and video analytics.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"providers","description":"List configured model providers.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"voices","description":"List available voices for a language.","inputSchema":{"type":"object","properties":{"lang":{"type":"string"}}}},
+ {"name":"ideas","description":"List pending ideas.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer"},"status":{"type":"string"}}}},
+ {"name":"auth_status","description":"Check YouTube connection status.","inputSchema":{"type":"object","properties":{}}}
 ]"#;
 
 fn tool_definitions()->Value{serde_json::from_str(TOOLS).unwrap_or_else(|_|json!([]))}
@@ -84,6 +90,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "voices"=>("GET","/api/voices".to_owned(),Value::Null),
   "ideas"=>("GET","/api/ideas".to_owned(),Value::Null),
   "auth_status"=>("GET","/api/youtube/auth".to_owned(),Value::Null),
+  "info"=>("GET","/api/info".to_owned(),Value::Null),
   "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
   "make_next"=>("POST","/api/make-next".to_owned(),json!({})),
   "upload_video"=>("POST",format!("/api/upload/{}",args["id"].as_i64().context("id is required")?),json!({})),

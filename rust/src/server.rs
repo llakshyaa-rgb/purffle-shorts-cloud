@@ -448,6 +448,14 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let list=keywords.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
   if !list.is_empty(){topic.push_str("\n\nReal YouTube search phrases (use only if relevant): ");topic.push_str(&list.join("; "));}
  }
+ if let Some(context)=body.get("_topic_context").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
+  topic.push_str("\n\nSource context (use accurately; do not fabricate details): ");
+  topic.push_str(&context.chars().take(3000).collect::<String>());
+ }
+ if let Some(keywords)=body.get("_topic_keywords").and_then(Value::as_array){
+  let list=keywords.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
+  if !list.is_empty(){topic.push_str("\n\nReal YouTube search phrases (use only if relevant): ");topic.push_str(&list.join("; "));}
+ }
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
  let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;

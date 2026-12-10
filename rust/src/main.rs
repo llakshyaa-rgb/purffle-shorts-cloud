@@ -171,11 +171,13 @@ async fn main() -> Result<()> {
         }
         CommandKind::Run { count, once, delay } => {
             let limit=if once{Some(1)}else{count};let mut made=0usize;
+            let info=run_api("info",json!({})).await?;
+            let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
             loop {
                 if limit.is_some_and(|n|made>=n){break;}
                 let value=run_api("make_next",json!({})).await?;
                 print_json(&value,false)?;
-                let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(false);
+                let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload);
                 if upload {
                     if let Some(id)=value["id"].as_i64() {
                         let published=run_api("upload_video",json!({"id":id})).await?;
