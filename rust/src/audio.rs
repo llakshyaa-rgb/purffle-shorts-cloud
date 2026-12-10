@@ -82,7 +82,14 @@ impl SpeechEngine {
         }
         let duration = probe_duration(&path).await.unwrap_or_else(|_| estimate_duration(&req.text));
         let tokens = tokenize(&req.text, &language);
-        let words = aligned_words.filter(|v|!v.is_empty()).unwrap_or_else(||estimate_timings(&tokens, duration, 0.02, 0.04));
+        // Prefer provider-native alignment, then an optional locally installed Whisper
+        // aligner. It only uses a model file already present on disk; it never downloads
+        // model weights or blocks synthesis when the optional dependency is absent.
+        let provider_words = aligned_words.filter(|v|!v.is_empty());
+        let local_words = if provider_words.is_none() && engine != "silent" {
+            align_audio_words(&path, &language, &self.config).await
+        } else { None };
+        let words = provider_words.or(local_words).unwrap_or_else(||estimate_timings(&tokens, duration, 0.02, 0.04));
         if self.config.boolean("VOICE_CACHE") {
             if let Ok(encoded)=serde_json::to_vec(&words) {
                 let tmp=output_words.with_extension("words.json.tmp");
@@ -309,6 +316,40 @@ asyncio.run(main())"#;
 }
 
 
+
+/// Optional true audio-to-text forced alignment for providers that do not return
+/// word timestamps. Requires whisper_timestamped plus an existing local model file.
+async fn align_audio_words(path:&Path, language:&str, config:&EngineConfig)->Option<Vec<Word>> {
+    let enabled=std::env::var("WORD_ALIGNMENT").ok()
+        .map(|v|!matches!(v.to_ascii_lowercase().as_str(),"0"|"false"|"off"|"no"))
+        .unwrap_or(true);
+    if !enabled { return None; }
+    let model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty())?;
+    if !Path::new(model).is_file() { return None; }
+    let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
+    let script=r#"import json,sys
+audio,model,language=sys.argv[1:]
+try:
+ import whisper, whisper_timestamped
+ m=whisper.load_model(model,device="cpu")
+ result=whisper_timestamped.transcribe(m,audio,language=language.split("-")[0] or None,verbose=False)
+ words=[]
+ for seg in result.get("segments",[]):
+  for item in seg.get("words",[]):
+   text=str(item.get("text","")).strip()
+   start=float(item.get("start",0)); end=float(item.get("end",start))
+   if text and end>start:
+    words.append({"text":text,"start":start,"end":end,"speaker":"A"})
+ print(json.dumps(words,ensure_ascii=False))
+except Exception:
+ print("[]")
+"#;
+    let output=Command::new(python).arg("-c").arg(script)
+        .arg(path).arg(model).arg(language).output().await.ok()?;
+    if !output.status.success(){return None;}
+    let words=serde_json::from_slice::<Vec<Word>>(&output.stdout).ok()?;
+    if words.is_empty(){None}else{Some(words)}
+}
 
 async fn prune_voice_cache(directory:&Path,keep:usize)->Result<()>{
  let mut entries=fs::read_dir(directory).await?;
