@@ -18,6 +18,14 @@ impl IdeaLease{
  fn complete(&mut self,video_id:i64){if let Some(id)=self.id{let _=self.history.link_idea(id,video_id);}self.settled=true;}
 }
 impl Drop for IdeaLease{fn drop(&mut self){if !self.settled{if let Some(id)=self.id{let _=self.history.release_idea(id);}}}}
+fn has_background_source(raw:&str)->bool{
+ let path=Path::new(raw);
+ if path.is_file(){return path.extension().and_then(|v|v.to_str()).is_some_and(|e|["mp4","mov","m4v","mkv","webm"].contains(&e.to_ascii_lowercase().as_str()));}
+ if !path.is_dir(){return false;}
+ std::fs::read_dir(path).ok().into_iter().flatten().filter_map(Result::ok).any(|entry|{
+  let p=entry.path();p.is_file()&&p.extension().and_then(|v|v.to_str()).is_some_and(|e|["mp4","mov","m4v","mkv","webm"].contains(&e.to_ascii_lowercase().as_str()))
+ })
+}
 fn is_public_route(path: &str) -> bool {
     path == "/" || path == "/health" || path == "/oauth/youtube/callback"
         || path == "/static" || path.starts_with("/static/")
@@ -612,7 +620,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let avoid_media_ids=history.used_media().unwrap_or_default().into_iter().collect::<Vec<_>>();
    let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false);
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make",avoid_media_ids,offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false)};
+   let background_raw=body.get("background_video").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").filter(|v|!v.trim().is_empty()));
+   let background_layout=body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full");
+   let full_background=background_layout.eq_ignore_ascii_case("full")&&background_raw.is_some_and(has_background_source);
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids,offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false)};
    let supplied=supplied_script(&body);
    let work=async{
     if let Some(value)=supplied{

@@ -83,23 +83,20 @@ fn drawtext(text:&str,y:&str,size:u32)->String{
  format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:borderw=3:bordercolor=black@0.8:shadowcolor=black@0.65:shadowx=2:shadowy=2:x=(w-text_w)/2:y={}",esc_filter(text),size,y)
 }
 
+async fn audio_duration(path:&str)->Result<f64>{
+ let output=Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(path).output().await?;
+ anyhow::ensure!(output.status.success(),"ffprobe could not read narration duration");
+ let duration=String::from_utf8_lossy(&output.stdout).trim().parse::<f64>()?;
+ anyhow::ensure!(duration.is_finite()&&duration>0.05,"narration audio has invalid duration");
+ Ok(duration)
+}
 pub async fn render(request:RenderRequest)->Result<RenderResult>{
- anyhow::ensure!(!request.scenes.is_empty(),"render requires at least one scene");
  anyhow::ensure!(request.scenes.len()<=300,"render is limited to 300 shots per job");
  anyhow::ensure!(request.width>=144&&request.height>=144&&request.width<=3840&&request.height<=3840,"invalid render dimensions");
  anyhow::ensure!((1..=60).contains(&request.fps),"FPS must be between 1 and 60");
  anyhow::ensure!(request.crf<=35,"CRF must be 0..35");
  anyhow::ensure!(Path::new(&request.audio_path).is_file(),"narration audio file does not exist");
  for (i,s) in request.scenes.iter().enumerate(){anyhow::ensure!(s.duration.is_finite()&&s.duration>0.05&&s.duration<=900.0,"scene {} has invalid duration",i+1);anyhow::ensure!(Path::new(&s.path).is_file(),"scene {} media file does not exist: {}",i+1,s.path);}
- let total=request.scenes.iter().map(|s|s.duration).sum::<f64>();
- anyhow::ensure!(total<=3600.0,"render duration exceeds 60 minutes");
- let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
- let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
- let mut cmd=Command::new("ffmpeg"); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
- for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
- let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
- let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
- let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
  let background=if let Some(raw)=request.background_path.as_ref().filter(|p|!p.trim().is_empty()){
    let candidate=Path::new(raw);
    if candidate.is_file(){Some(candidate.to_path_buf())}
@@ -118,9 +115,20 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
      }
    }else{None}
  }else{None};
- let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let split=background.is_some()&&request.background_layout.eq_ignore_ascii_case("split");
  let full_background=background.is_some()&&!split;
+ anyhow::ensure!(!request.scenes.is_empty()||full_background,"render requires scenes unless a full-screen background video is configured");
+ let scene_total=request.scenes.iter().map(|s|s.duration).sum::<f64>();
+ let total=if full_background{audio_duration(&request.audio_path).await?}else{scene_total};
+ anyhow::ensure!(total.is_finite()&&total>0.05&&total<=3600.0,"render duration exceeds 60 minutes");
+ let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
+ let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
+ let mut cmd=Command::new("ffmpeg"); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
+ for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
+ let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
+ let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
+ let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
+ let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let scene_height=if split{(request.height/2/2)*2}else{request.height};
  let mut f=Vec::<String>::new();
  let use_motion=request.ken_burns;
