@@ -64,7 +64,7 @@ enum CommandKind {
         json: bool,
     },
     /// Generate one video through the running Studio service.
-    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] grade:Option<String>, #[arg(long)] caption_style:Option<String>, #[arg(long)] caption_position:Option<String>, #[arg(long)] transition:Option<String>, #[arg(long)] resolution:Option<String>, #[arg(long)] fps:Option<u32>, #[arg(long)] no_sfx:bool, #[arg(long)] no_emoji:bool, #[arg(long)] upload:bool, #[arg(long)] no_upload:bool, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long)] no_ken_burns:bool, #[arg(long)] no_progress:bool, #[arg(long)] no_hook:bool, #[arg(long)] watermark:Option<String>, #[arg(long)] background_video:Option<String>, #[arg(long,default_value="full")] background_layout:String, #[arg(long)] music_volume:Option<f64>, #[arg(long)] voice_volume:Option<f64>, #[arg(long)] sfx_volume:Option<f64>, #[arg(long)] crf:Option<u32>, #[arg(long)] provider:Option<String>, #[arg(long)] model:Option<String>, #[arg(long)] visuals:Option<String>, #[arg(long)] encoder:Option<String>, #[arg(long)] source:Option<String>, #[arg(long)] niche:Option<String>, #[arg(long)] privacy:Option<String>, #[arg(long)] publish_to:Option<String>, #[arg(long)] publish_times:Option<String> },
+    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] grade:Option<String>, #[arg(long)] caption_style:Option<String>, #[arg(long)] caption_position:Option<String>, #[arg(long)] transition:Option<String>, #[arg(long)] resolution:Option<String>, #[arg(long)] fps:Option<u32>, #[arg(long)] no_sfx:bool, #[arg(long)] no_emoji:bool, #[arg(long)] upload:bool, #[arg(long)] no_upload:bool, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long)] no_ken_burns:bool, #[arg(long)] no_progress:bool, #[arg(long)] no_hook:bool, #[arg(long)] watermark:Option<String>, #[arg(long)] background_video:Option<String>, #[arg(long,default_value="full")] background_layout:String, #[arg(long)] music_volume:Option<f64>, #[arg(long)] voice_volume:Option<f64>, #[arg(long)] sfx_volume:Option<f64>, #[arg(long)] crf:Option<u32>, #[arg(long)] provider:Option<String>, #[arg(long)] model:Option<String>, #[arg(long)] visuals:Option<String>, #[arg(long)] encoder:Option<String>, #[arg(long)] source:Option<String>, #[arg(long)] niche:Vec<String>, #[arg(long)] privacy:Option<String>, #[arg(long)] publish_to:Option<String>, #[arg(long)] publish_times:Option<String> },
     /// Render a local no-key demo video with procedural visuals and silent narration.
     Demo { #[arg(long,default_value="A short visual tour of curiosity")] topic:String, #[arg(long,default_value="explainer")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Draft a script without rendering.
@@ -72,7 +72,7 @@ enum CommandKind {
     /// Clip a local or remote source video.
     Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String>, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long,default_value_t=20)] min_seconds:u32, #[arg(long,default_value_t=58)] max_seconds:u32, #[arg(long)] upload:bool },
     /// Plan ideas into the Studio queue.
-    Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Option<String> },
+    Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Vec<String> },
     /// Upload a rendered video by history ID.
     Upload { #[arg(long)] id:Option<i64>, #[arg(long)] pending:bool },
     /// Create a translated video variant while reusing the original visuals.
@@ -181,7 +181,7 @@ async fn main() -> Result<()> {
                     "clip_jump_cuts":!no_jump_cuts,"clip_zoom":!no_zoom,
                     "ken_burns":!no_ken_burns,"progress_bar":!no_progress,"hook_overlay":!no_hook,"watermark":watermark,
                     "background_video":background_video,"background_layout":background_layout,"music_volume":music_volume,
-                    "voice_volume":voice_volume,"sfx_volume":sfx_volume,"crf":crf,"provider":provider,"model":model,"visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"encoder":encoder,"source":source,"niche":niche,"privacy":privacy,"publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
+                    "voice_volume":voice_volume,"sfx_volume":sfx_volume,"crf":crf,"provider":provider,"model":model,"visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"encoder":encoder,"source":source,"niches":niche,"privacy":privacy,"publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
                     "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())})).await?;
                 print_json(&value,false)?;
             }
@@ -201,7 +201,7 @@ async fn main() -> Result<()> {
             print_json(&value,false)?;
         }
         CommandKind::Plan { count, niche } => {
-            let value=run_api("plan_ideas",json!({"count":count,"niche":niche})).await?;
+            let value=run_api("plan_ideas",json!({"count":count,"niches":niche})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Upload { id, pending } => {
@@ -223,7 +223,7 @@ async fn main() -> Result<()> {
             let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
             let upload=if no_upload{false}else{std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload)};
             let overrides=json!({
-                "topic":topic,"source":source,"niche":niche,"style":style,"language":language,"duration":duration,
+                "topic":topic,"source":source,"niches":niche,"style":style,"language":language,"duration":duration,
                 "provider":provider,"model":model,"tts":tts,"voice":voice,"voice_b":voice_b,"no_review":no_review,
                 "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
                 "visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
