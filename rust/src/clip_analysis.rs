@@ -296,4 +296,9 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
 #[cfg(test)]mod tests{
  use super::*;
  #[test]fn parses_srt_timestamps_and_text(){let s=parse_srt("1\n00:00:01,200 --> 00:00:03,500\nHello there.\n\n2\n00:00:04,000 --> 00:00:05,000\nGoodbye.");assert_eq!(s.len(),2);assert!((s[0].start-1.2).abs()<0.001);assert_eq!(s[1].text,"Goodbye.");}
+ #[test]fn native_ranker_returns_non_overlapping_activity_moments(){
+  let features=(0..120).map(|i|VisualFeature{time:i as f64,luminance:0.5,contrast:0.6,edge:0.7,colour:0.6,change:if i%4==0{0.9}else{0.1}}).collect::<Vec<_>>();
+  let ranked=rank_native_visual_moments(&features,120.0,4,10.0,20.0);
+  assert!(!ranked.is_empty());for pair in ranked.windows(2){assert!(pair[0].end<=pair[1].start||pair[1].end<=pair[0].start);}
+ }
 }
