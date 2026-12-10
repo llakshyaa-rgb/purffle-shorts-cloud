@@ -21,6 +21,8 @@ enum CommandKind {
         #[arg(long, env = "PURFFLE_ENGINE_PORT", default_value_t = 8766)]
         port: u16,
     },
+    /// Start the Studio dashboard on the familiar default port.
+    Studio { #[arg(long, env = "PURFFLE_ENGINE_HOST", default_value = "127.0.0.1")] host:String, #[arg(long,default_value_t=8765)] port:u16 },
     /// Diagnose runtime dependencies and configuration without exposing secrets.
     Doctor {
         /// Emit machine-readable JSON.
@@ -58,11 +60,13 @@ enum CommandKind {
         json: bool,
     },
     /// Generate one video through the running Studio service.
-    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String },
+    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] grade:Option<String> },
+    /// Render a local no-key demo video with procedural visuals and silent narration.
+    Demo { #[arg(long,default_value="A short visual tour of curiosity")] topic:String, #[arg(long,default_value="explainer")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Draft a script without rendering.
     Draft { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Clip a local or remote source video.
-    Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String> },
+    Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String>, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long,default_value_t=20)] min_seconds:u32, #[arg(long,default_value_t=58)] max_seconds:u32 },
     /// Plan ideas into the Studio queue.
     Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Option<String> },
     /// Upload a rendered video by history ID.
@@ -159,16 +163,35 @@ async fn main() -> Result<()> {
         .init();
 
     match Cli::parse().command {
-        CommandKind::Make { topic, url, from_file, style, language, duration, aspect } => {
-            let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"style":style,"language":language,"duration":duration,"aspect":aspect})).await?;
+        CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, grade } => {
+            let script_value=if let Some(path)=script{Some(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path)?)?)}else{None};
+            for _ in 0..count.clamp(1,20){
+                let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"script":script_value,
+                    "style":style,"language":language,"duration":duration,"aspect":aspect,"music":!no_music,
+                    "no_review":no_review,"tts":tts,"voice":voice,"grade":grade})).await?;
+                if let Some(id)=value["id"].as_i64(){
+                    if let Some(languages)=also_lang.as_deref(){
+                        for lang in languages.split(',').map(str::trim).filter(|v|!v.is_empty()){
+                            let translated=run_api("translate_video",json!({"id":id,"language":lang})).await?;
+                            print_json(&translated,false)?;
+                        }
+                    }
+                }
+                print_json(&value,false)?;
+            }
+        }
+        CommandKind::Demo { topic, style, language, duration } => {
+            let value=run_api("make_short",json!({"topic":topic,"style":style,"language":language,"duration":duration,
+                "offline_demo":true,"music":false,"tts":"silent","no_review":true})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Draft { topic, url, from_file, style, language, duration } => {
             let value=run_api("draft_script",json!({"topic":topic,"url":url,"from_file":from_file,"style":style,"language":language,"duration":duration})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Clip { source, count, crop, prompt } => {
-            let value=run_api("clip_video",json!({"source":source,"count":count,"crop":crop,"prompt":prompt})).await?;
+        CommandKind::Clip { source, count, crop, prompt, no_jump_cuts, no_zoom, min_seconds, max_seconds } => {
+            let value=run_api("clip_video",json!({"source":source,"count":count,"crop":crop,"prompt":prompt,
+                "jump_cuts":!no_jump_cuts,"zoom":!no_zoom,"min_seconds":min_seconds,"max_seconds":max_seconds})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Plan { count, niche } => {
@@ -256,7 +279,7 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        CommandKind::Serve { host, port } => {
+        CommandKind::Serve { host, port } | CommandKind::Studio { host, port } => {
             let cfg = EngineConfig::from_env()?;
             server::serve(&host, port, cfg).await?;
         }

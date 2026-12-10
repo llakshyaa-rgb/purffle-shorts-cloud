@@ -26,6 +26,7 @@ pub struct GenerateRequest {
     #[serde(default)] pub generate_visuals: bool,
     #[serde(default)] pub avoid_media_ids: Vec<String>,
     #[serde(default)] pub offline_demo: bool,
+    #[serde(default)] pub skip_review: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -97,7 +98,7 @@ impl GenerationEngine {
 
         // Script Doctor is deliberately non-blocking: a provider/review failure never
         // turns a usable first draft into a failed generation job.
-        let review_mode = self.config.string("SCRIPT_REVIEW").unwrap_or("rewrite").to_ascii_lowercase();
+        let review_mode = if request.skip_review{"off".to_owned()}else{self.config.string("SCRIPT_REVIEW").unwrap_or("rewrite").to_ascii_lowercase()};
         if review_mode != "off" {
             let review_system = "You are Script Doctor. Evaluate the supplied video script on hook, curiosity, pacing, specificity, payoff and factual accuracy. Return ONLY JSON: {draft_score:0-100, feedback:[short strings], rewrite_score:0-100, rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. The rewrite must preserve the requested format and language, fix only real weaknesses, keep the target duration, and never invent facts. If no meaningful improvement is possible, set rewrite to null. Scores must reflect the actual supplied and rewritten scripts.";
             let review_messages = [

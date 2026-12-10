@@ -592,7 +592,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let avoid_media_ids=history.used_media().unwrap_or_default().into_iter().collect::<Vec<_>>();
    let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false);
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make",avoid_media_ids,offline_demo};
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make",avoid_media_ids,offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false)};
    let supplied=supplied_script(&body);
    let work=async{
     if let Some(value)=supplied{
@@ -727,7 +727,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
   let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
-  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new(),offline_demo:false};
+  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new(),offline_demo:false,skip_review:false};
   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
   match generated{
    Ok(project)=>{
@@ -864,7 +864,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let duration=match probe{Ok(o)if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),Ok(o)=>{jobs.fail(id,format!("ffprobe failed: {}",String::from_utf8_lossy(&o.stderr)));return;},Err(e)=>{jobs.fail(id,format!("Could not run ffprobe: {e}"));return;}};
   if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
   let actual=count.min((duration/5.0).floor().max(1.0) as usize);
-  let clip_len=(duration/actual as f64).clamp(5.0,60.0);
+  let min_seconds=body.get("min_seconds").and_then(Value::as_f64).unwrap_or(20.0).clamp(5.0,60.0);
+  let max_seconds=body.get("max_seconds").and_then(Value::as_f64).unwrap_or(58.0).clamp(min_seconds,60.0);
+  let clip_len=(duration/actual as f64).clamp(min_seconds,max_seconds).min(duration);
   jobs.update(id,"running",18,"analyse_scenes","Finding scene-change boundaries");
   let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
    .args(["-vf","select='gt(scene,0.25)',showinfo","-an","-f","null","-"]).output().await;
