@@ -59,7 +59,7 @@ fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"very
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
-fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\\'',"\\'").replace('%',"\\%").replace('\\n',"\\\\n")}
+fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n',"\\n")}
 fn wrap_overlay_text(input:&str,max_chars:usize)->String{
  let limit=max_chars.max(8);let mut output=Vec::<String>::new();
  for paragraph in input.lines(){
@@ -75,7 +75,7 @@ fn wrap_overlay_text(input:&str,max_chars:usize)->String{
   }
   if !line.is_empty(){output.push(line);}
  }
- output.join("\\\\n")
+ output.join("\\n")
 }
 fn grade(name:&str)->&'static str{match name.to_ascii_lowercase().as_str(){
  "vivid"=>"eq=contrast=1.06:saturation=1.20",
@@ -323,8 +323,8 @@ mod overlay_wrap_tests {
  use super::*;
  #[test] fn overlay_text_wraps_without_losing_words(){
   let wrapped=wrap_overlay_text("A fairly long overlay message that should wrap cleanly",18);
-  assert!(wrapped.contains("\\\\n"));
-  assert_eq!(wrapped.replace("\\\\n"," ").split_whitespace().collect::<Vec<_>>().join(" "),"A fairly long overlay message that should wrap cleanly");
+  assert!(wrapped.contains("\\n"));
+  assert_eq!(wrapped.replace("\\n"," ").split_whitespace().collect::<Vec<_>>().join(" "),"A fairly long overlay message that should wrap cleanly");
  }
 }
 #[cfg(test)]
