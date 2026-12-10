@@ -8,10 +8,13 @@ fn noise(seed:&mut u64)->f64{*seed^=*seed<<13;*seed^=*seed>>7;*seed^=*seed<<17;(
 fn normalize(samples:&mut [f64],peak:f64){let max=samples.iter().fold(0.0_f64,|m,v|m.max(v.abs()));if max>0.0{for v in samples{*v=*v*peak/max;}}}
 fn synth(kind:&str,seconds:f64,seed:&mut u64)->Vec<f64>{
  let n=(seconds*RATE as f64).max(1.0) as usize;let mut out=Vec::with_capacity(n);let mut phase=0.0;let(mut low,mut band)=(0.0,0.0);
+ let whoosh_lo=280.0+noise(seed).abs()*140.0;let whoosh_top=2200.0+noise(seed).abs()*1000.0;
+ let pop_f0=1250.0+noise(seed).abs()*250.0;let pop_f1=330.0+noise(seed).abs()*90.0;
+ let hit_f0=140.0+noise(seed).abs()*30.0;let hit_f1=55.0+noise(seed).abs()*10.0;
  for i in 0..n{let t=i as f64/RATE as f64;let p=i as f64/n as f64;let value=match kind{
-  "whoosh"=>{let attack=0.22/seconds;let lo=280.0+noise(seed).abs()*140.0;let top=2200.0+noise(seed).abs()*1000.0;let sweep=if p<attack{p/attack}else{1.0-(p-attack)/(1.0-attack)*0.85};let fc=lo+(top-lo)*sweep*sweep;let f=2.0*(PI*fc/RATE as f64).sin();low+=f*band;let high=noise(seed)-low-0.55*band;band+=f*high;let env=if p<attack{(PI*0.5*p/attack).sin().powi(2)}else{(-4.5*(p-attack)/(1.0-attack)).exp()};band*env},
-  "pop"=>{let f0=1250.0+noise(seed).abs()*250.0;let f1=330.0+noise(seed).abs()*90.0;let fc=f1+(f0-f1)*(-t/0.012).exp();phase+=2.0*PI*fc/RATE as f64;phase.sin()*(-t/0.022).exp()+noise(seed)*0.3*(-t/0.0015).exp()},
-  "hit"=>{let f0=140.0+noise(seed).abs()*30.0;let f1=55.0+noise(seed).abs()*10.0;let fc=f1+(f0-f1)*(-t/0.06).exp();phase+=2.0*PI*fc/RATE as f64;let a=1.0-(-2.0*PI*900.0/RATE as f64).exp();low+=a*(noise(seed)-low);phase.sin()*(-t/0.22).exp()+low*1.8*(-t/0.035).exp()},
+  "whoosh"=>{let attack=0.22/seconds;let sweep=if p<attack{p/attack}else{1.0-(p-attack)/(1.0-attack)*0.85};let fc=whoosh_lo+(whoosh_top-whoosh_lo)*sweep*sweep;let f=2.0*(PI*fc/RATE as f64).sin();low+=f*band;let high=noise(seed)-low-0.55*band;band+=f*high;let env=if p<attack{(PI*0.5*p/attack).sin().powi(2)}else{(-4.5*(p-attack)/(1.0-attack)).exp()};band*env},
+  "pop"=>{let fc=pop_f1+(pop_f0-pop_f1)*(-t/0.012).exp();phase+=2.0*PI*fc/RATE as f64;phase.sin()*(-t/0.022).exp()+noise(seed)*0.3*(-t/0.0015).exp()},
+  "hit"=>{let fc=hit_f1+(hit_f0-hit_f1)*(-t/0.06).exp();phase+=2.0*PI*fc/RATE as f64;let a=1.0-(-2.0*PI*900.0/RATE as f64).exp();low+=a*(noise(seed)-low);phase.sin()*(-t/0.22).exp()+low*1.8*(-t/0.035).exp()},
   "click"=>noise(seed)*(-t/0.006).exp(),
   "sparkle"=>[(1320.0,7.0),(1760.0,9.0),(2217.0,11.0)].iter().map(|(f,d)|(2.0*PI*f*t).sin()*(-t*d).exp()).sum::<f64>()*(0.65+0.35*(PI*(t/seconds).min(1.0)).sin()),
   "boing"=>{phase+=2.0*PI*(180.0+520.0*(-t*8.0).exp()*(t*18.0).sin().abs())/RATE as f64;phase.sin()*(-t*5.0).exp()},
