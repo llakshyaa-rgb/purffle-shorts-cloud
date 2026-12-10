@@ -805,7 +805,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    "url"|"document"=>"".into(),
    _=>{
     let recent=state.history.recent(4).unwrap_or_default();
-    let excluded=recent.iter().take(2).filter_map(|r|r.get("style").and_then(Value::as_str)).collect::<std::collections::HashSet<_>>();
+    let excluded=recent.iter().take(2).filter_map(|r|r.get("style").and_then(Value::as_str).map(str::to_owned)).collect::<std::collections::HashSet<String>>();
     let pool=["story","story","reddit","reddit","gaming","gaming","mystery","mystery","comedy","comedy","adventure","adventure","whatif","quiz","explainer","facts","listicle","myth","motivational"];
     let candidates=pool.iter().filter(|s|!excluded.contains(**s)).copied().collect::<Vec<_>>();
     let candidates=if candidates.is_empty(){pool.to_vec()}else{candidates};
