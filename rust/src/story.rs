@@ -21,6 +21,8 @@ pub struct Scene {
     #[serde(default)] pub narration: String,
     #[serde(default)] pub dialogue: String,
     #[serde(default)] pub speaker: String,
+    #[serde(default)] pub emphasis: Vec<String>,
+    #[serde(default)] pub emoji: String,
     #[serde(default)] pub search_query: String,
     #[serde(default,alias="image_prompt")] pub visual_prompt: String,
     #[serde(default)] pub duration: Option<f64>,
@@ -68,6 +70,8 @@ impl ScriptDocument {
                 if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
             }
             scene.search_query=scene.search_query.split_whitespace().take(12).collect::<Vec<_>>().join(" ");
+            scene.emphasis=scene.emphasis.iter().map(|v|v.trim().to_lowercase()).filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>().into_iter().collect();
+            scene.emoji=scene.emoji.trim().chars().take(8).collect();
             if scene.visual_prompt.trim().is_empty(){
                 scene.visual_prompt=format!("A clear, specific cinematic shot showing {} in a relevant real-world setting, vertical composition, no text.",scene.search_query);
             }
