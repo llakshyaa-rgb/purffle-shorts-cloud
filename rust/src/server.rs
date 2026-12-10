@@ -402,7 +402,7 @@ mod supplied_script_tests{
 }
 
 fn clean_article_html(input:&str)->String{
- let without_blocks=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|noscript)[^>]*>.*?</\1>").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
+ let without_blocks=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|noscript)[^>]*>.*?</(?:script|style|nav|footer|header|noscript)>").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
  let title=regex::Regex::new(r"(?is)<title[^>]*>(.*?)</title>").ok().and_then(|r|r.captures(&without_blocks).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).unwrap_or_default();
  let text=regex::Regex::new(r"(?s)<[^>]+>").map(|r|r.replace_all(&without_blocks," ").into_owned()).unwrap_or(without_blocks);
  let text=text.replace("&nbsp;"," ").replace("&amp;","&").replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").replace("&#39;","'");
