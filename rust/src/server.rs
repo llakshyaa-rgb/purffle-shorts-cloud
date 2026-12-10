@@ -441,8 +441,9 @@ fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,sty
    let mut text=if uppercase{raw.to_uppercase()}else{raw.to_owned()};
    text=ass_escape(&text);
    let speaker_b=word.speaker.to_ascii_lowercase().contains('b');
-   let important=emphasis&&(raw.chars().any(|c|c.is_ascii_digit())||raw.contains(['!','?'])||
-    ["never","only","first","secret","impossible","actually","because","but","why","how","truth","mistake","wrong","hidden","free","million"].contains(&raw.trim_matches(|c:char|!c.is_alphanumeric()).to_ascii_lowercase().as_str()));
+   let normalized=raw.trim_matches(|c:char|!c.is_alphanumeric()).to_ascii_lowercase();
+   let important=emphasis&&(raw.chars().any(|c|c.is_ascii_digit())||raw.contains('!')||raw.contains('?')||
+    matches!(normalized.as_str(),"never"|"only"|"first"|"secret"|"impossible"|"actually"|"because"|"but"|"why"|"how"|"truth"|"mistake"|"wrong"|"hidden"|"free"|"million"));
    if speaker_b{line.push_str("{\\c&H00F0C34F&}");}
    else if important{line.push_str("{\\c&H0000DFFF&\\b1}");}
    line.push_str(&format!("{{\\k{duration}}}{text}"));
