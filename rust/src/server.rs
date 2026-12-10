@@ -862,20 +862,22 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let chat_style=project.script.style.eq_ignore_ascii_case("chat")
        || body.get("style").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("chat"));
       if chat_style&&!overlays.iter().any(|v|v.kind=="chat"){
-       let messages=project.script.scenes.iter().filter_map(|scene|{
+       let mut messages=Vec::new();let mut message_speakers=Vec::new();let mut message_times=Vec::new();let mut elapsed=0.0;
+       for scene in &project.script.scenes{
         let value=if !scene.dialogue.trim().is_empty(){scene.dialogue.trim()}else{scene.narration.trim()};
-        if value.is_empty(){None}else{Some(value.to_owned())}
-       }).collect::<Vec<_>>();
+        if !value.is_empty(){messages.push(value.to_owned());message_speakers.push(scene.speaker.clone());message_times.push(elapsed);}
+        elapsed+=scene.duration.unwrap_or(4.0);
+       }
        if !messages.is_empty(){
         overlays.push(RenderOverlay{kind:"chat".into(),text:messages[0].clone(),secondary:"Conversation".into(),
          body:String::new(),start:0.0,duration:cursor.max(1.0),position:"center".into(),
-         accent:"#5268D8".into(),animation:"slide_left".into(),messages,emoji_image:None});
+         accent:"#5268D8".into(),animation:"slide_left".into(),messages,message_speakers,message_times,emoji_image:None});
        }
       }
       if let Some(cta)=config.string("END_CTA").filter(|v|!v.trim().is_empty()){
        let total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
        overlays.push(RenderOverlay{kind:"callout".into(),text:cta.to_owned(),secondary:String::new(),body:String::new(),
-        start:(total-2.2).max(0.0),duration:2.0,position:"bottom".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),emoji_image:None});
+        start:(total-2.2).max(0.0),duration:2.0,position:"bottom".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
       }
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:body.get("fps").and_then(Value::as_u64).map(|v|v.clamp(12,60) as u32).unwrap_or(config.number("FPS").unwrap_or(30.0) as u32),
