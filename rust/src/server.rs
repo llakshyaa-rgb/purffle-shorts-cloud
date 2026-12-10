@@ -578,7 +578,11 @@ fn caption_font_for_language(language:&str)->&'static str{
  }
 }
 
-fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,style_override:Option<&str>,position_override:Option<&str>,language:&str)->String{
+fn script_emphasis_keys(script:&ScriptDocument)->std::collections::HashSet<String>{
+ script.scenes.iter().flat_map(|scene|scene.emphasis.iter()).map(|word|word.trim().trim_matches(|c:char|!c.is_alphanumeric()).to_lowercase())
+  .filter(|word|!word.is_empty()).collect()
+}
+fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,style_override:Option<&str>,position_override:Option<&str>,language:&str,emphasis_words:&std::collections::HashSet<String>)->String{
  let style=style_override.unwrap_or_else(||config.string("CAPTION_STYLE").unwrap_or("bold")).to_ascii_lowercase();
  let max_words=config.number("CAPTION_MAX_WORDS").unwrap_or(4.0).clamp(1.0,12.0) as usize;
  let uppercase=config.boolean("CAPTION_UPPERCASE");
@@ -608,7 +612,7 @@ fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,sty
    text=ass_escape(&text);
    let speaker_b=word.speaker.to_ascii_lowercase().contains('b');
    let normalized=raw.trim_matches(|c:char|!c.is_alphanumeric()).to_ascii_lowercase();
-   let important=emphasis&&(raw.chars().any(|c|c.is_ascii_digit())||raw.contains('!')||raw.contains('?')||
+   let important=emphasis&&(emphasis_words.contains(&normalized)||raw.chars().any(|c|c.is_ascii_digit())||raw.contains('!')||raw.contains('?')||
     matches!(normalized.as_str(),"never"|"only"|"first"|"secret"|"impossible"|"actually"|"because"|"but"|"why"|"how"|"truth"|"mistake"|"wrong"|"hidden"|"free"|"million"));
    if speaker_b{line.push_str("{\\c&H00F0C34F&}");}
    else if important{line.push_str("{\\c&H0000DFFF&\\b1}");}
@@ -888,7 +892,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let output=out_dir.join("video.mp4");
       let subtitle_path=out_dir.join("captions.ass");
       let subtitle_fonts_dir=ensure_caption_fonts(&config,&language).await;
-      let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str),&language);
+      let emphasis_words=script_emphasis_keys(&project.script);
+      let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str),&language,&emphasis_words);
       let srt_text=captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize);
       let _=tokio::fs::write(out_dir.join("captions.srt"),srt_text).await;
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
@@ -1546,7 +1551,8 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let out=folder.join("video.mp4");
   let subtitle_path=folder.join("captions.ass");
   let subtitle_fonts_dir=ensure_caption_fonts(&config,&language).await;
-  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None,&language);
+  let emphasis_words=script_emphasis_keys(&script);
+  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None,&language,&emphasis_words);
   let _=tokio::fs::write(folder.join("captions.srt"),captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)).await;
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
