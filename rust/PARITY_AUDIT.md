@@ -113,3 +113,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Instagram direct and Upload-Post cross-posts now stream video files from disk through Tokio/Reqwest instead of buffering the entire rendered video in memory, matching Python's file-streaming behaviour for large long-form uploads.
 
 - Creator learning and Studio analytics now read the complete video-history table instead of truncating the calibration/report dataset to the latest 1,000 rows.
+
+- Restored Python's automatic end CTA beat: Rust now renders the configured `END_CTA` as a timed Pillow CTA card at the ending, with the higher placement used for chat videos.
