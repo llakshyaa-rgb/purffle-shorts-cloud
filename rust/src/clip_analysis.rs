@@ -80,7 +80,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  let system="You select the strongest short-form video excerpts from timestamped transcripts. Choose moments with a clear hook, self-contained context, useful information or payoff, and a satisfying ending. Avoid intros, repeated points, incomplete sentences, and context-dependent fragments. Do not invent transcript content. Return ONLY JSON: {\"selected\":[{\"index\":0,\"score\":0-100}]} sorted strongest first.";
  let prompt=format!("Select {count} non-overlapping excerpts, each approximately {clip_len:.1} seconds, from this transcript candidate list. Return exactly {count} indices where possible. Candidates:\n{}",Value::Array(candidates));
  let messages=[ChatMessage{role:"system".into(),content:system.into()},ChatMessage{role:"user".into(),content:prompt}];
- let raw=tokio::select!{_=token.cancelled()=>return Ok(None),r=client.complete(&provider,&messages,0.15,1200)=>r};
+ let raw=tokio::select!{_=token.cancelled()=>return Ok(None),r=client.complete_with_fallback(config,&provider,&messages,0.15,1200)=>r};
  let parsed=match parse_json(&raw?){Some(v)=>v,None=>return Ok(None)};
  let mut selected=Vec::<(f64,f64)>::new();
  for item in parsed["selected"].as_array().into_iter().flatten(){
