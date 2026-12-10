@@ -158,7 +158,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
  if request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge")){
   let asset_dir=output.parent().unwrap_or_else(||Path::new(".")).join(format!(".purffle-overlays-{}",std::process::id()));
-  let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":request.overlays});
+  let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":&request.overlays});
   if Path::new("rust/scripts/build_overlays.py").is_file(){
    let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
    let result=Command::new(python).arg("rust/scripts/build_overlays.py").arg(serde_json::to_string(&payload)?).arg(&asset_dir).output().await;
