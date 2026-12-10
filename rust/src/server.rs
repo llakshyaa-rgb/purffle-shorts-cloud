@@ -736,7 +736,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
        music_ducking:config.boolean("MUSIC_DUCKING"),
        overlays,
        background_path:body.get("background_video").and_then(Value::as_str).map(str::to_owned).filter(|p|!p.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").map(str::to_owned).filter(|p|!p.trim().is_empty())),
-       background_layout:body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full").to_owned()};
+       background_layout:body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full").to_owned(),
+       encoder:body.get("encoder").and_then(Value::as_str).or_else(||config.string("VIDEO_ENCODER")).unwrap_or("libx264").to_owned(),
+       preset:config.string("PRESET").unwrap_or("veryfast").to_owned()};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
       match rendered{
        Ok(result)=>{

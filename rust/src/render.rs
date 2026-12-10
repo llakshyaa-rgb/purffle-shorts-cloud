@@ -50,8 +50,11 @@ pub struct RenderRequest {
     #[serde(default)] pub overlays:Vec<RenderOverlay>,
     #[serde(default)] pub background_path:Option<String>,
     #[serde(default)] pub background_layout:String,
+    #[serde(default="default_encoder")] pub encoder:String,
+    #[serde(default="default_preset")] pub preset:String,
 }
 fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
+fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()}
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
@@ -261,7 +264,19 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let inputs=audio_labels.iter().map(|x|format!("[{x}]")).collect::<String>();
  f.push(format!("{inputs}amix=inputs={}:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",audio_labels.len()));
  cmd.args(["-filter_complex",&f.join(";")]);
- cmd.args(["-map",&format!("[{last}]"),"-map","[aout]","-c:v","libx264","-preset","veryfast","-crf",&request.crf.to_string(),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
+ let encoder=request.encoder.to_ascii_lowercase();
+ let mut encode=match encoder.as_str(){
+  "h264_nvenc"=>vec!["-c:v","h264_nvenc","-preset","p5","-rc","vbr","-cq"],
+  "h264_videotoolbox"=>vec!["-c:v","h264_videotoolbox","-b:v","12M","-maxrate","16M","-bufsize","24M","-profile:v","high"],
+  "libx264"|"auto"=>vec!["-c:v","libx264","-preset"],
+  other=>anyhow::bail!("Unsupported VIDEO_ENCODER '{other}'. Use libx264, h264_nvenc, h264_videotoolbox or auto.")
+ };
+ let mut args=Vec::<String>::new();
+ if encoder=="h264_nvenc"{args.extend(encode.drain(..).map(str::to_owned));args.push(request.crf.to_string());}
+ else if encoder=="h264_videotoolbox"{args.extend(encode.drain(..).map(str::to_owned));}
+ else{args.extend(encode.drain(..).map(str::to_owned));args.push(request.preset.clone());args.extend(["-crf".into(),request.crf.to_string()]);}
+ cmd.args(["-map",&format!("[{last}]"),"-map","[aout]"]);
+ cmd.args(&args).args(["-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
  let result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
  if !result.status.success(){let _=tokio::fs::remove_file(&temp).await;anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&result.stderr).chars().rev().take(2400).collect::<String>().chars().rev().collect::<String>());}
  tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
