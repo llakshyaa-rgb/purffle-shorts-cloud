@@ -179,15 +179,8 @@ async fn main() -> Result<()> {
                     "sound_effects":!no_sfx,"no_emoji":no_emoji,"upload":upload,
                     "ken_burns":!no_ken_burns,"progress_bar":!no_progress,"hook_overlay":!no_hook,"watermark":watermark,
                     "background_video":background_video,"background_layout":background_layout,"music_volume":music_volume,
-                    "voice_volume":voice_volume,"sfx_volume":sfx_volume,"crf":crf,"provider":provider,"model":model,"visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"encoder":encoder,"source":source,"niche":niche,"privacy":privacy,"publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())})).await?;
-                if let Some(id)=value["id"].as_i64(){
-                    if let Some(languages)=also_lang.as_deref(){
-                        for lang in languages.split(',').map(str::trim).filter(|v|!v.is_empty()){
-                            let translated=run_api("translate_video",json!({"id":id,"language":lang})).await?;
-                            print_json(&translated,false)?;
-                        }
-                    }
-                }
+                    "voice_volume":voice_volume,"sfx_volume":sfx_volume,"crf":crf,"provider":provider,"model":model,"visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"encoder":encoder,"source":source,"niche":niche,"privacy":privacy,"publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
+                    "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())})).await?;
                 print_json(&value,false)?;
             }
         }
