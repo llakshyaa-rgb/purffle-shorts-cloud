@@ -740,8 +740,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
  if body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||state.config.boolean("MATURE_TONE"){
   topic.push_str("\n\nCreator enabled Dark & Mature Themes. Mature storytelling is allowed, but keep it fictional or factual as appropriate, avoid graphic exploitation, and mark this video private-only. Never enable publishing.");
  }
- let style=body.get("style").and_then(Value::as_str).unwrap_or(state.config.string("STYLE").unwrap_or("auto")).to_owned();
- let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
+ let style=body.get("style").and_then(Value::as_str).unwrap_or(state.config.string("SCRIPT_STYLE").unwrap_or("auto")).to_owned();
+ let language=body.get("language").and_then(Value::as_str).unwrap_or(state.config.string("LANGUAGE").unwrap_or("en")).to_owned();
  let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
  let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
  let (id,token)=state.jobs.create_with_input(kind,&topic,body.clone());
@@ -1265,9 +1265,13 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  }
  // Use Python's weighted, deduplicated topic source rotation when the idea queue is empty.
  let mut topic_config=(*state.config).clone();
- if let Some(niche)=body.get("niche").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
-  topic_config.settings.insert("NICHES".into(),json!([niche]));
- }
+ let requested_niches=body.get("niches").and_then(Value::as_array)
+  .map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).map(str::to_owned).collect::<Vec<_>>())
+  .unwrap_or_default();
+ let requested_niches=if requested_niches.is_empty(){
+  body.get("niche").and_then(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).map(|v|vec![v.to_owned()]).unwrap_or_default()
+ }else{requested_niches};
+ if !requested_niches.is_empty(){topic_config.settings.insert("NICHES".into(),json!(requested_niches));}
  let source_for_picker=source_override.filter(|v|*v!="queue");
  let pick=crate::topic::pick_from(&topic_config,&state.history,source_for_picker).await;
  body["topic"]=json!(pick.subject);
