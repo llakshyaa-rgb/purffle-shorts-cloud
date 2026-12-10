@@ -60,11 +60,17 @@ impl GenerationEngine {
 
     pub async fn generate(&self, request: GenerateRequest) -> Result<GeneratedProject> {
         anyhow::ensure!(!request.prompt.trim().is_empty(), "prompt cannot be empty");
-        let provider = resolve_provider(&self.config)?;
         let seconds = request.target_seconds.unwrap_or_else(|| self.config.number("TARGET_SECONDS").unwrap_or(40.0) as u32).clamp(15, 900);
         let language = if request.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en") } else { &request.language };
         let style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
         let style_guidance = style_guidance(style);
+        if self.config.boolean("OFFLINE") {
+            let script = offline_demo(&request.prompt, style, language, seconds)?;
+            let mut project = self.prepare_project(script, false).await?;
+            project.warnings.push("Offline demo mode: generated a clearly-labelled structural demo script without external AI, image, or media requests. It contains no researched factual claims.".into());
+            return Ok(project);
+        }
+        let provider = resolve_provider(&self.config)?;
         let fantasy_rules = if style.eq_ignore_ascii_case("fantasy") { crate::fantasy::production_rules(&request.prompt) } else { String::new() };
         let system = format!(
             "You are Purffle's senior short-form and long-form video writer, story editor, and visual director. \
@@ -234,6 +240,32 @@ impl GenerationEngine {
 }
 
 
+fn offline_demo(topic:&str,style:&str,language:&str,seconds:u32)->Result<ScriptDocument>{
+    let topic=topic.trim();
+    let scene_count=if seconds>=180{6}else if seconds>=60{5}else{3};
+    let per=seconds as f64/scene_count as f64;
+    let beats=[
+        ("OPENING DEMO — a question appears before the answer.", "A clear close-up of the topic represented as a visual question; no unsupported factual imagery."),
+        ("CONTEXT DEMO — introduce the subject and what the viewer will explore.", "A neutral establishing shot that represents the topic without asserting unverified details."),
+        ("EXPLORATION DEMO — show one illustrative possibility or mechanism.", "A visual metaphor or clearly illustrative demonstration; label hypothetical elements as illustrative."),
+        ("TURNING POINT DEMO — connect the idea to a consequence or useful question.", "A distinct second composition showing cause, contrast or consequence without invented statistics."),
+        ("PAYOFF DEMO — resolve the structure and return to the opening question.", "A clean visual resolution and satisfying final composition."),
+        ("OUTRO DEMO — close with a concise takeaway and invitation to explore further.", "A simple end-frame with space for a short call to action.")
+    ];
+    let scenes=beats.iter().take(scene_count).map(|(n,v)|json!({
+        "narration":format!("{n} Topic: {topic}. This is placeholder demo narration, not a researched claim."),
+        "dialogue":"","speaker":"","search_query":topic,
+        "visual_prompt":format!("{v} Subject: {topic}. Clearly illustrative demo artwork."),
+        "duration":per
+    })).collect::<Vec<_>>();
+    let value=json!({"title":format!("OFFLINE DEMO — {}",topic.chars().take(70).collect::<String>()),
+        "topic":topic,"style":style,"language":language,
+        "description":"Offline structural demo. Replace placeholder narration with researched or authored content before publishing.",
+        "hashtags":[],"tags":[],"scenes":scenes,
+        "offline_demo":true,"publishing_eligible":false});
+    ScriptDocument::from_json(&value.to_string())
+}
+
 fn style_guidance(style: &str) -> &'static str {
     match style.to_ascii_lowercase().as_str() {
         "fantasy" => "Original cinematic fantasy mini-movie told through character dialogue only: no narrator or voice-over; small recurring cast, distinct voices, visible actions, emotional arc, magical stakes and satisfying payoff. Entirely original world and characters; do not imitate franchises.",
@@ -288,6 +320,12 @@ mod tests {
         assert!(style_guidance("fantasy").contains("no narrator"));
         assert!(style_guidance("gaming").contains("exact named game"));
         assert!(style_guidance("auto").contains("one consistent narrator"));
+    }
+    #[test] fn offline_demo_is_explicit_and_never_claims_researched_facts() {
+        let s=offline_demo("ocean mysteries","auto","en",40).unwrap();
+        assert_eq!(s.scenes.len(),3);
+        assert!(s.title.starts_with("OFFLINE DEMO"));
+        assert!(s.description.contains("placeholder"));
     }
     #[test] fn detects_raw_png() {
         assert!(decode_cloudflare_image(b"\x89PNG\r\n\x1a\n").is_ok());
