@@ -791,7 +791,8 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  let pool=if fresh.is_empty(){niches}else{fresh};
  let pick=(chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize)%pool.len();
  body["topic"]=json!(pool[pick]);
- body["style"]=json!(body.get("style").and_then(Value::as_str).unwrap_or("auto"));
+ let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
+ body["style"]=json!(style);
  body["topic_source"]=json!("niche_fallback");
  enqueue_make(State(state),Json(body)).await
 }
