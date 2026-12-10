@@ -1054,7 +1054,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let messages=[ChatMessage{role:"system".into(),content:"You are a professional audiovisual localization translator. Translate faithfully, naturally and completely. Output valid JSON only.".into()},ChatMessage{role:"user".into(),content:prompt}];
   let translated=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=llm.complete(&provider,&messages,0.2,9000)=>r};
   let translated=match translated{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Script translation failed: {e:#}"));return;}};
-  let value=match serde_json::from_str::<Value>(&strip_fence(&translated)){Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Translator returned invalid JSON: {e}"));return;}};
+  let value=match serde_json::from_str::<Value>(translated.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim()){Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Translator returned invalid JSON: {e}"));return;}};
   let mut script=source_script.clone();
   if let Some(v)=value["title"].as_str(){script.title=v.to_owned();}
   if let Some(v)=value["description"].as_str(){script.description=v.to_owned();}
@@ -1081,11 +1081,11 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let audio=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=speech.synthesize_script(&script,&audio_dir)=>r};
   let audio=match audio{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Localized voice generation failed: {e:#}"));return;}};
   let mut scenes=Vec::new();
+  let shot_plan=director::direct(&script);
   for (index,scene) in script.scenes.iter().enumerate(){
    if let Some(asset)=visuals.iter().find(|v|v["scene"].as_u64()==Some((index+1) as u64)){
     let path=asset["path"].as_str().unwrap_or("").to_owned();
-    let plan=director::direct(&script);
-    let camera=plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
+    let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
     scenes.push(RenderScene{path,duration:scene.duration.unwrap_or(4.0),is_image:asset["is_image"].as_bool().unwrap_or(false),effect:String::new(),camera});
    }
   }
