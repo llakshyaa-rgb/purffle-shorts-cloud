@@ -185,17 +185,44 @@ print(json.dumps(samples))
  let mut points=centres.into_iter().map(|(t,n)|(t,(n*sw as f64-crop_w/2.0).clamp(0.0,max_x))).collect::<Vec<_>>();
  if points[0].0>0.0{let x=points[0].1;points.insert(0,(0.0,x));}
  if points.last().is_some_and(|p|p.0<duration){let x=points.last().map(|p|p.1).unwrap_or(max_x/2.0);points.push((duration,x));}
- // Smooth small detector jitter while retaining meaningful subject movement.
- for i in 1..points.len().saturating_sub(1){
-  points[i].1=(points[i-1].1+2.0*points[i].1+points[i+1].1)/4.0;
+ // Match Python's running-median smoothing and shot-aware reframing.
+ let raw=points.clone();
+ for i in 0..points.len(){
+  let lo=i.saturating_sub(2);let hi=(i+3).min(raw.len());
+  let mut window=raw[lo..hi].iter().map(|p|p.1).collect::<Vec<_>>();
+  window.sort_by(f64::total_cmp);
+  let mid=window.len()/2;
+  points[i].1=if window.len()%2==1{window[mid]}else if (window[mid-1]-raw[i].1).abs()<=(window[mid]-raw[i].1).abs(){window[mid-1]}else{window[mid]};
  }
- let mut expr=format!("{:.2}",points.last().map(|p|p.1).unwrap_or(max_x/2.0));
- for pair in points.windows(2).rev(){
-  let (t0,x0)=pair[0];let (t1,x1)=pair[1];
-  let segment=if t1-t0>0.001{format!("{x0:.2}+({:.2})*(t-{t0:.3})/{:.3}",x1-x0,t1-t0)}else{format!("{x1:.2}")};
-  expr=format!("if(lt(t\\,{t1:.3})\\,{segment}\\,{expr})");
+ let mut segments:Vec<(f64,Vec<f64>)>=Vec::new();
+ for (t,x) in &points{
+  if let Some((_,xs))=segments.last_mut(){
+   let mut sorted=xs.clone();sorted.sort_by(f64::total_cmp);
+   let med=sorted[sorted.len()/2];
+   if (x-med).abs()<=0.12{xs.push(*x);continue;}
+  }
+  segments.push((*t,vec![*x]));
  }
- Ok(Some(format!("crop=w={crop_w:.0}:h={crop_h:.0}:x='{expr}':y='(ih-{crop_h:.0})/2',scale={out_w}:{out_h}:flags=lanczos,setsar=1")))
+ let mut merged:Vec<(f64,Vec<f64>)>=Vec::new();
+ for i in 0..segments.len(){
+  let (t,xs)=&segments[i];
+  let finish=segments.get(i+1).map(|v|v.0).unwrap_or(duration);
+  if !merged.is_empty()&&finish-*t<1.0{merged.last_mut().unwrap().1.extend(xs.iter().copied());}
+  else{merged.push((*t,xs.clone()));}
+ }
+ let plan=merged.iter().enumerate().map(|(i,(t,xs))|{
+  let mut values=xs.clone();values.sort_by(f64::total_cmp);
+  let median=values[values.len()/2];
+  (if i==0{0.0}else{(*t-0.25).max(0.0)},median)
+ }).collect::<Vec<_>>();
+ if plan.is_empty(){return Ok(None);}
+ let left=|centre:f64|((centre*sw as f64-crop_w/2.0).clamp(0.0,max_x)/2.0).floor()*2.0;
+ let mut expr=format!("{:.0}",left(plan.last().unwrap().1));
+ for pair in plan.windows(2).rev(){
+  expr=format!("if(lt(t\\,{:.2})\\,{:.0}\\,{expr})",pair[1].0,left(pair[0].1));
+ }
+ if plan.len()==1{expr=format!("{:.0}",left(plan[0].1));}
+ Ok(Some(format!("crop=w={crop_w:.0}:h={crop_h:.0}:x='{expr}':y=0,scale={out_w}:{out_h}:flags=lanczos,setsar=1")))
 }
 
 #[cfg(test)]mod tests{
