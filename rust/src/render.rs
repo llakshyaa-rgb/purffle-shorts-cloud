@@ -31,6 +31,7 @@ pub struct RenderRequest {
     #[serde(default="default_fps")] pub fps:u32,
     #[serde(default="default_crf")] pub crf:u32,
     #[serde(default)] pub subtitles:Option<String>,
+    #[serde(default)] pub subtitle_fonts_dir:Option<String>,
     #[serde(default)] pub music_path:Option<String>,
     #[serde(default)] pub music_volume:f32,
     #[serde(default)] pub sfx_path:Option<String>,
@@ -199,7 +200,8 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    }
  }
  if let Some(p)=request.subtitles.as_ref().filter(|p|Path::new(p).is_file()){
-   f.push(format!("[{last}]subtitles='{}'[vcap]",esc_filter(p)));last="vcap".into();
+   let fonts=request.subtitle_fonts_dir.as_deref().filter(|v|Path::new(v).is_dir()).map(|v|format!(":fontsdir='{}'",esc_filter(v))).unwrap_or_default();
+   f.push(format!("[{last}]subtitles='{}'{}[vcap]",esc_filter(p),fonts));last="vcap".into();
  }
  if let Some(title)=request.title.as_ref().filter(|s|!s.trim().is_empty()){
    f.push(format!("[{last}]{}[vtitle]",drawtext(&wrap_overlay_text(title,38),"h*0.10",request.height/22)));last="vtitle".into();
