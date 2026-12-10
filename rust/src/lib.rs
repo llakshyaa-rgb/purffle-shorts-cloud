@@ -24,6 +24,7 @@ pub mod server;
 pub mod sfx;
 pub mod story;
 pub mod timing;
+pub mod topic;
 pub mod youtube;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

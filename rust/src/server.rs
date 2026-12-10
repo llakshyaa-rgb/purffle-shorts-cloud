@@ -440,6 +440,14 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   topic.push_str("\n\nCreator's creative direction (follow this while preserving factual accuracy): ");
   topic.push_str(&brief.chars().take(1200).collect::<String>());
  }
+ if let Some(context)=body.get("_topic_context").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
+  topic.push_str("\n\nSource context (use accurately; do not fabricate details): ");
+  topic.push_str(&context.chars().take(3000).collect::<String>());
+ }
+ if let Some(keywords)=body.get("_topic_keywords").and_then(Value::as_array){
+  let list=keywords.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
+  if !list.is_empty(){topic.push_str("\n\nReal YouTube search phrases (use only if relevant): ");topic.push_str(&list.join("; "));}
+ }
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
  let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
@@ -835,20 +843,18 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
    Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
   };
  }
- // Match the Python autopilot's niche fallback when the curated idea queue is empty.
- let mut niches=state.config.list("NICHES");
- if niches.is_empty(){niches.push("interesting stories and unusual ideas".into());}
- let recent=state.history.recent(60).unwrap_or_default().into_iter()
-  .filter_map(|row|row.get("topic").or_else(||row.get("subject")).and_then(Value::as_str).map(str::to_lowercase))
-  .collect::<std::collections::HashSet<_>>();
- let fresh=niches.iter().filter(|n|!recent.contains(&n.to_lowercase())).cloned().collect::<Vec<_>>();
- let pool=if fresh.is_empty(){niches}else{fresh};
- let pick=(chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize)%pool.len();
- body["topic"]=json!(pool[pick]);
+ // Use Python's weighted, deduplicated topic source rotation when the idea queue is empty.
+ let pick=crate::topic::pick(&state.config,&state.history).await;
+ body["topic"]=json!(pick.subject);
+ body["_topic_source"]=json!(pick.source);
+ if !pick.context.is_empty(){body["_topic_context"]=json!(pick.context);}
+ if !pick.keywords.is_empty(){body["_topic_keywords"]=json!(pick.keywords);}
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  body["style"]=json!(style);
- body["topic_source"]=json!("niche_fallback");
- enqueue_make(State(state),Json(body)).await
+ match enqueue_make(State(state.clone()),Json(body)).await{
+  Ok(response)=>{if !pick.key.is_empty(){let _=state.history.mark_topic_used(&pick.key);}Ok(response)},
+  Err(error)=>Err(error)
+ }
 }
 #[derive(serde::Deserialize,Default)]
 struct AssetFilter {q:Option<String>,kind:Option<String>}
