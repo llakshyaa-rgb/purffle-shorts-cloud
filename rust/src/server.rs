@@ -416,6 +416,7 @@ fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,sty
  let style=style_override.unwrap_or_else(||config.string("CAPTION_STYLE").unwrap_or("bold")).to_ascii_lowercase();
  let max_words=config.number("CAPTION_MAX_WORDS").unwrap_or(4.0).clamp(1.0,12.0) as usize;
  let uppercase=config.boolean("CAPTION_UPPERCASE");
+ let emphasis=config.boolean("CAPTION_EMPHASIS");
  let (primary,secondary,outline,back,border,outline_w,shadow)=match style.as_str(){
   "neon"=>("&H0000FF39","&H00FF3EC8","&H00101800","&H00000000",1,3,0),
   "boxed"=>("&H00FFFFFF","&H0000DFFF","&H00000000","&HCC7C3AED",3,2,0),
@@ -436,11 +437,16 @@ fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,sty
   for (i,word) in chunk.iter().enumerate(){
    let next=chunk.get(i+1).map(|w|w.start).unwrap_or(word.end);
    let duration=((next.max(word.end)-word.start.max(0.0))*100.0).round().clamp(1.0,6000.0) as u32;
-   let mut text=if uppercase{word.text.to_uppercase()}else{word.text.clone()};
+   let raw=word.text.as_str();
+   let mut text=if uppercase{raw.to_uppercase()}else{raw.to_owned()};
    text=ass_escape(&text);
-   if word.speaker.to_ascii_lowercase().contains('b'){line.push_str("{\\c&H00F0C34F&}");}
+   let speaker_b=word.speaker.to_ascii_lowercase().contains('b');
+   let important=emphasis&&(raw.chars().any(|c|c.is_ascii_digit())||raw.contains(['!','?'])||
+    ["never","only","first","secret","impossible","actually","because","but","why","how","truth","mistake","wrong","hidden","free","million"].contains(&raw.trim_matches(|c:char|!c.is_alphanumeric()).to_ascii_lowercase().as_str()));
+   if speaker_b{line.push_str("{\\c&H00F0C34F&}");}
+   else if important{line.push_str("{\\c&H0000DFFF&\\b1}");}
    line.push_str(&format!("{{\\k{duration}}}{text}"));
-   if word.speaker.to_ascii_lowercase().contains('b'){line.push_str("{\\rDefault}");}
+   if speaker_b||important{line.push_str("{\\rDefault}");}
    if i+1<chunk.len(){line.push(' ');}
   }
   out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an{alignment}}}{}\n",ass_timestamp(start),ass_timestamp(end),line));
