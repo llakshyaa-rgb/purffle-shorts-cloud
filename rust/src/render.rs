@@ -250,7 +250,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let label=if kind=="number_badge"||kind=="badge"{
     format!("drawbox=x={x}:y={y}:w=w*0.20:h=h*0.09:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.018:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else if kind=="chat"{
-    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.13:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
+    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.13:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
    }else{
