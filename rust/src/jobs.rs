@@ -1,7 +1,7 @@
 //! Bounded, restart-aware background jobs with cancellation and live Studio events.
 use crate::history::History;
 use serde_json::{json,Value};
-use std::{collections::BTreeMap,sync::{Arc,Mutex},sync::atomic::{AtomicU64,Ordering},time::Instant};
+use std::{collections::BTreeMap,sync::{Arc,Mutex},sync::atomic::{AtomicU64,AtomicUsize,Ordering},time::Instant};
 use tokio::sync::{broadcast,OwnedSemaphorePermit,Semaphore};
 use tokio_util::sync::CancellationToken;
 
@@ -15,6 +15,7 @@ pub struct JobRegistry{
  next:Arc<AtomicU64>,
  events:broadcast::Sender<String>,
  permits:Arc<Semaphore>,
+ limit:Arc<AtomicUsize>,
  history:Option<History>,
  stage_started:Arc<Mutex<BTreeMap<u64,(String,Instant)>>>,
 }
@@ -59,9 +60,19 @@ impl JobRegistry{
    }
   }
   let registry=Self{inner:Arc::new(Mutex::new(map)),tokens:Arc::new(Mutex::new(BTreeMap::new())),
-   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
+   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),limit:Arc::new(AtomicUsize::new(limit.max(1))),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
   registry.persist();
   registry
+ }
+ pub fn set_limit(&self,limit:usize){
+  let target=limit.max(1);
+  let old=self.limit.load(Ordering::Relaxed).max(1);
+  let available=self.permits.available_permits();
+  let in_flight=old.saturating_sub(available);
+  let target_available=target.saturating_sub(in_flight);
+  if target_available>available{self.permits.add_permits(target_available-available);}
+  else if available>target_available{self.permits.forget_permits(available-target_available);}
+  self.limit.store(target,Ordering::Relaxed);
  }
  pub async fn acquire(&self)->Option<OwnedSemaphorePermit>{self.permits.clone().acquire_owned().await}
  fn persist(&self){
