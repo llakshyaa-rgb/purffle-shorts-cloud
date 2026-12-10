@@ -584,7 +584,7 @@ async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
  Ok(format!("Create a video based on this source page. Use its factual content, do not invent claims, and make the result engaging.\nSource URL: {url}\n\n{text}"))
 }
 
-async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let url=body.get("url").and_then(Value::as_str).unwrap_or("").trim();
  let mut topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).or_else(||body.pointer("/script/title").and_then(Value::as_str)).or_else(||body.pointer("/script/topic").and_then(Value::as_str)).unwrap_or("").trim().to_owned();
  let source_file=body.get("from_file").and_then(Value::as_str).unwrap_or("").trim();
@@ -601,7 +601,30 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   topic=format!("Create a video based on this user-provided document. Preserve its facts and do not invent claims. Document title: {}\n\nDocument content: {}",if title.is_empty(){path.file_stem().and_then(|v|v.to_str()).unwrap_or("Source document")}else{title.as_str()},content.chars().take(12000).collect::<String>());
  }
  if topic.is_empty()&&!url.is_empty(){topic=fetch_article_prompt(url).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source URL: {e:#}")}))))?;}
- if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a topic, prompt, URL, or readable source file"}))));}
+ if topic.is_empty(){
+  let source=body.get("source").and_then(Value::as_str).unwrap_or("");
+  if source.eq_ignore_ascii_case("queue"){
+   let pending=state.history.ideas("pending",1).unwrap_or_default();
+   if let Some(idea)=pending.first(){
+    topic=idea.subject.clone();body["_idea_id"]=json!(idea.id);
+    if body.get("style").and_then(Value::as_str).unwrap_or("auto")=="auto"{body["style"]=json!(idea.style);}
+    body["_topic_source"]=json!("queue");
+   }
+  }
+  if topic.is_empty(){
+   let mut topic_config=(*state.config).clone();
+   if let Some(niche)=body.get("niche").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
+    topic_config.settings.insert("NICHES".into(),json!([niche.trim()]));
+   }
+   let pick=crate::topic::pick_from(&topic_config,&state.history,body.get("source").and_then(Value::as_str)).await;
+   topic=pick.subject;
+   body["_topic_source"]=json!(pick.source);
+   if !pick.context.is_empty(){body["_topic_context"]=json!(pick.context);}
+   if !pick.keywords.is_empty(){body["_topic_keywords"]=json!(pick.keywords);}
+   if !pick.key.is_empty(){body["_topic_key"]=json!(pick.key);}
+  }
+ }
+ if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"No topic was available. Add a niche or a topic to the queue."}))));}
  if let Some(brief)=body.get("creative_brief").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic.push_str("\n\nCreator's creative direction (follow this while preserving factual accuracy): ");
   topic.push_str(&brief.chars().take(1200).collect::<String>());
