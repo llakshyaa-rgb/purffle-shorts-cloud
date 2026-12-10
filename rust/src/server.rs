@@ -1224,7 +1224,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   }
   scene_times.sort_by(f64::total_cmp);scene_times.dedup_by(|a,b|(*a-*b).abs()<0.25);
   let analysis_work=output_root.join("clips").join(format!("job-{id}")).join("analysis");
-  let native_features=crate::clip_analysis::native_visual_features(&source_path,duration,&analysis_work,1.5,240,&token).await.unwrap_or_default();
+  let mut native_features=crate::clip_analysis::native_visual_features(&source_path,duration,&analysis_work,1.5,240,&token).await.unwrap_or_default();
+  let native_context=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180).await.unwrap_or_else(|_|json!({}));
   let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
   let semantic_used=semantic.is_some();
   let mut chosen_starts=semantic.unwrap_or_default();
@@ -1340,7 +1341,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked_with_silence_scan"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"native_frames_scanned":native_features.len(),"framing":if crop=="face"{if face_tracked>0{"face_tracking_local_opencv"}else{"center_crop_fallback"}}else{crop},"face_tracked_clips":face_tracked,"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else if crop=="face"{"disabled_for_face_tracking_to_keep_tracking_time_aligned"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Face framing follows anonymous local face-centre tracks when OpenCV is installed; otherwise it uses a centre crop. Silence removal is disabled in face mode so the tracking timeline remains synchronized. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked_with_silence_scan"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"native_frames_scanned":native_features.len(),"native_context":native_context,"framing":if crop=="face"{if face_tracked>0{"face_tracking_local_opencv"}else{"center_crop_fallback"}}else{crop},"face_tracked_clips":face_tracked,"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else if crop=="face"{"disabled_for_face_tracking_to_keep_tracking_time_aligned"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Face framing follows anonymous local face-centre tracks when OpenCV is installed; otherwise it uses a centre crop. Silence removal is disabled in face mode so the tracking timeline remains synchronized. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
