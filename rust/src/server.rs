@@ -879,8 +879,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
   let style=body.get("edit_style").and_then(Value::as_str).unwrap_or("auto");
   let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
-  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true);
+  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true)&&crop!="face";
   let mut results=Vec::new();
+  let mut face_tracked=0usize;
   for index in 0..actual{
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let start=chosen_starts.get(index).copied().unwrap_or(0.0);
@@ -888,8 +889,12 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
    if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
    let temp_output=temp_folder.join("video.mp4");
+   let face_filter=if crop=="face"{crate::clip_analysis::face_crop_filter(&source_path,start,clip_len,1080,1920).await.ok().flatten()}else{None};
+   if face_filter.is_some(){face_tracked+=1;}
    let output_filter=if crop=="blur"{
     "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned()
+   }else if let Some(tracked)=face_filter.as_ref(){
+    tracked.clone()
    }else{
     let mut f="scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920".to_owned();
     if zoom{f.push_str(",scale=iw*1.035:ih*1.035,crop=1080:1920");}
@@ -951,7 +956,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
-     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":crop,"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
      results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
@@ -960,7 +965,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Detected long silent gaps are removed from video and audio together when jump cuts are enabled. Face-follow framing falls back to center crop. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{if face_tracked>0{"face_tracking_local_opencv"}else{"center_crop_fallback"}}else{crop},"face_tracked_clips":face_tracked,"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else if crop=="face"{"disabled_for_face_tracking_to_keep_tracking_time_aligned"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Face framing follows anonymous local face-centre tracks when OpenCV is installed; otherwise it uses a centre crop. Silence removal is disabled in face mode so the tracking timeline remains synchronized. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
