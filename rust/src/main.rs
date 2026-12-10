@@ -8,6 +8,10 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(name = "purffle-engine", version = VERSION, about = "Purffle high-performance Rust engine")]
 struct Cli {
+    #[arg(long,global=true,help="Load configuration from this environment file")]
+    env_file:Option<PathBuf>,
+    #[arg(short='v',long,global=true,help="Enable debug logging")]
+    verbose:bool,
     #[command(subcommand)]
     command: CommandKind,
 }
@@ -157,12 +161,14 @@ fn doctor(config: &EngineConfig, as_json: bool) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    dotenvy::dotenv().ok();
+    let cli=Cli::parse();
+    if let Some(path)=cli.env_file.as_ref(){dotenvy::from_path_override(path).context("could not load --env-file")?;}else{dotenvy::dotenv().ok();}
+    let default_filter=if cli.verbose{"debug"}else{"info"};
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter)))
         .init();
 
-    match Cli::parse().command {
+    match cli.command {
         CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, voice_b, grade } => {
             let script_value=if let Some(path)=script{Some(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path)?)?)}else{None};
             for _ in 0..count.clamp(1,20){
