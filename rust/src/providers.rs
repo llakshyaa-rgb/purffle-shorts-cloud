@@ -104,7 +104,8 @@ impl ProviderClient {
         let response=self.client.post(url).header(AUTHORIZATION,format!("Bearer {api_key}"))
             .header(CONTENT_TYPE,"application/json").json(&payload).send().await.context("provider request failed")?;
         let status=response.status();
-        let body:Value=response.json().await.context("provider returned invalid JSON")?;
+        let raw=response.text().await.context("provider response body could not be read")?;
+        let body:Value=serde_json::from_str(&raw).unwrap_or_else(|_|json!({"message":raw}));
         if !status.is_success(){
             let message=body.get("error").and_then(|e|e.get("message")).and_then(Value::as_str)
                 .or_else(||body.get("message").and_then(Value::as_str)).unwrap_or("unknown provider error");
@@ -241,7 +242,8 @@ impl ProviderClient {
                     "temperature":temperature,"max_tokens":max_tokens}))
                 .send().await.context("Anthropic request failed")?;
             let status=response.status();
-            let body:Value=response.json().await.context("Anthropic returned invalid JSON")?;
+            let raw=response.text().await.context("Anthropic response body could not be read")?;
+            let body:Value=serde_json::from_str(&raw).unwrap_or_else(|_|json!({"message":raw}));
             if !status.is_success() {
                 let message=body.pointer("/error/message").and_then(Value::as_str).unwrap_or("unknown Anthropic error");
                 anyhow::bail!("Anthropic HTTP {status}: {message}");
@@ -260,7 +262,8 @@ impl ProviderClient {
                 .json(&json!({"model":provider.model,"input":input,"reasoning":{"effort":"low"},
                     "max_output_tokens":max_tokens.max(512),"store":false}))
                 .send().await.context("Cloudflare GPT-OSS Responses request failed")?;
-            let status=response.status();let body:Value=response.json().await.context("Cloudflare GPT-OSS returned invalid JSON")?;
+            let status=response.status();let raw=response.text().await.context("Cloudflare GPT-OSS response body could not be read")?;
+            let body:Value=serde_json::from_str(&raw).unwrap_or_else(|_|json!({"message":raw}));
             if !status.is_success(){
                 let message=body.pointer("/error/message").and_then(Value::as_str).unwrap_or("unknown Cloudflare Responses error");
                 anyhow::bail!("Cloudflare GPT-OSS HTTP {status}: {message}");
