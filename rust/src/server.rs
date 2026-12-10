@@ -1387,7 +1387,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    grade:body.get("grade").and_then(Value::as_str).or_else(||config.string("COLOR_GRADE")).unwrap_or("").into(),ken_burns:config.boolean("KEN_BURNS"),
    title:if config.boolean("HOOK_OVERLAY"){Some(script.title.clone())}else{None},
    watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
-   progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
+   progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,voice_enhance:config.boolean("VOICE_ENHANCE"),
    music_ducking:config.boolean("MUSIC_DUCKING"),overlays,
    background_path:background_video.clone(),background_layout:"full".into(),
    encoder:config.string("VIDEO_ENCODER").unwrap_or("libx264").into(),preset:config.string("PRESET").unwrap_or("veryfast").into()};
