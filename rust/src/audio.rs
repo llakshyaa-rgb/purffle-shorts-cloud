@@ -103,6 +103,34 @@ impl SpeechEngine {
     }
 
 
+    /// Match the Python production voice fallback chain without masking cancellation.
+    pub async fn synthesize_with_fallback(&self,req:SpeechRequest,out_dir:&Path,alternate_voice:Option<&str>)->Result<SpeechResult>{
+        let primary=if req.engine.trim().is_empty(){self.config.string("TTS_ENGINE").unwrap_or("edge").to_owned()}else{req.engine.clone()};
+        let mut attempts=vec![req.clone()];
+        if primary=="edge"{
+            if let Some(voice)=alternate_voice.filter(|v|!v.trim().is_empty()&&*v!=req.voice){
+                let mut alternate=req.clone();alternate.engine="edge".into();alternate.voice=voice.to_owned();attempts.push(alternate);
+            }
+        }else{
+            let mut edge=req.clone();edge.engine="edge".into();edge.voice.clear();attempts.push(edge);
+        }
+        if self.config.boolean("OFFLINE"){
+            let mut system=req.clone();system.engine="system".into();system.voice.clear();attempts.push(system);
+            let mut silent=req.clone();silent.engine="silent".into();silent.voice.clear();attempts.push(silent);
+        }
+        let mut last_error=None;
+        for (index,attempt) in attempts.into_iter().enumerate(){
+            match self.synthesize(attempt.clone(),out_dir).await{
+                Ok(result)=>return Ok(result),
+                Err(error)=>{
+                    tracing::warn!("Voice engine '{}' attempt {} failed: {error:#}",attempt.engine,index+1);
+                    last_error=Some(error);
+                }
+            }
+        }
+        Err(last_error.unwrap_or_else(||anyhow::anyhow!("No speech engine was available")))
+    }
+
     async fn python_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
         let wav=path.with_extension("wav");
         let model=self.config.string("TTS_MODEL").unwrap_or("");
@@ -321,7 +349,7 @@ asyncio.run(main())"#;
         let mut line_index=0usize;
         for scene in &script.scenes {
             if !scene.narration.trim().is_empty() {
-                let part=self.synthesize(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir).await?;
+                let part=self.synthesize_with_fallback(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
                 for mut word in part.words{word.speaker="A".into();word.start+=cursor;word.end+=cursor;words.push(word);}
                 cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
             }
@@ -329,7 +357,7 @@ asyncio.run(main())"#;
                 let speaker=scene.speaker.to_ascii_lowercase();
                 let use_b=speaker.contains('b')||speaker.contains("two")||speaker.contains('2');
                 let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
-                let part=self.synthesize(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir).await?;
+                let part=self.synthesize_with_fallback(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
                 for mut word in part.words{word.speaker=if use_b{"B".into()}else{"A".into()};word.start+=cursor;word.end+=cursor;words.push(word);}
                 cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
             }
