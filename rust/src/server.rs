@@ -403,8 +403,8 @@ fn ass_timestamp(seconds:f64)->String{
 fn ass_escape(text:&str)->String{
  text.replace('\\',"\\\\").replace('{',"\\{").replace('}',"\\}").replace('\n'," ")
 }
-fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32)->String{
- let style=config.string("CAPTION_STYLE").unwrap_or("bold").to_ascii_lowercase();
+fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32,style_override:Option<&str>,position_override:Option<&str>)->String{
+ let style=style_override.unwrap_or_else(||config.string("CAPTION_STYLE").unwrap_or("bold")).to_ascii_lowercase();
  let max_words=config.number("CAPTION_MAX_WORDS").unwrap_or(4.0).clamp(1.0,12.0) as usize;
  let uppercase=config.boolean("CAPTION_UPPERCASE");
  let (primary,secondary,outline,back,border,outline_w,shadow)=match style.as_str(){
@@ -414,7 +414,7 @@ fn captions_ass(words:&[crate::timing::Word],config:&EngineConfig,height:u32)->S
   "minimal"=>("&H00FFFFFF","&H00FFE11A","&H00000000","&H00000000",1,0,0),
   _=>("&H00FFFFFF","&H0000E1FF","&H00000000","&H64000000",1,4,2)
  };
- let alignment=match config.string("CAPTION_POSITION").unwrap_or("lower").to_ascii_lowercase().as_str(){"upper"=>8,"center"=>5,"top"=>8,_=>2};
+ let alignment=match position_override.unwrap_or_else(||config.string("CAPTION_POSITION").unwrap_or("lower")).to_ascii_lowercase().as_str(){"upper"=>8,"center"=>5,"top"=>8,_=>2};
  let fontsize=config.number("CAPTION_FONTSIZE").filter(|v|*v>0.0).unwrap_or((height as f64/25.0).clamp(34.0,88.0)) as u32;
  let font=config.string("CAPTION_FONT").filter(|v|!v.trim().is_empty()).unwrap_or("Anton");
  let margin=if alignment==8{180}else if alignment==5{0}else{250};
@@ -645,7 +645,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect,camera});
       }
       if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
-      let (default_w,default_h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+      let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
+      let (default_w,default_h)=crate::config::parse_resolution(resolution);
       let (w,h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
        "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
        "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(default_w,default_h)
@@ -655,7 +656,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let _=tokio::fs::create_dir_all(&out_dir).await;
       let output=out_dir.join("video.mp4");
       let subtitle_path=out_dir.join("captions.ass");
-      let subtitle_text=captions_ass(&audio.words,&config,h);
+      let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str));
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
@@ -664,18 +665,20 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       }else{None};
       let mut scene_starts=Vec::new();let mut cursor=0.0;for scene in &scenes{scene_starts.push(cursor);cursor+=scene.duration;}
       let sfx_file=out_dir.join("sound-design.wav");
-      let sfx_path=crate::sfx::build(&scene_starts,cursor,&sfx_file,config.boolean("SOUND_EFFECTS"),config.number("SFX_VOLUME").unwrap_or(0.75)).await.ok().flatten();
+      let sound_effects=body.get("sound_effects").and_then(Value::as_bool).unwrap_or(config.boolean("SOUND_EFFECTS"));
+      let sfx_path=crate::sfx::build(&scene_starts,cursor,&sfx_file,sound_effects,config.number("SFX_VOLUME").unwrap_or(0.75)).await.ok().flatten();
       let mut overlays:Vec<RenderOverlay>=serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
+      if body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false){overlays.retain(|overlay|overlay.kind!="emoji");}
       if let Some(cta)=config.string("END_CTA").filter(|v|!v.trim().is_empty()){
        let total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
        overlays.push(RenderOverlay{kind:"callout".into(),text:cta.to_owned(),secondary:String::new(),body:String::new(),
         start:(total-2.2).max(0.0),duration:2.0,position:"bottom".into(),accent:"#172033".into()});
       }
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
-       fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
+       fps:body.get("fps").and_then(Value::as_u64).map(|v|v.clamp(12,60) as u32).unwrap_or(config.number("FPS").unwrap_or(30.0) as u32),crf:config.number("CRF").unwrap_or(21.0) as u32,
        subtitles,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
        sfx_path,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
-       transition:config.string("TRANSITION").unwrap_or("random").into(),transition_seconds:config.number("TRANSITION_SECONDS").unwrap_or(0.35),
+       transition:body.get("transition").and_then(Value::as_str).or_else(||config.string("TRANSITION")).unwrap_or("random").into(),transition_seconds:body.get("transition_seconds").and_then(Value::as_f64).unwrap_or(config.number("TRANSITION_SECONDS").unwrap_or(0.35)),
        grade:body.get("grade").and_then(Value::as_str).or_else(||config.string("COLOR_GRADE")).unwrap_or("").into(),
        ken_burns:config.boolean("KEN_BURNS"),title:if config.boolean("HOOK_OVERLAY"){Some(project.script.title.clone())}else{None},
        watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
@@ -1188,7 +1191,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   }
   let out=folder.join("video.mp4");
   let subtitle_path=folder.join("captions.ass");
-  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1);
+  let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None);
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));

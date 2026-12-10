@@ -64,7 +64,7 @@ enum CommandKind {
         json: bool,
     },
     /// Generate one video through the running Studio service.
-    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] grade:Option<String> },
+    Make { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long)] script:Option<PathBuf>, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String, #[arg(long,default_value_t=1)] count:usize, #[arg(long)] also_lang:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_review:bool, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] grade:Option<String>, #[arg(long)] caption_style:Option<String>, #[arg(long)] caption_position:Option<String>, #[arg(long)] transition:Option<String>, #[arg(long)] resolution:Option<String>, #[arg(long)] fps:Option<u32>, #[arg(long)] no_sfx:bool, #[arg(long)] no_emoji:bool },
     /// Render a local no-key demo video with procedural visuals and silent narration.
     Demo { #[arg(long,default_value="A short visual tour of curiosity")] topic:String, #[arg(long,default_value="explainer")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Draft a script without rendering.
@@ -169,12 +169,14 @@ async fn main() -> Result<()> {
         .init();
 
     match cli.command {
-        CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, voice_b, grade } => {
+        CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, voice_b, grade, caption_style, caption_position, transition, resolution, fps, no_sfx, no_emoji } => {
             let script_value=if let Some(path)=script{Some(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path)?)?)}else{None};
             for _ in 0..count.clamp(1,20){
                 let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"script":script_value,
                     "style":style,"language":language,"duration":duration,"aspect":aspect,"music":!no_music,
-                    "no_review":no_review,"tts":tts,"voice":voice,"voice_b":voice_b,"grade":grade})).await?;
+                    "no_review":no_review,"tts":tts,"voice":voice,"voice_b":voice_b,"grade":grade,
+                    "caption_style":caption_style,"caption_position":caption_position,"transition":transition,"resolution":resolution,"fps":fps,
+                    "sound_effects":!no_sfx,"no_emoji":no_emoji})).await?;
                 if let Some(id)=value["id"].as_i64(){
                     if let Some(languages)=also_lang.as_deref(){
                         for lang in languages.split(',').map(str::trim).filter(|v|!v.is_empty()){
