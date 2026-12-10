@@ -87,7 +87,7 @@ impl SpeechEngine {
         // model weights or blocks synthesis when the optional dependency is absent.
         let provider_words = aligned_words.filter(|v|!v.is_empty());
         let local_words = if provider_words.is_none() && engine != "silent" {
-            align_audio_words(&path, &language, &self.config).await
+            align_audio_words(&path, &language, &req.text, &self.config).await
         } else { None };
         let words = provider_words.or(local_words).unwrap_or_else(||estimate_timings(&tokens, duration, 0.02, 0.04));
         if self.config.boolean("VOICE_CACHE") {
@@ -319,36 +319,65 @@ asyncio.run(main())"#;
 
 /// Optional true audio-to-text forced alignment for providers that do not return
 /// word timestamps. Requires whisper_timestamped plus an existing local model file.
-async fn align_audio_words(path:&Path, language:&str, config:&EngineConfig)->Option<Vec<Word>> {
-    let enabled=std::env::var("WORD_ALIGNMENT").ok()
-        .map(|v|!matches!(v.to_ascii_lowercase().as_str(),"0"|"false"|"off"|"no"))
-        .unwrap_or(true);
-    if !enabled { return None; }
-    let model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty())?;
-    if !Path::new(model).is_file() { return None; }
+async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineConfig)->Option<Vec<Word>> {
+    let mode=config.string("ALIGN").unwrap_or("auto").to_ascii_lowercase();
+    if matches!(mode.as_str(),"none"|"off"|"false"|"0"){return None;}
+    let configured=config.string("WHISPER_MODEL").unwrap_or("auto");
+    let model=if configured=="auto"{"small"}else{configured};
+    let local_model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty()).unwrap_or("");
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
+    // Match Python's alignment preference: faster-whisper with word timestamps first,
+    // then whisper_timestamped when a local OpenAI-Whisper model was explicitly supplied.
+    // faster-whisper manages its normal model cache and downloads the selected model
+    // on first use, just as the Python implementation does.
     let script=r#"import json,sys
-audio,model,language=sys.argv[1:]
+audio,model,language,prompt,local_model=sys.argv[1:]
+language=language.split("-")[0] or None
+words=[]
 try:
- import whisper, whisper_timestamped
- m=whisper.load_model(model,device="cpu")
- result=whisper_timestamped.transcribe(m,audio,language=language.split("-")[0] or None,verbose=False)
- words=[]
- for seg in result.get("segments",[]):
-  for item in seg.get("words",[]):
-   text=str(item.get("text","")).strip()
-   start=float(item.get("start",0)); end=float(item.get("end",start))
-   if text and end>start:
-    words.append({"text":text,"start":start,"end":end,"speaker":"A"})
- print(json.dumps(words,ensure_ascii=False))
-except Exception:
- print("[]")
+ from faster_whisper import WhisperModel
+ import ctranslate2
+ cuda=ctranslate2.get_cuda_device_count()>0
+ name=model
+ m=WhisperModel(name,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8")
+ segments,_=m.transcribe(audio,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
+ for seg in segments:
+  for item in (seg.words or []):
+   value=(item.word or "").strip()
+   start=float(item.start); end=float(item.end)
+   if value and end>start: words.append({"text":value,"start":start,"end":end,"speaker":"A"})
+except Exception as first_error:
+ if local_model:
+  try:
+   import whisper,whisper_timestamped
+   m=whisper.load_model(local_model,device="cpu")
+   result=whisper_timestamped.transcribe(m,audio,language=language,verbose=False)
+   for seg in result.get("segments",[]):
+    for item in seg.get("words",[]):
+     value=str(item.get("text","")).strip()
+     start=float(item.get("start",0)); end=float(item.get("end",start))
+     if value and end>start: words.append({"text":value,"start":start,"end":end,"speaker":"A"})
+  except Exception:
+   pass
+print(json.dumps(words,ensure_ascii=False))
 "#;
-    let output=Command::new(python).arg("-c").arg(script)
-        .arg(path).arg(model).arg(language).output().await.ok()?;
-    if !output.status.success(){return None;}
-    let words=serde_json::from_slice::<Vec<Word>>(&output.stdout).ok()?;
-    if words.is_empty(){None}else{Some(words)}
+    let run=async{
+        let mut last=None;
+        for executable in [python.as_str(),"python"]{
+            if last.as_deref()==Some(executable){continue;}
+            match Command::new(executable).arg("-c").arg(script).arg(path).arg(model)
+                .arg(language).arg(text).arg(local_model).output().await{
+                Ok(output)=>{
+                    if !output.status.success(){return None;}
+                    let words=serde_json::from_slice::<Vec<Word>>(&output.stdout).ok()?;
+                    return if words.is_empty(){None}else{Some(words)};
+                }
+                Err(_)=>last=Some(executable.to_owned()),
+            }
+        }
+        None
+    };
+    tokio::time::timeout(Duration::from_secs(240),run).await.ok().flatten()
 }
 
 async fn prune_voice_cache(directory:&Path,keep:usize)->Result<()>{
