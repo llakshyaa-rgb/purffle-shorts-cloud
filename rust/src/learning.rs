@@ -102,17 +102,17 @@ pub fn read(history:&History)->Value{
  let mut evidence=report.get("notes").and_then(Value::as_str).unwrap_or("").to_owned();
  if let Some(styles)=report.get("styles").and_then(Value::as_array){
   let rows=styles.iter().filter_map(|v|Some(format!("{}: {} mature videos, median {} views",v["style"].as_str()?,v["videos"].as_u64().unwrap_or(0),v["median_views"].as_f64().unwrap_or(0.0).round() as u64))).collect::<Vec<_>>();
-  if !rows.is_empty(){evidence.push_str("\\nFormat evidence: ");evidence.push_str(&rows.join("; "));}
+  if !rows.is_empty(){evidence.push_str("\nFormat evidence: ");evidence.push_str(&rows.join("; "));}
  }
  if let Some(topics)=report.get("topics").and_then(Value::as_array){
   let rows=topics.iter().filter_map(|v|Some(format!("{} ({} videos, median {} views)",v["topic"].as_str()?,v["videos"].as_u64().unwrap_or(0),v["median_views"].as_f64().unwrap_or(0.0).round() as u64))).collect::<Vec<_>>();
-  if !rows.is_empty(){evidence.push_str("\\nRepeated topic evidence: ");evidence.push_str(&rows.join("; "));}
+  if !rows.is_empty(){evidence.push_str("\nRepeated topic evidence: ");evidence.push_str(&rows.join("; "));}
  }
  for (label,key) in [("Higher performers","higher_performers"),("Lower performers","lower_performers")]{
   if let Some(items)=report.get(key).and_then(Value::as_array){
-   if !items.is_empty(){evidence.push_str(&format!("\\n{label} (examples, not templates):"));
+   if !items.is_empty(){evidence.push_str(&format!("\n{label} (examples, not templates):"));
     for item in items.iter().take(5){
-     evidence.push_str(&format!("\\n- {} | topic {} | format {} | {} views | retention {}% | opening: {} | ending: {}",
+     evidence.push_str(&format!("\n- {} | topic {} | format {} | {} views | retention {}% | opening: {} | ending: {}",
       item["title"].as_str().unwrap_or("untitled"),item["topic"].as_str().unwrap_or("unknown"),item["style"].as_str().unwrap_or("unknown"),
       item["views"].as_u64().unwrap_or(0),item["average_view_percentage"].as_f64().map(|v|format!("{v:.1}")).unwrap_or_else(||"unavailable".into()),
       item.pointer("/creative/hook").and_then(Value::as_str).unwrap_or("unavailable"),
@@ -120,14 +120,14 @@ pub fn read(history:&History)->Value{
      for (label,key) in [("visual queries","visual_queries"),("visual prompts","visual_prompts")]{
       if let Some(values)=item.pointer(&format!("/creative/{key}")).and_then(Value::as_array){
        let snippets=values.iter().filter_map(Value::as_str).take(4).collect::<Vec<_>>();
-       if !snippets.is_empty(){evidence.push_str(&format!("\\n  {label}: {}",snippets.join("; ")));}
+       if !snippets.is_empty(){evidence.push_str(&format!("\n  {label}: {}",snippets.join("; ")));}
       }
      }
     }
    }
   }
  }
- let prompt_notes=[evidence.trim(),manual.trim()].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("\\n\\n");
+ let prompt_notes=[evidence.trim(),manual.trim()].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("\n\n");
  json!({"report":report,"notes":report.get("notes").and_then(Value::as_str).unwrap_or(""),
   "manual_notes":manual,"prompt_notes":prompt_notes})
 }
