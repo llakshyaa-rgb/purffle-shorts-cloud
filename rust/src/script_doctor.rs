@@ -22,6 +22,24 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  }
  let total=script.narration_text().split_whitespace().count();
  let expected=(target_seconds.max(1) as f64*3.8).round() as usize;
+ let scene_cap=match script.style.as_str(){"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
+ let ideal=match script.style.as_str(){"longform"=>(target_seconds as f64/8.0).round() as usize,"chat"=>(target_seconds as f64/2.8).round() as usize,_=>(target_seconds as f64/3.5).round() as usize}.clamp(3,scene_cap);
+ let min_scenes=ideal.saturating_sub(2).max(3);let max_scenes=(ideal+3).min(scene_cap);
+ if script.scenes.len()<min_scenes||script.scenes.len()>max_scenes{
+  out.push(format!("{} scenes for this runtime; about {ideal} distinct visual beats is a useful target, not a hard limit.",script.scenes.len()));
+ }
+ if script.style=="chat"&&script.scenes.iter().any(|s|s.narration.split_whitespace().count().max(s.dialogue.split_whitespace().count())>18){
+  out.push("A chat message exceeds the 18-word guideline; split it into natural messages where useful.".into());
+ }
+ if script.style=="dialogue"&&script.scenes.windows(2).any(|pair|pair[0].speaker==pair[1].speaker){
+  out.push("Dialogue scenes do not alternate speakers consistently; check the conversation turn-taking.".into());
+ }
+ if script.style=="fantasy"&&script.scenes.iter().any(|s|!s.narration.trim().is_empty()){
+  out.push("Character Film contains narration; convert it to visible character dialogue or a silent visual beat.".into());
+ }
+ if script.style=="reddit"&&script.scenes.first().is_some_and(|s|s.narration.split_whitespace().count()>16){
+  out.push("The Reddit-style opening post title exceeds 16 words; shorten the first scene.".into());
+ }
  if expected>0&&total.abs_diff(expected)>expected/4{
   out.push(format!("About {total} spoken words for a {target_seconds}-second video; roughly {expected} is a useful pacing estimate, not a hard limit."));
  }
