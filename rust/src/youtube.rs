@@ -154,11 +154,16 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
  let scheduled=row.get("publish_at").and_then(Value::as_str).filter(|s|!s.is_empty()).map(str::to_owned)
   .or_else(||next_publish_slot(config,history));
  let privacy=if scheduled.is_some(){"private"}else{row.get("privacy").and_then(Value::as_str).or_else(||config.string("PRIVACY")).or_else(||config.string("YT_PRIVACY")).unwrap_or("private")};
- let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":config.boolean("MADE_FOR_KIDS"),"embeddable":true});
+ let script_value=row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
+  .and_then(|raw|serde_json::from_str::<Value>(&raw).ok());
+ let made_for_kids=crate::audience::classify_made_for_kids(
+  row.get("title").and_then(Value::as_str).unwrap_or(""),
+  row.get("description").and_then(Value::as_str).unwrap_or(""),script_value.as_ref()
+ ).unwrap_or_else(||config.boolean("MADE_FOR_KIDS"));
+ let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":made_for_kids,"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
- let localizations=row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
-  .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).and_then(|script|script.get("localizations").cloned())
+ let localizations=script_value.as_ref().and_then(|script|script.get("localizations").cloned())
   .and_then(|items|items.as_array().cloned()).map(|items|{
    let mut out=serde_json::Map::new();
    for item in items{if let (Some(lang),Some(title),Some(description))=(item["language"].as_str(),item["title"].as_str(),item["description"].as_str()){
