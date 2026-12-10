@@ -810,8 +810,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       for (index,scene) in project.script.scenes.iter().enumerate(){
        let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
        let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-       let effect_pool=["cinema_subtle","vivid_subtle","warm_subtle","cool_subtle","teal_subtle","mono_subtle","noir_subtle","bleach_subtle","soft_subtle","crisp_subtle","grain_subtle","dream_subtle","punch_subtle","faded_subtle","sunset_subtle","arctic_subtle","mystery_subtle","comic_subtle","pastel_subtle","neon_subtle","earth_subtle","silver_subtle","bright_subtle","deep_subtle","twilight_subtle","amber_subtle","ice_subtle","dramatic_subtle","natural_subtle"];
-        let effect=if index%4==2{effect_pool[(index+project.script.title.len())%effect_pool.len()].to_owned()}else{String::new()};
+       let effect_pool=crate::effects::library();
+        let effect=if index%4==2&&!effect_pool.is_empty(){
+         effect_pool[(index+project.script.title.len())%effect_pool.len()].id.clone()
+        }else{String::new()};
         scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect,camera});
       }
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
@@ -1256,7 +1258,7 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
   if let Some(idea)=idea {
    body["_idea_id"]=json!(idea.id);
    body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
-   body["style"]=json!(if idea.style.is_empty(){state.config.string("STYLE").unwrap_or("auto")}else{&idea.style});
+   body["style"]=json!(if idea.style.is_empty(){state.config.string("SCRIPT_STYLE").unwrap_or("auto")}else{&idea.style});
    return match enqueue_make(State(state.clone()),Json(body)).await{
     Ok(v)=>Ok(v),
     Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
