@@ -11,6 +11,8 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Added native FFmpeg RGB storyboard analysis and pixel-activity clip ranking as a fallback when transcript-semantic selection is unavailable.
 - Ported the full ten-effect procedural SFX palette and event planner for hooks, scene transitions and chat messages.
 - Fixed Cloudflare image request formats for FLUX.1 Schnell versus FLUX.2 Klein/Dev.
+- Added OpenAI, Pollinations and asynchronous Vivago image providers, with provider-specific cache entries and selected-source fallback ordering.
+- Restored the full Studio `/api/options` contract (styles, languages, aspects, caption styles, grades, transitions, provider readiness, TTS choices, visual sources and background-video choices) and wired visual-mode priorities/source aliases into job creation.
 - Added non-blocking script lint checks and weighted rubric scoring, and included advisory findings in the Script Doctor prompt for generated and supplied scripts.
 - Added core Python-compatible script normalization: accepts string scenes and `image_prompt`, fills missing visual searches/prompts and durations, removes empty scenes, deduplicates tags/hashtags, and merges excess same-speaker scenes.
 
@@ -27,9 +29,9 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Rust `clip_analysis.rs` now also provides native RGB frame sampling and pixel-activity ranking. Still missing: multimodal vision storyboard selection, local OpenCV face/eye/OCR context enrichment for candidate ranking, transcript sentence snapping, richer candidate metadata, filler-aware retiming, piecewise zoom planning, and the full clip batch orchestration/sidecars.
 
 ### Media and visual asset system — major gap
-- Python `media.py` (1,370 lines) includes Pexels/Pixabay/Commons search, source-specific ranking and relevance checks, adaptive search queries, media reuse/avoidance, local assets, image-generation providers (including Cloudflare routing), image prompt construction, character rendering, and a multi-scene visual orchestration layer.
-- Rust `media.rs` is currently a compact stock-search/download adapter. `image_router.rs` only selects a model/complexity route; it is not by itself a full replacement for Python's visual router.
-- Rust generation has some stock/Cloudflare/local-art paths, but the complete Python source set, provider fallbacks, prompt construction, relevance gates, adaptive reuse, local visual-library selection and multi-scene orchestration still require parity work.
+- Python `media.py` (1,370 lines) includes Pexels/Pixabay/Commons search, source-specific ranking and relevance checks, adaptive search queries, media reuse/avoidance, local assets, OpenAI/Pollinations/Vivago/Cloudflare image generation, image prompt construction, character rendering, and a multi-scene visual orchestration layer.
+- Rust `media.rs` remains a compact stock-search/download adapter. `image_router.rs` selects a model/complexity route.
+- Rust generation now has stock, Cloudflare FLUX, OpenAI, Pollinations, Vivago and local Pillow asset paths, plus source priority and cache fallbacks. Remaining: exact provider-specific request/response parity (including reference-image/edit support), Python's relevance scoring and adaptive query construction, full visual diversity/reuse rules, and multi-scene orchestration details.
 - Python `asset_library.py` and `visual_library.py` do not have dedicated Rust modules. Character-asset bridging exists, but the broader asset-library indexing, metadata, deduplication, persistence and visual-library behaviours are not demonstrated equivalent.
 
 ### Analytics, learning and channel growth
@@ -86,3 +88,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Rust `story.rs` now maps Python's `image_prompt` field to the Rust visual prompt, accepts simple string scenes, drops empty scene entries, fills missing search/visual prompts and default durations, merges excess adjacent same-speaker scenes, and normalizes tag/hashtag lists. This is a core normalization subset, not a complete port of Python's format-specific cast and emphasis/emoji rules.
 
 - Generation now consumes the learning module's human-readable evidence notes and sample winning/low-performing hooks instead of injecting raw learning JSON into the topic prompt.
+
+- The Rust Studio options endpoint was previously returning only the LLM provider list even though the UI expected the full Python options object. It now returns the expected UI arrays and background library choices; selected visual-source aliases and mode priorities are normalized before generation.
