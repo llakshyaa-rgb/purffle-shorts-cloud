@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
 use tower_http::{trace::TraceLayer, services::ServeDir};
-use crate::{config::EngineConfig, effects, crosspost, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, youtube, VERSION};
+use crate::{config::EngineConfig, effects, crosspost, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,RenderOverlay,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, youtube, VERSION};
 
 #[derive(Clone)]
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History, jobs:JobRegistry }
@@ -612,17 +612,23 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let mut scene_starts=Vec::new();let mut cursor=0.0;for scene in &scenes{scene_starts.push(cursor);cursor+=scene.duration;}
       let sfx_file=out_dir.join("sound-design.wav");
       let sfx_path=crate::sfx::build(&scene_starts,cursor,&sfx_file,config.boolean("SOUND_EFFECTS"),config.number("SFX_VOLUME").unwrap_or(0.75)).await.ok().flatten();
+      let mut overlays:Vec<RenderOverlay>=serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
+      if let Some(cta)=config.string("END_CTA").filter(|v|!v.trim().is_empty()){
+       let total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
+       overlays.push(RenderOverlay{kind:"callout".into(),text:cta.to_owned(),secondary:String::new(),body:String::new(),
+        start:(total-2.2).max(0.0),duration:2.0,position:"bottom".into(),accent:"#172033".into()});
+      }
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
        subtitles,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
        sfx_path,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
        transition:config.string("TRANSITION").unwrap_or("random").into(),transition_seconds:config.number("TRANSITION_SECONDS").unwrap_or(0.35),
        grade:body.get("grade").and_then(Value::as_str).or_else(||config.string("COLOR_GRADE")).unwrap_or("").into(),
-       ken_burns:config.boolean("KEN_BURNS"),title:Some(project.script.title.clone()),
+       ken_burns:config.boolean("KEN_BURNS"),title:if config.boolean("HOOK_OVERLAY"){Some(project.script.title.clone())}else{None},
        watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
        progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
        music_ducking:config.boolean("MUSIC_DUCKING"),
-       overlays:serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default()};
+       overlays};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
       match rendered{
        Ok(result)=>{
