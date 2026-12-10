@@ -7,6 +7,10 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Added `rust/src/learning.rs`: persisted creator-learning snapshot, score calibration, Spearman score correlations, style/topic/publish-hour medians, saved script hook/ending evidence, higher/lower performer examples, and manual notes.
 - Wired the learning snapshot into the Studio learning endpoint and refresh job.
 - Improved YouTube autocomplete keyword selection with locale/region parameters, multi-seed discovery, de-duplication, and subject-word relevance filtering.
+- Added question-led topic discovery across several query starts, with stemming, subject overlap, freshness checks, and sensitive/off-topic filtering.
+- Added native FFmpeg RGB storyboard analysis and pixel-activity clip ranking as a fallback when transcript-semantic selection is unavailable.
+- Ported the full ten-effect procedural SFX palette and event planner for hooks, scene transitions and chat messages.
+- Fixed Cloudflare image request formats for FLUX.1 Schnell versus FLUX.2 Klein/Dev.
 
 ## Remaining parity gaps found
 
@@ -18,7 +22,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 ### Clipper — major gap
 - Python `clipper.py` (1,037 lines) includes native visual-frame feature extraction, native visual moment ranking, visual-context enrichment, prompt-based selection, transcript-aware ranking, scene snapping, filler-word handling, silence keep-ranges, synchronized retiming, zoom/crop planning and clip-batch orchestration.
-- Rust `clip_analysis.rs` currently provides SRT parsing, whisper.cpp transcript extraction, a basic LLM semantic-start selector, and face-follow crop generation. The full native visual-analysis/ranking path and several clip-planning/editing behaviours remain unported or unproven.
+- Rust `clip_analysis.rs` now also provides native RGB frame sampling and pixel-activity ranking. Still missing: multimodal vision storyboard selection, local OpenCV face/eye/OCR context enrichment for candidate ranking, transcript sentence snapping, richer candidate metadata, filler-aware retiming, piecewise zoom planning, and the full clip batch orchestration/sidecars.
 
 ### Media and visual asset system — major gap
 - Python `media.py` (1,370 lines) includes Pexels/Pixabay/Commons search, source-specific ranking and relevance checks, adaptive search queries, media reuse/avoidance, local assets, image-generation providers (including Cloudflare routing), image prompt construction, character rendering, and a multi-scene visual orchestration layer.
@@ -28,12 +32,12 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 ### Analytics, learning and channel growth
 - Python `analytics.py` includes public-stat synchronization, Analytics API average-view metrics, evidence-backed insights, Thompson-sampling format selection, Spearman calibration, timezone-aware publish-hour analysis, creative evidence extraction, and channel/YPP growth metrics.
-- The new Rust learning module adds local calibration and script evidence, but Rust still needs parity for Thompson-sampling style choice, richer creative evidence and recommendations, live growth/YPP metrics, and the complete optional Analytics API refresh lifecycle.
+- The new Rust learning module adds local calibration, style/topic/hour medians, saved script hook/ending evidence, manual notes and higher/lower performer examples. Still missing: Thompson-sampling style choice, richer creative recommendations, full mature-video evidence rules, live growth/YPP metrics, and the complete optional Analytics API refresh lifecycle.
 - Rust's existing `analytics.rs` report remains materially smaller than Python's full analytics module.
 
 ### SEO and topic discovery
-- Rust autocomplete relevance and locale handling were improved in this audit.
-- Remaining: Python's full `search_phrases` and `question_topics` ranking rules, question-start diversity, stemming/subject overlap, sensitive/off-topic filtering parity, and planner integration.
+- Rust autocomplete relevance and locale handling were improved, and question-led topic discovery now tries several question starts with stemming, subject overlap, freshness checks and sensitive/off-topic filtering.
+- Remaining: Python's full `search_phrases` query expansion/ranking, randomized seed rotation, complete planner integration and exact source fallback semantics.
 - Topic-source coverage includes weighted niche/file/Trends/Wikipedia/Reddit/RSS/YouTube suggestions, but Python's article URL extraction and document parsing/context preparation need a direct behaviour-by-behaviour comparison with the Rust server's URL/file ingestion.
 
 ### Audio and captions
@@ -57,3 +61,16 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - No Rust compiler was available in the editing environment; compilation and runtime success are not claimed.
 - No full pixel comparison, provider smoke test, publishing test, or Android/Termux build has been completed here.
 - Python `main` remains the reference and has not been modified. No GitHub Actions workflows or PRs are part of this migration.
+
+
+## Additional source surfaces reviewed
+
+- Python `script.py` is a 1,478-line script authoring/normalization/review/localization module; Rust `story.rs` is a compact data model and validator. Generation prompts cover some style rules, but script planning, scene-count constraints, format-specific normalization, lint/advisory checks, rubric scoring, payoff enforcement, full review/rewrite loop, translation helpers and metadata localization are not yet proven equivalent.
+- Python `creative_director.py` (601 lines) includes script mutation, editorial passes, animation-style selection, character bible and notes output. Rust `director.rs` currently supplies scene direction and a smaller set of deterministic helpers; those other passes are not fully ported.
+- Python `visual_library.py` (606 lines) has a dedicated generated-visual system for people, wardrobe, environments, illustration, symbols and diagrams. Rust generation can bridge to the Python asset library for local visuals, but no independent Rust visual-library implementation exists; behaviour depends on the optional Python package.
+- Python `narrator.py` creates mascot and callout assets; no direct Rust narrator module exists. Some overlay equivalents exist, but the full asset behaviour is not demonstrated.
+- Python `planner.py` has separate plan prompt and idea-planning functions. Rust has a plan endpoint, but prompt schema, idea scoring, deduplication and persisted queue behaviour need direct comparison.
+- Python `studio.py` has a distinct job/log persistence and worker lifecycle. Rust has its own job registry and Axum API, but full API payload, UI action, filtering, pagination, live log and recovery parity remains unverified.
+- Python `ffmpeg.py` includes capability probing, process cancellation, progress parsing, loudness analysis, stream probing and silence detection. Rust render/process/server paths cover common render/probe/cancel operations, but not every helper has a proven equivalent.
+- Python `utils.py` supplies shared retry, download, cancellation, redaction, slug and narration-cleaning helpers. Rust equivalents are distributed across providers, media, process and generation; retry/backoff and download contracts still need a full comparison.
+- Python `mcp_server.py` exposes more detailed tool schemas and operations than the currently smaller Rust MCP surface. The complete tool-by-tool schema and result contract parity remains open.
