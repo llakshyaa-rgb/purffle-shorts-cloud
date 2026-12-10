@@ -18,6 +18,18 @@ pub struct JobRegistry{
  history:Option<History>,
  stage_started:Arc<Mutex<BTreeMap<u64,(String,Instant)>>>,
 }
+
+fn fallback_stage_seconds(kind:&str,stage:&str)->f64{
+ match (kind,stage){
+  ("make","writing_script")=>22.0,("make","voice")=>28.0,("make","rendering")=>100.0,
+  ("draft","writing_script")=>22.0,
+  ("clip","source")=>8.0,("clip","probe")=>4.0,("clip","analyse_scenes")=>16.0,("clip","rendering")=>70.0,
+  ("plan","research")=>35.0,
+  ("translate","translating_script")=>12.0,("translate","voice")=>26.0,("translate","rendering")=>85.0,
+  ("upload","authorizing")=>4.0,("upload","uploading")=>45.0,
+  _=>0.0
+ }
+}
 impl JobRegistry{
  pub fn new()->Self{Self::with_limit(1)}
  pub fn with_limit(limit:usize)->Self{Self::build(limit,None)}
@@ -94,7 +106,8 @@ impl JobRegistry{
   let index=sequence.iter().position(|v|*v==stage)?;
   let mut seconds=0.0;
   for (offset,name) in sequence.iter().enumerate().skip(index){
-   let average=stages.get(*name)?.get("average_seconds")?.as_f64()?;
+   let learned=stages.get(*name).and_then(|v|v.get("average_seconds")).and_then(Value::as_f64);
+   let average=learned.filter(|v|v.is_finite()&&*v>0.0).unwrap_or_else(||fallback_stage_seconds(kind,name));
    if !average.is_finite()||average<=0.0{continue;}
    let factor=if offset==index{
     let (start,end)=match (kind,stage){
@@ -226,4 +239,16 @@ mod tests{
   let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
  }
 
+
+ #[test]fn cold_start_jobs_get_a_fallback_eta_before_any_stage_samples_exist(){
+  let path=std::env::temp_dir().join(format!("purffle-eta-cold-{}.db",std::process::id()));
+  let history=History::open(&path).unwrap();
+  let registry=JobRegistry::with_history(1,history.clone());
+  let(id,_)=registry.create("make","cold start");
+  registry.update(id,"running",5,"writing_script","writing");
+  let job=registry.get(id).unwrap();
+  assert!(job["eta"].as_u64().unwrap_or(0)>0);
+  drop(registry);drop(history);
+  let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
+ }
 }
