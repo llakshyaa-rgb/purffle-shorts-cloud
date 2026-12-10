@@ -22,4 +22,20 @@ async fn source(n:&str,cfg:&EngineConfig,h:&History,c:&reqwest::Client)->Result<
 "search"=>{let mut ns=cfg.list("NICHES");let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as usize;if !ns.is_empty(){let len=ns.len();ns.rotate_left(seed%len)}for subject in ns.into_iter().take(3){let q=format!("{subject} questions");let v:Value=c.get("https://suggestqueries.google.com/complete/search").query(&[("client","firefox"),("ds","yt"),("q",q.as_str())]).send().await?.error_for_status()?.json().await?;let words=v.get(1).and_then(Value::as_array).cloned().unwrap_or_default().into_iter().filter_map(|x|x.as_str().map(str::to_owned)).filter(|x|crate::seo::usable_phrase(x)).take(8).filter(|x|fresh(h,&format!("search:{x}"))).collect::<Vec<_>>();if let Some(first)=words.first(){let key=format!("search:{first}");let context=format!("YouTube searches about {subject}:\n{}\nAnswer one that fits; ignore unrelated searches.",words.iter().map(|x|format!("- {x}")).collect::<Vec<_>>().join("\n"));return Ok(Some(TopicPick{subject,source:n.into(),key,context,keywords:words}))}}Ok(None)},
 _=>Ok(None)}}
 pub async fn pick(cfg:&EngineConfig,h:&History)->TopicPick{if cfg.boolean("OFFLINE"){return TopicPick{subject:"octopus superpowers".into(),source:"manual".into(),..Default::default()}}let c=match reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).user_agent("PurffleEngine/0.1").build(){Ok(v)=>v,Err(_)=>return niche(cfg,h)};let list=cfg.list("TOPIC_SOURCES");let list=if list.is_empty(){vec!["niche".into()]}else{list};let parsed=list.iter().map(|s|{let mut p=s.splitn(2,':');(p.next().unwrap_or("niche").trim().to_lowercase(),p.next().and_then(|v|v.parse::<f64>().ok()).unwrap_or(1.0).max(0.0))}).collect::<Vec<_>>();let total=parsed.iter().map(|x|x.1).sum::<f64>();let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()%1_000_000_000;let mut target=seed as f64/1_000_000_000.0*total;let mut selected="niche";for (name,w) in &parsed{if *w>0.0{if target<*w{selected=name.as_str();break}target-=*w}}if selected=="niche"{return niche(cfg,h)}match source(selected,cfg,h,&c).await{Ok(Some(v))=>v,Ok(None)=>niche(cfg,h),Err(e)=>{tracing::warn!("Topic source {selected} failed: {e:#}; using niche");niche(cfg,h)}}}
+
+pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
+ let query=query.trim().chars().take(180).collect::<String>();
+ if query.is_empty(){return Vec::new();}
+ let Ok(client)=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).user_agent("PurffleEngine/0.1").build()else{return Vec::new();};
+ let response=client.get("https://suggestqueries.google.com/complete/search")
+  .query(&[("client","firefox"),("ds","yt"),("q",query.as_str())]).send().await;
+ let Ok(response)=response else{return Vec::new();};
+ let Ok(value)=response.json::<Value>().await else{return Vec::new();};
+ let mut seen=std::collections::HashSet::new();
+ value.get(1).and_then(Value::as_array).into_iter().flatten()
+  .filter_map(Value::as_str).map(crate::seo::clean_phrase)
+  .filter(|phrase|crate::seo::usable_phrase(phrase)&&seen.insert(phrase.clone()))
+  .take(cfg.number("SEO_KEYWORD_LIMIT").unwrap_or(8.0).clamp(1.0,15.0) as usize).collect()
+}
+
 #[cfg(test)]mod tests{use super::*;#[test]fn decodes_entities(){assert_eq!(decode("A &amp; B"),"A & B")}#[test]fn strips_html(){assert_eq!(clean("<p>Hello <b>world</b></p>"),"Hello world")}#[test]fn filters_sensitive(){assert!(sensitive().is_match("president died"));assert!(!sensitive().is_match("amazing animal facts"))}}

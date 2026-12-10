@@ -88,9 +88,13 @@ impl GenerationEngine {
              Visual prompts must describe a concrete filmable image, avoid text in image, and maintain a consistent recurring character when relevant. \
              Allocate durations that add up close to the target. Never return markdown fences."
         );
+        let seo_keywords=if self.config.boolean("SEO_ENRICH"){crate::topic::youtube_keywords(&request.prompt,&self.config).await}else{Vec::new()};
+        let user_prompt=if seo_keywords.is_empty(){request.prompt.trim().to_owned()}else{
+            format!("{}\n\n{}",request.prompt.trim(),crate::seo::keyword_block(&seo_keywords))
+        };
         let messages = [
             ChatMessage { role: "system".into(), content: system },
-            ChatMessage { role: "user".into(), content: request.prompt.trim().to_owned() },
+            ChatMessage { role: "user".into(), content: user_prompt },
         ];
         let raw = self.llm.complete(&provider, &messages, self.config.number("LLM_TEMPERATURE").unwrap_or(0.85) as f32, 6000).await?;
         let cleaned = strip_fence(&raw);
@@ -133,6 +137,7 @@ impl GenerationEngine {
         if script.style.trim().is_empty(){script.style=style.to_owned();}
         if script.language.trim().is_empty(){script.language=language.to_owned();}
         if script.topic.trim().is_empty(){script.topic=request.prompt.chars().take(500).collect();}
+        if !seo_keywords.is_empty(){script.extra.insert("seo_keywords".into(),json!(seo_keywords));}
         let localize=self.config.list("LOCALIZE_METADATA");
         if !localize.is_empty(){
             let prompt=format!("Translate only this YouTube title and description into these language codes: {}. Return ONLY JSON {{\"items\":[{{\"language\":\"code\",\"title\":\"translated title\",\"description\":\"translated description\"}}]}}. Preserve names, numbers and factual meaning. Input: {{\"title\":{},\"description\":{}}}",
