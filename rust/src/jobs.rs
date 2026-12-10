@@ -77,13 +77,49 @@ impl JobRegistry{
   let previous=self.stage_started.lock().ok().and_then(|mut map|map.remove(&id));
   if let Some((stage,started))=previous{self.record_stage_sample(&stage,started.elapsed().as_secs_f64());}
  }
+ fn estimate_eta(&self,kind:&str,stage:&str,progress:u8)->Option<u64>{
+  let store=self.history.as_ref()?;
+  let raw=store.get_meta("stage_timing_v1").ok().flatten()?;
+  let data=serde_json::from_str::<Value>(&raw).ok()?;
+  let stages=data.get("stages")?;
+  let sequence:&[&str]=match kind{
+   "make"=>&["writing_script","voice","rendering"],
+   "draft"=>&["writing_script"],
+   "clip"=>&["source","probe","analyse_scenes","rendering"],
+   "plan"=>&["research"],
+   "translate"=>&["translating_script","voice","rendering"],
+   "upload"=>&["authorizing","uploading"],
+   _=>return None
+  };
+  let index=sequence.iter().position(|v|*v==stage)?;
+  let mut seconds=0.0;
+  for (offset,name) in sequence.iter().enumerate().skip(index){
+   let average=stages.get(*name)?.get("average_seconds")?.as_f64()?;
+   if !average.is_finite()||average<=0.0{continue;}
+   let factor=if offset==index{
+    let (start,end)=match (kind,stage){
+     ("make","writing_script")=>(5.0,42.0),("make","voice")=>(42.0,58.0),("make","rendering")=>(58.0,92.0),
+     ("draft","writing_script")=>(5.0,90.0),
+     ("clip","source")=>(5.0,15.0),("clip","probe")=>(15.0,18.0),("clip","analyse_scenes")=>(18.0,20.0),("clip","rendering")=>(20.0,92.0),
+     ("plan","research")=>(10.0,90.0),
+     ("translate","translating_script")=>(8.0,28.0),("translate","voice")=>(32.0,68.0),("translate","rendering")=>(68.0,95.0),
+     ("upload","authorizing")=>(5.0,10.0),("upload","uploading")=>(10.0,95.0),
+     _=>(0.0,100.0)
+    };
+    ((end-progress as f64)/(end-start).max(1.0)).clamp(0.0,1.0)
+   }else{1.0};
+   seconds+=average*factor;
+  }
+  if seconds.is_finite()&&seconds>0.0{Some(seconds.ceil().min(86400.0) as u64)}else{None}
+ }
+
  pub fn subscribe(&self)->broadcast::Receiver<String>{self.events.subscribe()}
  pub fn create(&self,kind:&str,label:&str)->(u64,CancellationToken){self.create_with_input(kind,label,Value::Null)}
  pub fn create_with_input(&self,kind:&str,label:&str,input:Value)->(u64,CancellationToken){
   let id=self.next.fetch_add(1,Ordering::Relaxed);let token=CancellationToken::new();
   if let Ok(mut m)=self.tokens.lock(){m.insert(id,token.clone());}
   if let Ok(mut m)=self.inner.lock(){
-   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":""}));
+   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":"","eta_seconds":null,"eta_updated_at":null}));
    while m.len()>MAX_HISTORY{
     let remove=m.iter().find(|(_,v)|!matches!(v.get("status").and_then(Value::as_str),Some("queued"|"running"|"cancelling"))).map(|(k,_)|*k);
     if let Some(key)=remove{m.remove(&key);}else{break;}
@@ -104,6 +140,11 @@ impl JobRegistry{
   if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
    j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["pct"]=json!(progress.min(100));
    j["stage"]=json!(stage);j["message"]=json!(message);
+   if status=="running"{
+    let kind=j["kind"].as_str().unwrap_or("").to_owned();
+    if let Some(eta)=self.estimate_eta(&kind,stage,progress.min(100)){j["eta_seconds"]=json!(eta);j["eta_updated_at"]=json!(chrono::Utc::now().timestamp());}
+    else{j["eta_seconds"]=Value::Null;}
+   }else{j["eta_seconds"]=Value::Null;}
    if j["started"].is_null()&&status=="running"{j["started"]=json!(chrono::Utc::now().timestamp());}
    if let Some(log)=j["log"].as_array_mut(){log.push(json!(format!("[{progress}%] {stage}: {message}")));if log.len()>200{log.remove(0);}}
   }}
