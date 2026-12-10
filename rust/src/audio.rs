@@ -195,29 +195,33 @@ tts.tts_to_file(**kwargs)
     }
 
     pub async fn synthesize_script(&self, script: &ScriptDocument, out_dir: &Path) -> Result<SpeechResult> {
-        let mut paths = Vec::new();
-        let mut words = Vec::new();
-        let mut cursor = 0.0;
-        for (i, scene) in script.scenes.iter().enumerate() {
-            let text = if scene.dialogue.trim().is_empty() { scene.narration.trim() } else { scene.dialogue.trim() };
-            if text.is_empty() { continue; }
-            let voice = if scene.speaker.to_ascii_lowercase().contains('b') {
-                self.config.string("TTS_VOICE_B").unwrap_or("").to_owned()
-            } else { self.config.string("TTS_VOICE").unwrap_or("").to_owned() };
-            let part = self.synthesize(SpeechRequest {
-                text:text.to_owned(),language:script.language.clone(),voice,engine:String::new(),
-                filename:format!("line-{i:04}"),
-            },out_dir).await?;
-            for mut word in part.words { word.start += cursor; word.end += cursor; words.push(word); }
-            cursor += part.duration + 0.18;
-            paths.push(PathBuf::from(part.audio_path));
+        let mut paths=Vec::new();
+        let mut words=Vec::new();
+        let mut cursor=0.0;
+        let voice_a=self.config.string("TTS_VOICE").unwrap_or("").to_owned();
+        let voice_b=self.config.string("TTS_VOICE_B").unwrap_or("").to_owned();
+        let mut line_index=0usize;
+        for scene in &script.scenes {
+            if !scene.narration.trim().is_empty() {
+                let part=self.synthesize(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:String::new(),filename:format!("line-{line_index:04}")},out_dir).await?;
+                for mut word in part.words{word.start+=cursor;word.end+=cursor;words.push(word);}
+                cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
+            }
+            if !scene.dialogue.trim().is_empty() {
+                let speaker=scene.speaker.to_ascii_lowercase();
+                let use_b=speaker.contains('b')||speaker.contains("two")||speaker.contains('2');
+                let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
+                let part=self.synthesize(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:String::new(),filename:format!("line-{line_index:04}")},out_dir).await?;
+                for mut word in part.words{word.start+=cursor;word.end+=cursor;words.push(word);}
+                cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
+            }
         }
-        anyhow::ensure!(!paths.is_empty(),"script contains no speech");
-        let output = out_dir.join("narration.mp3");
+        anyhow::ensure!(!paths.is_empty(),"script contains no narration or dialogue");
+        let output=out_dir.join("narration.mp3");
         concat_audio(&paths,&output).await?;
-        let duration = probe_duration(&output).await.unwrap_or(cursor);
-        Ok(SpeechResult { audio_path:output.display().to_string(),engine:self.config.string("TTS_ENGINE").unwrap_or("edge").into(),
-            voice:self.config.string("TTS_VOICE").unwrap_or("").into(),duration,words })
+        let duration=probe_duration(&output).await.unwrap_or(cursor);
+        Ok(SpeechResult{audio_path:output.display().to_string(),engine:self.config.string("TTS_ENGINE").unwrap_or("edge").into(),
+            voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words})
     }
 }
 

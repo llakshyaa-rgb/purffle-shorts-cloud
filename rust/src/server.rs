@@ -489,7 +489,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       }
       jobs.update(id,"running",42,"voice","Generating narration");
       let audio_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
-      let has_speaker_turns=project.script.scenes.iter().any(|scene|!scene.dialogue.trim().is_empty()&&!scene.speaker.trim().is_empty());
+      let has_speaker_turns=project.script.scenes.iter().any(|scene|!scene.dialogue.trim().is_empty());
       let audio_result=tokio::select!{
        _ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
        result=async {
@@ -512,7 +512,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let mut scenes=Vec::new();
       let shot_plan=director::direct(&project.script);
       for (index,scene) in project.script.scenes.iter().enumerate(){
-       let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1).or_else(||project.visuals.first()) else {continue;};
+       let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
        let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
        scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect:String::new(),camera});
       }
