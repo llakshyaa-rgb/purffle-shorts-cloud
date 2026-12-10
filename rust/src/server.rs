@@ -504,7 +504,7 @@ async fn provider_list(State(state):State<AppState>)->Json<Value>{
   "grades":["none","vivid","cinematic","warm","cool","bw","manga"],
   "transitions":["random","none","fade","smoothleft","smoothup","slideleft","slideup","circleopen","wipeleft","zoomin","dissolve","radial","hblur","fadeblack","squeezeh"],
   "providers":presets,"tts":["edge","openai","elevenlabs","kokoro","coqui","system"],
-  "visuals":["pexels","pixabay","commons","local","pollinations","openai-images","cloudflare","vivago"],
+  "visuals":["pexels","pixabay","commons","local","pollinations","openai-images","cloudflare"],
   "backgrounds":background_options(&state.config),"configured":ready}))
 }
 async fn effect_list()->Json<Value>{Json(json!({"count":120,"effects":effects::library()}))}
@@ -815,8 +815,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    let priorities:&[&str]=match visual_mode{
     "ai"=>&["pollinations","openai","cloudflare","pexels","pixabay","commons","local"],
     "local"=>&["local","pexels","pixabay","commons","pollinations","openai","cloudflare"],
-    "mixed"=>&["pexels","pixabay","commons","pollinations","openai","vivago","cloudflare","local"],
-    _=>&["pexels","pixabay","commons","local","pollinations","openai","vivago","cloudflare"]
+    "mixed"=>&["pexels","pixabay","commons","pollinations","openai","cloudflare","local"],
+    _=>&["pexels","pixabay","commons","local","pollinations","openai","cloudflare"]
    };
    visual_sources.sort_by_key(|source|priorities.iter().position(|v|*v==source).unwrap_or(usize::MAX));
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids:avoid_media_ids.clone(),offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
