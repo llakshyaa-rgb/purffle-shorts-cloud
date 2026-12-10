@@ -253,7 +253,7 @@ asyncio.run(main())"#;
                 let speaker=scene.speaker.to_ascii_lowercase();
                 let use_b=speaker.contains('b')||speaker.contains("two")||speaker.contains('2');
                 let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
-                let part=self.synthesize(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:String::new(),filename:format!("line-{line_index:04}")},out_dir).await?;
+                let part=self.synthesize(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir).await?;
                 for mut word in part.words{word.start+=cursor;word.end+=cursor;words.push(word);}
                 cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
             }
