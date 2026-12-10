@@ -98,15 +98,18 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
 /// Return an FFmpeg crop/scale chain that follows the largest detected face through a clip.
 /// Detection is local and anonymous (centre points only); it never stores face images or identities.
 /// OpenCV is optional: None means the caller should keep its normal centre-crop fallback.
-pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_h:u32)->Result<Option<String>>{
+pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_h:u32,cache_dir:&Path)->Result<Option<String>>{
  let probe=Command::new("ffprobe").args(["-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","csv=p=0:s=x"]).arg(source).output().await;
  let Ok(probe)=probe else{return Ok(None);};
  if !probe.status.success(){return Ok(None);}
  let dimensions=String::from_utf8_lossy(&probe.stdout);
  let Some((sw,sh))=dimensions.trim().split_once('x').and_then(|(w,h)|Some((w.parse::<u32>().ok()?,h.parse::<u32>().ok()?)))else{return Ok(None);};
  if sw==0||sh==0{return Ok(None);}
- let py=r#"import cv2,json,sys
-path,start,duration=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
+ let model_dir=cache_dir.join("models");
+ tokio::fs::create_dir_all(&model_dir).await?;
+ let yunet=model_dir.join("face_detection_yunet_2023mar.onnx");
+ let py=r#"import cv2,json,sys,os,urllib.request
+path,start,duration,yunet=sys.argv[1],float(sys.argv[2]),float(sys.argv[3]),sys.argv[4]
 cap=cv2.VideoCapture(path)
 if not cap.isOpened(): print("[]"); raise SystemExit(0)
 # Prefer MediaPipe's neural detector when installed; retain OpenCV Haar as a
@@ -156,7 +159,7 @@ print(json.dumps(samples))
 "#;
  let mut centres:Vec<(f64,f64)>=Vec::new();
  for python in ["python3","python"]{
-  let result=Command::new(python).arg("-c").arg(py).arg(source).arg(format!("{start:.3}")).arg(format!("{duration:.3}")).output().await;
+  let result=Command::new(python).arg("-c").arg(py).arg(source).arg(format!("{start:.3}")).arg(format!("{duration:.3}")).arg(&yunet).output().await;
   if let Ok(output)=result{
    if output.status.success(){
     if let Ok(rows)=serde_json::from_slice::<Vec<Vec<f64>>>(&output.stdout){
