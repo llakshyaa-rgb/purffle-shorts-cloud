@@ -1,36 +1,37 @@
-# Purffle Rust Engine
+# Purffle Rust engine
 
-The Rust rewrite lives in this directory on the isolated `rust-rewrite` branch. The production Python application on `main` is untouched and remains the compatibility reference while the rewrite is completed.
+The Rust Studio runs as a separate engine and does not replace the Python app on main.
 
-## Current Rust subsystems
+## YouTube connection
 
-- Async runtime, bounded jobs, shared HTTP client and external process adapter.
-- Runtime settings snapshot with production defaults and legacy environment aliases.
-- LLM provider registry/resolution, including native Anthropic Messages requests.
-- SQLite history, queue, approvals, analytics fields and de-duplication.
-- Story validation, narration timing, scene/shot timing and SRT captions.
-- Cloudflare FLUX model routing, content cache, effects presets and notifications.
+1. In Google Cloud, enable YouTube Data API v3 and YouTube Analytics API.
+2. Create an OAuth client of type Desktop app and save its JSON beside the directory from which you start the Rust engine as credentials.json (or set GOOGLE_CLIENT_SECRETS_FILE).
+3. Start the engine and open Studio. In Channel, choose Connect YouTube and finish Google's sign-in in the new tab. Keep the engine running while Google redirects to http://127.0.0.1:8766/oauth/youtube/callback.
+4. The refresh token is stored in token.json with owner-only permissions on Unix. .gitignore already excludes both OAuth files; never commit or share them.
 
-This is not yet feature-complete. See [MIGRATION_STATUS.md](MIGRATION_STATUS.md) for the explicit parity checklist. Do not switch your installed Purffle app to this engine yet.
+The OAuth flow requests upload, channel-read, Analytics-read, and caption-management scopes. Reconnect from Studio after enabling a new Google API or changing requested permissions. YT_TOKEN_FILE and GOOGLE_CLIENT_SECRETS_FILE can point to alternate paths.
 
-## Build and test locally (Termux or desktop)
+Publishing uses the configured PUBLISH_TO, YT_PRIVACY, MADE_FOR_KIDS, SYNTHETIC_MEDIA, PLAYLIST_ID, UPLOAD_CAPTIONS, and YT_DAILY_LIMIT settings. Scheduled YouTube videos are uploaded as private with publishAt; YouTube schedules must be at least 15 minutes ahead. A scheduled video is automatically submitted after it is approved in Studio.
 
-Install Rust and the native build prerequisites for your platform, then run:
+## Other networks
 
-```sh
-cd rust
-cargo fmt --check
-cargo check
-cargo test
-cargo build --release
-./target/release/purffle-engine doctor
-./target/release/purffle-engine serve
-```
+- Instagram direct: set PUBLISH_TO=youtube,instagram, INSTAGRAM_USER_ID, and INSTAGRAM_ACCESS_TOKEN from a Meta app with the required Instagram publishing permission. Direct Instagram publishing is immediate; the direct API cannot honor a future scheduled time.
+- Upload-Post relay: set UPLOAD_POST_API_KEY and UPLOAD_POST_USER, then include the networks you connected in PUBLISH_TO, for example youtube,tiktok,instagram,facebook,threads,x,linkedin,bluesky,pinterest. The relay reports each network independently. Its plan and connected-profile limits still apply.
 
-No GitHub Actions workflows are used by this branch. Build and test results must come from a real local toolchain; no remote CI result is implied.
+A failure on one destination does not undo a successful post on another. Results are stored in each video's metadata.crosspost record. Retry a failed upload job or submit the video again to retry unfinished cross-post destinations; YouTube is not uploaded twice when its video ID is already saved.
 
-## Compatibility contract
+## Clipper intelligence
 
-The Rust engine must preserve the existing CLI, Studio, MCP tools, settings, provider behaviour, content generation, editing, rendering, publishing and history features. FFmpeg and external model/TTS providers remain external executables/services; Rust owns orchestration, buffering, scheduling, caching and I/O around them. Browser Studio assets can remain HTML/CSS/JavaScript while the backend is ported.
+The clipper always has scene-change-assisted sampling and synchronized long-silence removal (video and audio are trimmed together). It can also use transcript-aware semantic ranking when either:
+- An SRT file with the same basename as the source video exists, or
+- whisper-cli is installed and a model file is available through WHISPER_MODEL_PATH, WHISPER_MODEL, or the supported models/ paths.
 
-Release builds use thin LTO, one codegen unit and stripping. Runtime worker and connection limits are configurable to avoid unbounded memory growth on phones.
+Semantic ranking also needs the configured LLM provider. If any optional piece is unavailable, the clipper falls back to scene-change-assisted sampling rather than failing the job. Face-follow framing remains a center-crop fallback.
+
+## Renderer additions
+
+The renderer can mix a procedural sound-design track (hook hit, sparse transition whooshes, pops and accent sounds) beneath narration and music. The generated WAV is local to the video job; no sound-effect downloads or extra API calls are required. Optional timed callout overlays are available through the render request fields overlay_text, overlay_start, overlay_duration, and overlay_position.
+
+## Runtime requirements
+
+Install a Rust toolchain compatible with the rust-version in Cargo.toml, FFmpeg with libx264 and AAC support, and (for source-video URL clipping) yt-dlp. The Rust engine has not been compiled or run in this development environment because the Rust toolchain is unavailable here; the code changes are committed on rust-rewrite, not main.

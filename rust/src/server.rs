@@ -35,6 +35,8 @@ async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
     (StatusCode::OK,Json(Health{status:"ok",engine:"rust",version:VERSION,workers:state.config.worker_limit}))
 }
 async fn info(State(state):State<AppState>)->Json<Value>{
+    let youtube_connected=youtube::status(&state.config).await.connected;
+    let relay_connected=state.config.string("UPLOAD_POST_API_KEY").is_some_and(|v|!v.trim().is_empty())&&state.config.string("UPLOAD_POST_USER").is_some_and(|v|!v.trim().is_empty());
     let rows=state.history.recent(5000).unwrap_or_default();
     let by_status=state.history.stats().unwrap_or_default();
     let pending_ideas=state.history.ideas("pending",10000).map(|v|v.len()).unwrap_or(0);
@@ -47,7 +49,7 @@ async fn info(State(state):State<AppState>)->Json<Value>{
         "history":by_status,"counts":{"uploaded":uploaded,"scheduled":by_status.get("scheduled").and_then(Value::as_i64).unwrap_or(0),
         "queued":by_status.get("queued").and_then(Value::as_i64).unwrap_or(0)},
         "total":rows.len(),"views":views,"ideas":pending_ideas,"llm_ok":llm_ok,
-        "upload":false,"learn_from_stats":state.config.boolean("LEARN_FROM_STATS"),
+        "upload":youtube_connected||relay_connected||(state.config.string("INSTAGRAM_USER_ID").is_some_and(|v|!v.trim().is_empty())&&state.config.string("INSTAGRAM_ACCESS_TOKEN").is_some_and(|v|!v.trim().is_empty())),"learn_from_stats":state.config.boolean("LEARN_FROM_STATS"),
         "publish_to":state.config.list("PUBLISH_TO"),"privacy":state.config.string("PRIVACY").unwrap_or("private")
     }))
 }
@@ -151,31 +153,39 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
         "calibration":report,"message":if connected{"YouTube is connected. Refresh stats to sync live channel performance."}else{"Connect YouTube in Studio to publish and sync live channel performance."}}))
 }
 
-async fn growth_refresh(State(state):State<AppState>)->Json<Value>{
+async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let updated=youtube::sync_stats(&state.config,&state.history).await.map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("YouTube stats refresh failed: {e:#}")}))))?;
+ let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);
  let rows=state.history.recent(1000).unwrap_or_default();
  let mut report=crate::analytics::report(&rows);
- let updated=chrono::Utc::now().to_rfc3339();
- if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(updated));o.insert("errors".into(),json!([]));}
- let _=state.history.set_meta("growth_report",Some(&report.to_string()));
- let _=state.history.set_meta("growth_report_updated_at",Some(&updated));
- Json(report)
+ let timestamp=chrono::Utc::now().to_rfc3339();
+ if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!([]));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
+ report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+ let report_text=report.to_string();let _=state.history.set_meta("growth_report",Some(&report_text));
+ let _=state.history.set_meta("growth_report_updated_at",Some(&timestamp));
+ Ok(Json(report))
 }
 async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
- let (id,token)=state.jobs.create("stats","Refresh local creator learning");
- let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();
+ let (id,token)=state.jobs.create("stats","Refresh YouTube stats and creator learning");
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
   let permit=tokio::select!{
    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
    p=slots.acquire()=>p,
   };
   let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
-  jobs.update(id,"running",30,"analysing","Analysing locally recorded video performance");
+  jobs.update(id,"running",15,"syncing","Refreshing live YouTube video statistics");
+  let stats=youtube::sync_stats(&config,&history).await;
+  let retention=if stats.is_ok(){youtube::sync_retention(&config,&history).await.unwrap_or(0)}else{0};
   let rows=history.recent(1000).unwrap_or_default();
   let report=crate::analytics::report(&rows);
   let updated=chrono::Utc::now().to_rfc3339();
   let _=history.set_meta("learning_report",Some(&report.to_string()));
   let _=history.set_meta("learning_report_updated_at",Some(&updated));
-  jobs.finish(id,json!({"updated":rows.len(),"source":"local history","updated_at":updated,"report":report}));
+  match stats{
+   Ok(count)=>jobs.finish(id,json!({"updated":count,"retention_updated":retention,"source":"YouTube Data API + local history","updated_at":updated,"report":report})),
+   Err(error)=>jobs.finish(id,json!({"updated":0,"source":"local history fallback","warning":format!("Live YouTube stats unavailable: {error:#}"),"updated_at":updated,"report":report}))
+  }
  });
  Json(json!({"job":id}))
 }
@@ -199,28 +209,43 @@ async fn youtube_auth_callback(State(state):State<AppState>,axum::extract::Query
 fn html_escape(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;")}
 fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
  let row=state.history.get_video(video_id).map_err(|e|e.to_string())?.ok_or_else(||"video not found".to_owned())?;
- if row.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty()){return Err("This video is already published.".into());}
  let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
  let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
   let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job,"Cancelled".into());return;},p=jobs.acquire()=>p};
   let Some(_permit)=permit else{jobs.fail(job,"Job queue is shutting down".into());return;};
   let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("uploading"))]));
-  jobs.update(job,"running",5,"authorizing","Checking YouTube authorization");
-  let result=youtube::upload(&config,&row,&history,|pct,msg|jobs.update(job,"running",pct.max(5),"uploading",msg)).await;
-  match result{
-   Ok(ytid)=>{
-    let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
-    fields.insert("status".into(),json!(if row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
-    let _=history.update_video(video_id,&fields);
-    let networks=crosspost::publish(&config,&row).await;
-    if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
-     let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
-     metadata["crosspost"]=networks.clone();let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
-    }else{let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"crosspost":networks}).to_string()));}
-    jobs.finish(job,json!({"video_id":video_id,"youtube_id":ytid,"url":format!("https://www.youtube.com/watch?v={ytid}"),"crosspost":networks}));
-   },
-   Err(e)=>{let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("failed"))]));jobs.fail(job,format!("{e:#}"));}
+  jobs.update(job,"running",5,"authorizing","Checking configured publishing destinations");
+  let targets=config.list("PUBLISH_TO");
+  let already=row["youtube_id"].as_str().filter(|v|!v.is_empty()).map(str::to_owned);
+  let yt_requested=targets.iter().any(|p|p=="youtube");
+  let yt_result:Result<Option<String>,String>=if yt_requested&&already.is_none(){
+   youtube::upload(&config,&row,&history,|pct,msg|jobs.update(job,"running",pct.max(5),"uploading",msg)).await
+    .map(Some).map_err(|e|format!("{e:#}"))
+  }else{Ok(None)};
+  let youtube_id=yt_result.as_ref().ok().and_then(|v|v.clone()).or(already.clone());
+  let networks=crosspost::publish(&config,&row).await;
+  if let Some(ytid)=youtube_id.as_ref(){
+   let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
+   fields.insert("status".into(),json!(if row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
+   let _=history.update_video(video_id,&fields);
+  }
+  if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
+   let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
+   metadata["crosspost"]=networks.clone();if let Err(error)=&yt_result{metadata["youtube_error"]=json!(error);}
+   let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
+  }else{
+   let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"crosspost":networks.clone(),"youtube_error":yt_result.as_ref().err()}).to_string()));
+  }
+  let crosspost_ok=networks.as_object().is_some_and(|items|items.values().any(|v|matches!(v["status"].as_str(),Some("posted"|"scheduled"|"submitted"|"draft"))));
+  let youtube_ok=youtube_id.is_some();
+  if youtube_ok||crosspost_ok{
+   if !youtube_ok{let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("crossposted"))]));}
+   jobs.finish(job,json!({"video_id":video_id,"youtube_id":youtube_id.clone(),"url":youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")),"youtube_error":yt_result.err(),"crosspost":networks}));
+  }else{
+   let message=yt_result.err().unwrap_or_else(||"No publishing destination succeeded. Check PUBLISH_TO and platform credentials.".into());
+   let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("failed"))]));
+   jobs.fail(job,message);
   }
  });
  Ok(job)
@@ -236,7 +261,9 @@ async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.recent(1000).unwrap_or_default();
-    Json(crate::analytics::report(&rows))
+    let mut report=crate::analytics::report(&rows);
+    report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+    Json(report)
 }
 async fn stats(State(state):State<AppState>)->Json<Value>{
     Json(json!({"videos":state.history.recent(500).unwrap_or_default().len(),"by_status":state.history.stats().unwrap_or_default()}))
@@ -258,6 +285,7 @@ async fn retry_job(State(state):State<AppState>,axum::extract::Path(id):axum::ex
   "make"|"draft"=>enqueue_make(State(state),Json(body)).await,
   "plan"=>enqueue_plan(State(state),Json(body)).await,
   "clip"=>clip_video(State(state),Json(body)).await,
+  "upload"=>{let video_id=body.get("video_id").and_then(Value::as_i64).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"Upload retry has no video ID"}))))?;match spawn_youtube_upload(state,video_id){Ok(job)=>Ok(Json(json!({"job":job}))),Err(e)=>Err((StatusCode::CONFLICT,Json(json!({"error":e}))))}},
   _=>Err((StatusCode::CONFLICT,Json(json!({"error":"This job type cannot be retried by the Rust engine yet"}))))
  }
 }
@@ -469,7 +497,8 @@ async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum:
  let value=body.get("publish_at").and_then(Value::as_str).unwrap_or("").trim();
  let publish_at=if value.is_empty(){None}else{
   let parsed=chrono::DateTime::parse_from_rfc3339(value).map_err(|_|(StatusCode::BAD_REQUEST,Json(json!({"error":"publish_at must be an ISO-8601 timestamp"}))))?;
-  if parsed.timestamp()<=chrono::Utc::now().timestamp()+60{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Choose a publish time at least one minute in the future"}))));}
+  let minimum=if state.config.list("PUBLISH_TO").iter().any(|p|p=="youtube"){15*60}else{60};
+  if parsed.timestamp()<=chrono::Utc::now().timestamp()+minimum{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":format!("Choose a publish time at least {} minutes in the future",minimum/60)}))));}
   Some(parsed.to_rfc3339())
  };
  match state.history.get_video(id){
@@ -585,13 +614,18 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }
   }
   scene_times.sort_by(f64::total_cmp);scene_times.dedup_by(|a,b|(*a-*b).abs()<0.25);
-  let mut chosen_starts=Vec::<f64>::new();
-  for index in 0..actual{
-   let base=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
-   let window=(duration/actual as f64*0.45).max(2.0);
-   let candidate=scene_times.iter().copied().filter(|t|(*t-base).abs()<=window&&chosen_starts.iter().all(|old|(*old-*t).abs()>=clip_len*0.65))
-    .min_by(|a,b|(*a-base).abs().total_cmp(&(*b-base).abs()));
-   chosen_starts.push(candidate.unwrap_or(base).clamp(0.0,(duration-clip_len).max(0.0)));
+  let analysis_work=output_root.join("clips").join(format!("job-{id}")).join("analysis");
+  let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
+  let semantic_used=semantic.is_some();
+  let mut chosen_starts=semantic.unwrap_or_default();
+  if !semantic_used{
+   for index in 0..actual{
+    let base=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
+    let window=(duration/actual as f64*0.45).max(2.0);
+    let candidate=scene_times.iter().copied().filter(|t|(*t-base).abs()<=window&&chosen_starts.iter().all(|old|(*old-*t).abs()>=clip_len*0.65))
+     .min_by(|a,b|(*a-base).abs().total_cmp(&(*b-base).abs()));
+    chosen_starts.push(candidate.unwrap_or(base).clamp(0.0,(duration-clip_len).max(0.0)));
+   }
   }
   chosen_starts.sort_by(f64::total_cmp);
   let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
@@ -669,7 +703,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
-     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":crop,"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if scene_times.is_empty(){"scene_change_assisted"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":crop,"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
      results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
@@ -678,7 +712,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else{"disabled"},"notice":"Clips use nearby scene-change boundaries and remove detected long silent gaps from video and audio together when jump cuts are enabled. Transcript/vision semantic ranking remains an optional future enhancement. Face-follow framing falls back to center crop. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used{"transcript_semantic"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Detected long silent gaps are removed from video and audio together when jump cuts are enabled. Face-follow framing falls back to center crop. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
@@ -779,7 +813,10 @@ fn start_publish_scheduler(state:AppState){
   let mut ticker=tokio::time::interval(std::time::Duration::from_secs(20));
   loop{
    ticker.tick().await;
-   if !youtube::status(&state.config).await.connected{continue;}
+   if !state.config.boolean("UPLOAD"){continue;}
+   let youtube_ready=youtube::status(&state.config).await.connected;
+   let relay_ready=state.config.string("UPLOAD_POST_API_KEY").is_some_and(|v|!v.trim().is_empty())&&state.config.string("UPLOAD_POST_USER").is_some_and(|v|!v.trim().is_empty());
+   if !youtube_ready&&!relay_ready{continue;}
    let rows=state.history.pending_uploads(&["scheduled"]).unwrap_or_default();
    for row in rows{
     if row["youtube_id"].as_str().is_some_and(|v|!v.is_empty()){continue;}

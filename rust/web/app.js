@@ -71,7 +71,7 @@ const store = {
 };
 
 async function get(url) {
-  const r = await fetch(url, { cache: "no-store" });
+  const r = await fetch(url, { cache: "no-store", headers: { "X-Studio-Token": TOKEN } });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data;

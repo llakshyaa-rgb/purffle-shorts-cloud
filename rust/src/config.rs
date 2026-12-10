@@ -89,7 +89,7 @@ impl EngineConfig {
             "Unsupported CLOUDFLARE_IMAGE_MODEL: {cloudflare_image_model}"
         );
         let publish_to = list_setting(&settings, "PUBLISH_TO");
-        const PLATFORMS: &[&str] = &["youtube","tiktok","instagram","facebook","threads","x","linkedin","pinterest"];
+        const PLATFORMS: &[&str] = &["youtube","tiktok","instagram","facebook","threads","x","linkedin","bluesky","pinterest"];
         let bad: Vec<_> = publish_to.iter().filter(|p| !PLATFORMS.contains(&p.as_str())).cloned().collect();
         anyhow::ensure!(bad.is_empty(), "PUBLISH_TO: unknown {} (choose from {})", bad.join(", "), PLATFORMS.join(", "));
         let tiktok_privacy = string_setting(&settings, "TIKTOK_PRIVACY", "").to_ascii_uppercase();

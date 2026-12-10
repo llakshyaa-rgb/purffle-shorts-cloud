@@ -11,7 +11,7 @@ use tokio::{fs,io::AsyncReadExt};
 const AUTH_URL:&str="https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL:&str="https://oauth2.googleapis.com/token";
 const API:&str="https://www.googleapis.com/youtube/v3";
-const SCOPES:&str="https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly";
+const SCOPES:&str="https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly https://www.googleapis.com/auth/youtube.force-ssl";
 static NONCE:AtomicU64=AtomicU64::new(1);
 
 #[derive(Clone,Debug,Deserialize)]
@@ -111,19 +111,29 @@ pub async fn status(config:&crate::config::EngineConfig)->AuthStatus{
 }
 fn auth(value:&str)->HeaderValue{HeaderValue::from_str(&format!("Bearer {value}")).unwrap_or(HeaderValue::from_static("Bearer"))}
 fn upload_body(row:&Value,config:&crate::config::EngineConfig)->Value{
- let tags=row.get("tags").and_then(Value::as_array).cloned().unwrap_or_default();
+ let tags=match row.get("tags"){
+  Some(Value::Array(values))=>values.clone(),
+  Some(Value::String(raw))=>serde_json::from_str::<Value>(raw).ok().and_then(|v|v.as_array().cloned()).unwrap_or_default(),
+  _=>Vec::new()
+ };
  let tags=tags.into_iter().filter_map(|v|v.as_str().map(str::to_owned)).collect::<Vec<_>>();
  let scheduled=row.get("publish_at").and_then(Value::as_str).filter(|s|!s.is_empty());
- let privacy=if scheduled.is_some(){"private"}else{setting(config,"PRIVACY","private").as_str()};
+ let privacy=if scheduled.is_some(){"private"}else{config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private")};
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":config.boolean("MADE_FOR_KIDS"),"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled{status["publishAt"]=json!(at);}
  json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
   "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
-  "tags":tags,"categoryId":"22","defaultLanguage":row["language"].as_str().unwrap_or("en")},
+  "tags":tags,"categoryId":"22","defaultLanguage":row["language"].as_str().unwrap_or("en"),"defaultAudioLanguage":row["language"].as_str().unwrap_or("en")},
   "status":status})
 }
 pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crate::history::History,mut progress:impl FnMut(u8,&str))->Result<String>{
+ let daily_limit=config.number("YT_DAILY_LIMIT").unwrap_or(6.0) as i64;
+ if daily_limit>0{
+  let midnight=Utc::now().date_naive().and_hms_opt(0,0,0).context("could not calculate daily upload window")?.and_utc().to_rfc3339();
+  let used=history.uploads_since(&midnight)?;
+  anyhow::ensure!(used<daily_limit,"YouTube daily upload limit reached ({used}/{daily_limit}). Try again after the daily quota resets.");
+ }
  let path=row.get("video_path").and_then(Value::as_str).context("video has no output file")?;
  let path=Path::new(path);anyhow::ensure!(path.is_file(),"video file does not exist: {}",path.display());
  let size=fs::metadata(path).await?.len();anyhow::ensure!(size>0,"video file is empty");
@@ -131,24 +141,40 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
  let body=upload_body(row,config);
  let start=client.post(format!("{API}/videos?uploadType=resumable&part=snippet,status"))
   .header(AUTHORIZATION,auth(&bearer)).header(CONTENT_TYPE,"application/json; charset=UTF-8")
-  .header("X-Upload-Content-Type","video/mp4").header("X-Upload-Content-Length",size).json(&body).send().await?;
+  .header("X-Upload-Content-Type","video/mp4").header("X-Upload-Content-Length",size.to_string()).json(&body).send().await?;
  let status=start.status();let location=start.headers().get("location").and_then(|v|v.to_str().ok()).map(str::to_owned);
  anyhow::ensure!(status.is_success()&&location.is_some(),"YouTube upload session could not be created (HTTP {status}): {}",start.text().await.unwrap_or_default().chars().take(500).collect::<String>());
  let location=location.unwrap();let mut file=fs::File::open(path).await?;let chunk_size=8*1024*1024usize;let mut offset=0u64;let mut buffer=vec![0u8;chunk_size];let mut video_id=None;
  loop{
   let wanted=(size-offset).min(chunk_size as u64) as usize;let n=file.read(&mut buffer[..wanted]).await?;anyhow::ensure!(n>0,"video file ended before expected upload size");
-  let end=offset+n as u64-1;let response=client.put(&location).header(AUTHORIZATION,auth(&bearer))
-   .header(CONTENT_TYPE,"video/mp4").header(CONTENT_RANGE,format!("bytes {offset}-{end}/{size}"))
-   .body(buffer[..n].to_vec()).send().await?;
+  let end=offset+n as u64-1;let mut attempts=0u32;
+  let response=loop{
+   let sent=client.put(&location).header(AUTHORIZATION,auth(&bearer))
+    .header(CONTENT_TYPE,"video/mp4").header(CONTENT_RANGE,format!("bytes {offset}-{end}/{size}"))
+    .body(buffer[..n].to_vec()).send().await;
+   match sent{
+    Ok(response)if response.status().is_success()||response.status().as_u16()==308=>break response,
+    Ok(response)if response.status().as_u16()==429||response.status().is_server_error()=>{
+     attempts+=1;if attempts>8{anyhow::bail!("YouTube upload exceeded eight retries (HTTP {})",response.status());}
+     tokio::time::sleep(std::time::Duration::from_secs(2u64.pow(attempts.min(6)))).await;
+    },
+    Ok(response)=>{let code=response.status();let text=response.text().await.unwrap_or_default();anyhow::bail!("YouTube upload failed (HTTP {code}): {}",text.chars().take(700).collect::<String>());},
+    Err(error)=>{attempts+=1;if attempts>8{return Err(error.into());}tokio::time::sleep(std::time::Duration::from_secs(2u64.pow(attempts.min(6)))).await;}
+   }
+  };
   if response.status().is_success(){
    let value:Value=response.json().await?;video_id=value["id"].as_str().map(str::to_owned);
    offset=end+1;break;
   }
   if response.status().as_u16()==308{offset=end+1;progress(((offset as f64/size as f64)*95.0) as u8,"uploading");continue;}
-  let code=response.status();let text=response.text().await.unwrap_or_default();
-  anyhow::bail!("YouTube upload failed (HTTP {code}): {}",text.chars().take(700).collect::<String>());
  }
  let id=video_id.context("YouTube upload finished without returning a video ID")?;
+ if config.boolean("UPLOAD_CAPTIONS"){
+  if let Some(folder)=row.get("folder").and_then(Value::as_str){
+   let srt=Path::new(folder).join("captions.srt");
+   if srt.is_file(){if let Err(error)=upload_captions(&client,&bearer,&srt,&id,row["language"].as_str().unwrap_or("en")).await{tracing::warn!("YouTube caption upload skipped: {error:#}");}}
+  }
+ }
  if let Some(playlist)=config.string("PLAYLIST_ID").filter(|s|!s.trim().is_empty()){
   let _=client.post(format!("{API}/playlistItems?part=snippet")).header(AUTHORIZATION,auth(&bearer))
    .json(&json!({"snippet":{"playlistId":playlist,"resourceId":{"kind":"youtube#video","videoId":id}}})).send().await;
@@ -156,6 +182,19 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
  progress(100,"published");
  Ok(id)
 }
+
+async fn upload_captions(client:&Client,bearer:&str,path:&Path,language:&str,video_id:&str)->Result<()>{
+ let bytes=fs::read(path).await?;
+ if bytes.is_empty(){return Ok(());}
+ let snippet=json!({"videoId":video_id,"language":language,"name":language,"isDraft":false});
+ let form=reqwest::multipart::Form::new()
+  .part("snippet",reqwest::multipart::Part::text(snippet.to_string()).mime_str("application/json")?)
+  .part("media",reqwest::multipart::Part::bytes(bytes).file_name("captions.srt").mime_str("application/octet-stream")?);
+ client.post("https://www.googleapis.com/upload/youtube/v3/captions?part=snippet&uploadType=multipart")
+  .header(AUTHORIZATION,auth(bearer)).multipart(form).send().await?.error_for_status()?;
+ Ok(())
+}
+
 pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
  let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
  let bearer=access_token(config).await?;let client=Client::new();let mut updated=0;
@@ -196,6 +235,36 @@ pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::
   }
  }
  Ok(updated)
+}
+
+
+pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>{
+ let bearer=access_token(config).await?;let client=Client::new();let mut errors=Vec::new();
+ let channel=client.get(format!("{API}/channels")).header(AUTHORIZATION,auth(&bearer))
+  .query(&[("part","statistics"),("mine","true")]).send().await?.error_for_status()?.json::<Value>().await?;
+ let stats=channel["items"].as_array().and_then(|v|v.first()).map(|v|&v["statistics"]);
+ let subscribers=stats.and_then(|v|v["subscriberCount"].as_str()).and_then(|v|v.parse::<i64>().ok());
+ let total_views=stats.and_then(|v|v["viewCount"].as_str()).and_then(|v|v.parse::<i64>().ok());
+ let video_count=stats.and_then(|v|v["videoCount"].as_str()).and_then(|v|v.parse::<i64>().ok());
+ let end=Utc::now().date_naive()-chrono::Days::new(2);
+ let start_365=end-chrono::Days::new(365);let start_90=end-chrono::Days::new(90);
+ let start_365_text=start_365.to_string();let start_90_text=start_90.to_string();let end_text=end.to_string();
+ let longform_response=client.get("https://youtubeanalytics.googleapis.com/v2/reports").header(AUTHORIZATION,auth(&bearer))
+  .query(&[("ids","channel==MINE"),("startDate",start_365_text.as_str()),("endDate",end_text.as_str()),("metrics","estimatedMinutesWatched"),("filters","videoType==VIDEO")]).send().await;
+ let longform=match longform_response{
+  Ok(r)if r.status().is_success()=>r.json::<Value>().await.ok().and_then(|v|v["rows"].as_array().and_then(|a|a.first()).and_then(|r|r.get(0)).and_then(Value::as_f64)).map(|m|m/60.0),
+  Ok(r)=>{errors.push(format!("Long-form Analytics API HTTP {}",r.status()));None},
+  Err(e)=>{errors.push(format!("Long-form Analytics API: {e}"));None}
+ };
+ let shorts_response=client.get("https://youtubeanalytics.googleapis.com/v2/reports").header(AUTHORIZATION,auth(&bearer))
+  .query(&[("ids","channel==MINE"),("startDate",start_90_text.as_str()),("endDate",end_text.as_str()),("metrics","views"),("filters","videoType==SHORTS")]).send().await;
+ let shorts=match shorts_response{
+  Ok(r)if r.status().is_success()=>r.json::<Value>().await.ok().and_then(|v|v["rows"].as_array().and_then(|a|a.first()).and_then(|r|r.get(0)).and_then(|v|v.as_i64().or_else(||v.as_f64().map(|n|n as i64)))),
+  Ok(r)=>{errors.push(format!("Shorts Analytics API HTTP {}",r.status()));None},
+  Err(e)=>{errors.push(format!("Shorts Analytics API: {e}"));None}
+ };
+ Ok(json!({"subscribers":subscribers,"total_views":total_views,"video_count":video_count,
+  "longform_watch_hours_365d":longform,"shorts_views_90d":shorts,"updated_at":Utc::now().to_rfc3339(),"errors":errors}))
 }
 
 pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{

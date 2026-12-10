@@ -19,19 +19,72 @@ fn auth(key:&str)->HeaderValue{HeaderValue::from_str(&format!("Apikey {key}")).u
 pub async fn publish(config:&crate::config::EngineConfig,row:&Value)->Value{
  let requested=config.list("PUBLISH_TO").into_iter().filter(|p|p!="youtube").collect::<Vec<_>>();
  if requested.is_empty(){return json!({});}
- let key=config.string("UPLOAD_POST_API_KEY").unwrap_or("").trim();
- let user=config.string("UPLOAD_POST_USER").unwrap_or("").trim();
- if key.is_empty()||user.is_empty(){
-  return Value::Object(requested.into_iter().map(|p|(p,json!({"status":"skipped","error":"Set UPLOAD_POST_API_KEY and UPLOAD_POST_USER to enable this network."}))).collect());
+ let mut results=serde_json::Map::new();
+ let ig_user=config.string("INSTAGRAM_USER_ID").unwrap_or("").trim();
+ let ig_token=config.string("INSTAGRAM_ACCESS_TOKEN").unwrap_or("").trim();
+ let direct_instagram=requested.iter().any(|p|p=="instagram")&&!ig_user.is_empty()&&!ig_token.is_empty();
+ let relay=requested.iter().filter(|p|!(*p=="instagram"&&direct_instagram)).cloned().collect::<Vec<_>>();
+ if direct_instagram{
+  let path=row["video_path"].as_str().unwrap_or("");
+  let result=if path.is_empty()||!Path::new(path).is_file(){json!({"status":"failed","error":"Video file is missing."})}
+   else{publish_instagram(config,row,path,ig_user,ig_token).await.unwrap_or_else(|e|json!({"status":"failed","error":format!("{e:#}")}))};
+  results.insert("instagram".into(),result);
  }
- let path=row["video_path"].as_str().unwrap_or("");
- if path.is_empty()||!Path::new(path).is_file(){
-  return Value::Object(requested.into_iter().map(|p|(p,json!({"status":"failed","error":"Video file is missing."}))).collect());
+ if !relay.is_empty(){
+  let key=config.string("UPLOAD_POST_API_KEY").unwrap_or("").trim();
+  let user=config.string("UPLOAD_POST_USER").unwrap_or("").trim();
+  if key.is_empty()||user.is_empty(){
+   for p in relay{results.insert(p,json!({"status":"skipped","error":"Set UPLOAD_POST_API_KEY and UPLOAD_POST_USER to enable this network. Instagram can also publish directly with its Meta API credentials."}));}
+  }else{
+   let path=row["video_path"].as_str().unwrap_or("");
+   let published=if path.is_empty()||!Path::new(path).is_file(){Err(anyhow::anyhow!("Video file is missing."))}
+    else{publish_relay(config,row,path,&relay,key,user).await};
+   match published{Ok(v)=>if let Some(map)=v.as_object(){for(k,value)in map{results.insert(k.clone(),value.clone());}},
+    Err(e)=>for p in relay{results.insert(p,json!({"status":"failed","error":format!("{e:#}")}));}}
+  }
  }
- match publish_relay(config,row,path,&requested,key,user).await{
-  Ok(v)=>v,
-  Err(e)=>Value::Object(requested.into_iter().map(|p|(p,json!({"status":"failed","error":format!("{e:#}")}))).collect())
+ Value::Object(results)
+}
+async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&str,user:&str,token:&str)->Result<Value>{
+ if let Some(at)=row["publish_at"].as_str().filter(|s|!s.is_empty()){
+  if chrono::DateTime::parse_from_rfc3339(at).is_ok_and(|t|t.timestamp()>chrono::Utc::now().timestamp()+60){
+   anyhow::bail!("Instagram's direct API cannot schedule Reels. Connect Instagram through Upload-Post to schedule it.");
+  }
  }
+ let version=config.string("INSTAGRAM_API_VERSION").unwrap_or("v25.0");
+ let api=format!("https://graph.facebook.com/{version}");
+ let client=Client::builder().timeout(std::time::Duration::from_secs(900)).build()?;
+ let caption=caption(row,"instagram");
+ let container:Value=client.post(format!("{api}/{user}/media"))
+  .query(&[("media_type","REELS"),("upload_type","resumable"),("caption",caption.as_str())])
+  .header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+ let id=container["id"].as_str().context("Instagram did not return a Reel container ID")?;
+ let uri=container["uri"].as_str().map(str::to_owned).unwrap_or_else(||format!("https://rupload.facebook.com/ig-api-upload/{version}/{id}"));
+ let bytes=fs::read(path).await?;let size=bytes.len();
+ client.post(uri).header(AUTHORIZATION,format!("OAuth {token}")).header("offset","0")
+  .header("file_size",size.to_string()).body(bytes).send().await?.error_for_status()?;
+ let mut finished=false;
+ for _ in 0..60{
+  tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+  let status:Value=client.get(format!("{api}/{id}")).query(&[("fields","status_code,status")])
+   .header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+  match status["status_code"].as_str().unwrap_or(""){
+   "FINISHED"|"PUBLISHED"=>{finished=true;break;},
+   "ERROR"|"EXPIRED"=>anyhow::bail!("Instagram video processing failed: {}",status["status"].as_str().unwrap_or("unknown error")),
+   _=>{}
+  }
+ }
+ anyhow::ensure!(finished,"Instagram is still processing this Reel; retry the Instagram destination later.");
+ let published:Value=client.post(format!("{api}/{user}/media_publish")).query(&[("creation_id",id)])
+  .header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+ let media_id=published["id"].as_str().unwrap_or("");
+ let permalink=if media_id.is_empty(){String::new()}else{
+  match client.get(format!("{api}/{media_id}")).query(&[("fields","permalink")]).header(AUTHORIZATION,format!("OAuth {token}")).send().await{
+   Ok(response)=>response.json::<Value>().await.ok().and_then(|v|v["permalink"].as_str().map(str::to_owned)).unwrap_or_default(),
+   Err(_)=>String::new()
+  }
+ };
+ Ok(json!({"status":"posted","id":media_id,"url":permalink}))
 }
 async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,platforms:&[String],key:&str,user:&str)->Result<Value>{
  let bytes=fs::read(path).await.context("read video for cross-posting")?;
