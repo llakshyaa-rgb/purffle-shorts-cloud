@@ -13,7 +13,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Fixed Cloudflare image request formats for FLUX.1 Schnell versus FLUX.2 Klein/Dev.
 - Added OpenAI and Pollinations image providers, with provider-specific cache entries and selected-source fallback ordering.
 - Restored the full Studio `/api/options` contract (styles, languages, aspects, caption styles, grades, transitions, provider readiness, TTS choices, visual sources and background-video choices) and wired visual-mode priorities/source aliases into job creation.
-- Added non-blocking script lint checks and weighted rubric scoring, and included advisory findings in the Script Doctor prompt for generated and supplied scripts.
+- Added non-blocking script lint checks and the exact Python six-dimension weighted rubric. Rewrite mode now grades the draft, requests an edit, independently grades the edited script, checks spoken runtime tolerance and keeps the higher-scoring version; score-only mode grades without rewriting.
 - Added core Python-compatible script normalization: accepts string scenes and `image_prompt`, fills missing visual searches/prompts and durations, removes empty scenes, deduplicates tags/hashtags, and merges excess same-speaker scenes.
 
 ## Remaining parity gaps found
@@ -69,7 +69,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 ## Additional source surfaces reviewed
 
-- Python `script.py` is a 1,478-line script authoring/normalization/review/localization module; Rust `story.rs` is a compact data model and validator. Rust now has advisory lint checks and weighted rubric scoring, but script planning, full style-specific normalization/cast handling, morphology/repetition checks, dedicated story-payoff enforcement, full multi-round review/rewrite, runtime fitting, translation helpers and metadata localization are not yet proven equivalent.
+- Python `script.py` is a 1,478-line script authoring/normalization/review/localization module; Rust `story.rs` is a compact data model and validator. Rust now has advisory lint checks and weighted rubric scoring, but script planning, full style-specific normalization/cast handling, richer morphology/repetition and fiction-continuity checks, dedicated story-payoff enforcement, configurable multi-round review, measured-TTS runtime fitting, translation helpers and metadata localization are not yet proven equivalent.
 - Python `creative_director.py` (601 lines) includes script mutation, editorial passes, animation-style selection, character bible and notes output. Rust `director.rs` currently supplies scene direction and a smaller set of deterministic helpers; those other passes are not fully ported.
 - Python `visual_library.py` (606 lines) has a dedicated generated-visual system for people, wardrobe, environments, illustration, symbols and diagrams. Rust generation can bridge to the Python asset library for local visuals, but no independent Rust visual-library implementation exists; behaviour depends on the optional Python package.
 - Python `narrator.py` creates mascot and callout assets; no direct Rust narrator module exists. Some overlay equivalents exist, but the full asset behaviour is not demonstrated.
@@ -90,3 +90,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Generation now consumes the learning module's human-readable evidence notes and sample winning/low-performing hooks instead of injecting raw learning JSON into the topic prompt.
 
 - The Rust Studio options endpoint was previously returning only the LLM provider list even though the UI expected the full Python options object. It now returns the expected UI arrays and background library choices; selected visual-source aliases and mode priorities are normalized before generation.
+
+- Script Doctor now performs a separate weighted grade of the draft and an independent grade of a proposed rewrite, rather than trusting one model response to score its own rewrite. The candidate is normalized and checked against a ±25% spoken-word target window; grading failure does not fail the video.
