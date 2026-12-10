@@ -403,9 +403,9 @@ mod mature_record_tests{
 
 fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f64)->String{
  if !script.style.eq_ignore_ascii_case("longform")||script.scenes.len()<3||total<60.0{return description.to_owned();}
- let weights=script.scenes.iter().map(|scene|scene.duration.filter(|v|*v>0.0).unwrap_or(0.0)).collect::<Vec<_>>();
+ let weights=script.scenes.iter().map(|scene|scene.duration.filter(|v|*v>0.0).unwrap_or(total/script.scenes.len() as f64)).collect::<Vec<_>>();
  let supplied=weights.iter().sum::<f64>();
- let durations=if supplied>0.0{weights.iter().map(|v|if *v>0.0{*v*total/supplied}else{total/script.scenes.len() as f64}).collect::<Vec<_>>()}else{vec![total/script.scenes.len() as f64;script.scenes.len()]};
+ let durations=weights.iter().map(|v|*v*total/supplied.max(f64::EPSILON)).collect::<Vec<_>>();
  let mut elapsed=0.0;let mut chapters=Vec::new();
  for (index,scene) in script.scenes.iter().enumerate(){
   if index>0&&elapsed<10.0{elapsed+=durations[index];continue;}
@@ -416,7 +416,7 @@ fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f6
   chapters.push(format!("{stamp} {label}"));elapsed+=durations[index];
  }
  if chapters.len()<3{return description.to_owned();}
- format!("{}\\n\\nChapters\\n{}",description.trim(),chapters.join("\\n"))
+ format!("{}\n\nChapters\n{}",description.trim(),chapters.join("\n"))
 }
 
 fn supplied_script(body:&Value)->Option<Value>{
