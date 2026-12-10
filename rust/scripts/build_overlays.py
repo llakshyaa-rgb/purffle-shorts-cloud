@@ -20,28 +20,11 @@ def main() -> int:
         from purffle_shorts.overlays import (
             ChatMessage, ChatScreen, resolve_font, post_card_png,
             creator_panel_png, number_badge_png, hook_png, cta_png, watermark_png,
-            CAPTION_STYLES, PillowCaptions, _auto_caption_style, _auto_caption_font,
         )
         settings=Settings.from_env().with_overrides(resolution=(width,height),language=language)
         font,_=resolve_font(settings,"sans")
         assets={}
-        caption_words=payload.get("caption_words") or []
-        if caption_words:
-            from purffle_shorts.timing import Word, caption_chunks
-            settings=settings.with_overrides(caption_style=str(payload.get("caption_style") or settings.caption_style),caption_position=str(payload.get("caption_position") or settings.caption_position))
-            words=[Word(str(w.get("text","")),float(w.get("start",0)),float(w.get("end",0)),str(w.get("speaker","A"))) for w in caption_words if str(w.get("text","")).strip()]
-            chunks=caption_chunks(words,max_words=settings.caption_max_words,total=total)
-            style_name=settings.caption_style
-            if style_name=="auto": style_name=_auto_caption_style(settings,chunks)
-            style=CAPTION_STYLES.get(style_name,CAPTION_STYLES["bold"])
-            if settings.caption_style=="auto": style=_auto_caption_font(settings,style)
-            if not settings.caption_uppercase and style.font=="anton":
-                from dataclasses import replace
-                style=replace(style,font="sans")
-            font_path,_family=resolve_font(settings,style.font)
-            captions=PillowCaptions(settings,style,font_path)
-            playlist=captions.build(chunks,total,out/"captions")
-            assets["0"]={"path":str(playlist.resolve()),"concat":True,"x":0,"y":captions.band_y}
+
         for i,item in enumerate(payload.get("overlays",[])):
             kind=str(item.get("kind","")).lower()
             if kind=="chat":
