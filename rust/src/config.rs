@@ -182,7 +182,7 @@ fn defaults() -> BTreeMap<String, Value> {
         ("GOOGLE_CLIENT_SECRETS_FILE",json!("credentials.json")),("YT_TOKEN_FILE",json!("token.json")),
         ("KEEP_VIDEOS",json!(false)),("CREDIT_FOOTAGE",json!(true)),("BATCH_SIZE",json!(1)),
         ("BATCH_DELAY",json!(60)),("WORKERS",json!(1)),("OUTPUT_DIR",json!("output_videos")),("DATA_DIR",json!("data")),
-        ("OPENAI_API_KEY",json!("")),("VIVAGO_API_KEY",json!("")),("VIVAGO_IMAGE_VERSION",json!("v1.0-fast")),("VIVAGO_IMAGE_RESOLUTION",json!("832*1248")),("PEXELS_API_KEY",json!("")),("PIXABAY_API_KEY",json!("")),
+        ("OPENAI_API_KEY",json!("")),("PEXELS_API_KEY",json!("")),("PIXABAY_API_KEY",json!("")),
         ("ELEVENLABS_API_KEY",json!("")),("POLLINATIONS_API_KEY",json!("")),("CLOUDFLARE_ACCOUNT_ID",json!("")),
         ("CLOUDFLARE_API_TOKEN",json!("")),("CLOUDFLARE_IMAGE_MODEL",json!("auto")),
         ("YOUTUBE_API_KEY",json!("")),("NOTIFY_WEBHOOK",json!("")),("OFFLINE",json!(false)),
@@ -245,7 +245,7 @@ mod tests {
     #[test] fn boolean_parser_is_case_insensitive(){assert_eq!(parse_value("UPLOAD","YES"),json!(true));}
     #[test] fn secrets_are_not_exposed(){
         let mut c=EngineConfig{worker_limit:1,http_timeout_secs:90,cache_dir:PathBuf::new(),cloudflare_account_id:None,cloudflare_api_token:None,cloudflare_image_model:"auto".into(),bind_limit:256,settings:defaults()};
-        for key in ["OPENAI_API_KEY","POLLINATIONS_API_KEY","VIVAGO_API_KEY","GOOGLE_CLIENT_SECRET","INSTAGRAM_ACCESS_TOKEN","CUSTOM_PASSWORD","STUDIO_TOKEN","UPLOAD_POST_API_KEY"] {
+        for key in ["OPENAI_API_KEY","POLLINATIONS_API_KEY","GOOGLE_CLIENT_SECRET","INSTAGRAM_ACCESS_TOKEN","CUSTOM_PASSWORD","STUDIO_TOKEN","UPLOAD_POST_API_KEY"] {
             c.settings.insert(key.into(),json!("never expose"));
         }
         let public=c.public_settings();
