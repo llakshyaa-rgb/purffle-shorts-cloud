@@ -3,7 +3,8 @@ use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{path::{Path,PathBuf},time::Duration};
+use std::{collections::HashMap,path::{Path,PathBuf},sync::Arc,time::Duration};
+use tokio::sync::Mutex;
 use tokio::fs;
 
 #[derive(Clone,Debug,Deserialize)]
@@ -11,30 +12,64 @@ pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub 
 fn default_kind()->String{"video".into()}
 fn default_orientation()->String{"portrait".into()}
 
-#[derive(Clone,Debug,Serialize)]
+#[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct MediaAsset {
     pub source:String,pub id:String,pub title:String,pub url:String,pub preview:String,
     pub width:u32,pub height:u32,pub duration:Option<f64>,pub attribution:String,
 }
 
+#[derive(Clone,Serialize,Deserialize)]
+struct SearchCacheEntry{saved_at:i64,items:Vec<MediaAsset>}
 #[derive(Clone)]
-pub struct MediaClient { http:Client, pexels:Option<String>, pixabay:Option<String> }
+pub struct MediaClient { http:Client, pexels:Option<String>, pixabay:Option<String>,cache:Arc<Mutex<HashMap<String,SearchCacheEntry>>>,cache_path:PathBuf }
 impl MediaClient {
     pub fn new(timeout:Duration)->Result<Self>{
+        let media_dir=std::env::var("MEDIA_DIR").unwrap_or_else(|_|"media".into());
         Ok(Self{http:Client::builder().connect_timeout(Duration::from_secs(10)).timeout(timeout).pool_max_idle_per_host(8).build()?,
             pexels:std::env::var("PEXELS_API_KEY").ok().filter(|s|!s.trim().is_empty()),
-            pixabay:std::env::var("PIXABAY_API_KEY").ok().filter(|s|!s.trim().is_empty())})
+            pixabay:std::env::var("PIXABAY_API_KEY").ok().filter(|s|!s.trim().is_empty()),
+            cache:Arc::new(Mutex::new(HashMap::new())),cache_path:PathBuf::from(media_dir).join(".purffle_search_cache.json")})
     }
     pub async fn search(&self,request:MediaSearch)->Result<Vec<MediaAsset>>{
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
         let limit=request.limit.clamp(1,30);
+        let cache_key=format!("{}|{}|{}|{}",request.sources.join(","),request.kind,request.orientation,request.query.trim().to_lowercase());
+        let now=chrono::Utc::now().timestamp();
+        {
+            let mut cache=self.cache.lock().await;
+            if cache.is_empty(){
+                if let Ok(raw)=fs::read_to_string(&self.cache_path).await{
+                    if let Ok(saved)=serde_json::from_str::<HashMap<String,SearchCacheEntry>>(&raw){*cache=saved;}
+                }
+            }
+            if let Some(entry)=cache.get(&cache_key){
+                let ttl=if entry.items.is_empty(){900}else{86400};
+                if now-entry.saved_at<ttl{return Ok(entry.items.clone());}
+            }
+        }
         let mut out=Vec::new();
         let allow=if request.sources.is_empty(){vec!["pexels".to_owned(),"pixabay".to_owned(),"commons".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
         if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
         if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
-        out.sort_by(|a,b| a.source.cmp(&b.source));
+        out.sort_by_key(|a|match a.source.as_str(){"commons"=>0,"pixabay"=>1,"pexels"=>2,_=>3});
         out.truncate(limit);
+        {
+            let mut cache=self.cache.lock().await;
+            cache.insert(cache_key,SearchCacheEntry{saved_at:now,items:out.clone()});
+            cache.retain(|_,entry|now-entry.saved_at<86400||entry.items.is_empty()&&now-entry.saved_at<900);
+            if cache.len()>500{
+                let mut entries=cache.iter().map(|(k,v)|(k.clone(),v.saved_at)).collect::<Vec<_>>();
+                entries.sort_by(|a,b|b.1.cmp(&a.1));
+                let keep=entries.into_iter().take(500).map(|v|v.0).collect::<std::collections::HashSet<_>>();
+                cache.retain(|k,_|keep.contains(k));
+            }
+            if let Some(parent)=self.cache_path.parent(){let _=fs::create_dir_all(parent).await;}
+            if let Ok(encoded)=serde_json::to_vec(&*cache){
+                let temp=self.cache_path.with_extension("tmp");
+                if fs::write(&temp,encoded).await.is_ok(){let _=fs::rename(temp,&self.cache_path).await;}
+            }
+        }
         Ok(out)
     }
     async fn pexels_search(&self,r:&MediaSearch,key:&str,limit:usize)->Result<Vec<MediaAsset>>{
