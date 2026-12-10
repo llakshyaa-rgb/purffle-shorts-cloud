@@ -22,7 +22,7 @@ fn has_background_source(raw:&str)->bool{
  let path=Path::new(raw);
  if path.is_file(){return path.extension().and_then(|v|v.to_str()).is_some_and(|e|["mp4","mov","m4v","mkv","webm"].contains(&e.to_ascii_lowercase().as_str()));}
  if !path.is_dir(){return false;}
- std::fs::read_dir(path).ok().into_iter().flatten().filter_map(Result::ok).any(|entry|{
+ std::fs::read_dir(path).ok().into_iter().flatten().filter_map(|entry|entry.ok()).any(|entry|{
   let p=entry.path();p.is_file()&&p.extension().and_then(|v|v.to_str()).is_some_and(|e|["mp4","mov","m4v","mkv","webm"].contains(&e.to_ascii_lowercase().as_str()))
  })
 }

@@ -115,7 +115,9 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
      }
    }else{None}
  }else{None};
- let split=background.is_some()&&request.background_layout.eq_ignore_ascii_case("split");
+ let layout=if request.background_layout.trim().is_empty(){"full"}else{request.background_layout.trim()};
+ anyhow::ensure!(layout.eq_ignore_ascii_case("full")||layout.eq_ignore_ascii_case("split"),"BACKGROUND_LAYOUT must be full or split");
+ let split=background.is_some()&&layout.eq_ignore_ascii_case("split");
  let full_background=background.is_some()&&!split;
  anyhow::ensure!(!request.scenes.is_empty()||full_background,"render requires scenes unless a full-screen background video is configured");
  let scene_total=request.scenes.iter().map(|s|s.duration).sum::<f64>();
