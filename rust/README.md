@@ -31,6 +31,16 @@ purffle-engine run --count 3
 
 `run` repeatedly consumes queued ideas, falling back to configured niches when the queue is empty. It uploads each finished video only when `UPLOAD=true` is set. `run --once` performs one cycle.
 
+
+### Additional parity features
+
+- Auto Creator topic discovery uses `TOPIC_SOURCES` weights and supports niche, `topics.txt`, Google Trends, Wikipedia On This Day, Reddit TIL, RSS feeds and YouTube search suggestions. Failed/empty sources fall back to a fresh niche.
+- `make --url URL` and `make --from-file PATH` can create a video from an article or local document; the same inputs are accepted by `draft`.
+- `LOCALIZE_METADATA=fr,es,...` optionally generates localized YouTube title/description metadata. Full translated video variants are not yet implemented.
+- `VOICE_CACHE=true` enables a persistent text/voice/model keyed narration cache. Kokoro and Coqui can use their Python packages if installed; Rust does not download model weights.
+- Dark & Mature Themes videos are private-only. They cannot be approved, scheduled, uploaded or cross-posted.
+- Sparse optional script `overlays` can request timed callout, chat, Reddit, creator-panel, number-badge and emoji treatments. They are FFmpeg primitives, not pixel-identical replicas of the Python Pillow overlays.
+
 ## MCP server (Claude Desktop, Claude Code, Cursor)
 
 Start Studio first, then launch the stdio bridge as a separate MCP process:
