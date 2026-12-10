@@ -1,0 +1,104 @@
+//! Evidence-backed creator learning snapshot, ported from Python learning.py / analytics.py.
+use crate::history::History;
+use serde_json::{json,Value};
+use std::collections::BTreeMap;
+
+const META_KEY:&str="learning_report";
+const NOTES_KEY:&str="learning_notes";
+
+fn num(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|n|n as f64)).unwrap_or(0.0)}
+fn text(v:&Value,k:&str)->String{v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()}
+fn median(mut values:Vec<f64>)->Option<f64>{if values.is_empty(){return None;}values.sort_by(f64::total_cmp);let n=values.len();Some(if n%2==1{values[n/2]}else{(values[n/2-1]+values[n/2])/2.0})}
+fn ranks(values:&[f64])->Vec<f64>{
+ let mut order=(0..values.len()).collect::<Vec<_>>();order.sort_by(|a,b|values[*a].total_cmp(&values[*b]));
+ let mut out=vec![0.0;values.len()];let mut i=0;
+ while i<order.len(){let mut j=i;while j+1<order.len()&&values[order[j+1]]==values[order[i]]{j+=1;}
+  let rank=(i+j) as f64/2.0+1.0;for k in i..=j{out[order[k]]=rank;}i=j+1;
+ }out
+}
+fn spearman(x:&[f64],y:&[f64])->Option<f64>{
+ if x.len()!=y.len()||x.len()<3{return None;}let a=ranks(x);let b=ranks(y);let n=a.len() as f64;
+ let ma=a.iter().sum::<f64>()/n;let mb=b.iter().sum::<f64>()/n;
+ let cov=a.iter().zip(&b).map(|(x,y)|(x-ma)*(y-mb)).sum::<f64>();
+ let sx=a.iter().map(|v|(v-ma).powi(2)).sum::<f64>().sqrt();let sy=b.iter().map(|v|(v-mb).powi(2)).sum::<f64>().sqrt();
+ if sx==0.0||sy==0.0{None}else{Some((cov/(sx*sy)*1000.0).round()/1000.0)}
+}
+fn local_hour(row:&Value,timezone:&str)->Option<u32>{
+ let raw=row.get("publish_at").or_else(||row.get("uploaded_at"))?.as_str()?;
+ let dt=chrono::DateTime::parse_from_rfc3339(raw).ok()?;
+ if !timezone.is_empty(){if let Ok(tz)=timezone.parse::<chrono_tz::Tz>(){return Some(dt.with_timezone(&tz).hour());}}
+ Some(dt.with_timezone(&chrono::Local).hour())
+}
+use chrono::Timelike;
+
+fn creative(row:&Value,history:&History)->Value{
+ let id=row.get("id").and_then(Value::as_i64).unwrap_or(0);
+ let script=history.get_meta(&format!("video_{id}_script")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(Value::Null);
+ let metadata=history.get_meta(&format!("video_{id}_metadata")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(Value::Null);
+ let scenes=script.get("scenes").and_then(Value::as_array).cloned().unwrap_or_default();
+ let hook=scenes.first().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
+ let ending=scenes.last().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
+ let sources=metadata.get("visuals").and_then(Value::as_array).into_iter().flatten().filter_map(|v|v.get("source").and_then(Value::as_str)).collect::<std::collections::BTreeSet<_>>();
+ json!({"hook":hook.chars().take(220).collect::<String>(),"ending":ending.chars().take(220).collect::<String>(),
+  "scene_count":scenes.len(),"visual_coverage":metadata.get("visual_coverage_percent").cloned().unwrap_or(Value::Null),
+  "visual_sources":sources.into_iter().take(8).collect::<Vec<_>>()})
+}
+
+/// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
+pub fn refresh(history:&History,timezone:&str)->Value{
+ let rows=history.recent(1000).unwrap_or_default();
+ let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
+ let scored=uploaded.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ let score_views=spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>());
+ let score_retention=spearman(&retention.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&retention.iter().map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>());
+ let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
+ for r in &uploaded{
+  styles.entry(if text(r,"style").is_empty(){"other".into()}else{text(r,"style")}).or_default().push(r);
+  let topic=text(r,"topic");if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(r);}
+  if let Some(h)=local_hour(r,timezone){hours.entry(h).or_default().push(num(r,"views"));}
+ }
+ let style_rows=styles.into_iter().map(|(name,items)|{
+  let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
+  let engagement=items.iter().filter(|r|num(r,"views")>0.0).map(|r|100.0*(num(r,"likes")+num(r,"comments"))/num(r,"views")).collect::<Vec<_>>();
+  let retention=items.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>();
+  json!({"style":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0),
+   "median_engagement_percent":median(engagement),"median_average_view_percentage":median(retention)})
+ }).collect::<Vec<_>>();
+ let mut topic_rows=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(name,items)|{
+  let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
+  json!({"topic":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0)})
+ }).collect::<Vec<_>>();
+ topic_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));topic_rows.truncate(8);
+ let mut hour_rows=hours.into_iter().filter(|(_,v)|v.len()>=2).map(|(hour,views)|json!({"hour":hour,"videos":views.len(),"median_views":median(views).unwrap_or(0.0)})).collect::<Vec<_>>();
+ hour_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));hour_rows.truncate(5);
+ let ranked=uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ let mut best=ranked.clone();best.sort_by(|a,b|crate::analytics::score(b).total_cmp(&crate::analytics::score(a)));best.truncate(5);
+ let mut low=ranked;low.sort_by(|a,b|crate::analytics::score(a).total_cmp(&crate::analytics::score(b)));low.truncate(3);
+ let examples=|items:Vec<&Value>|items.into_iter().map(|r|json!({"id":r["id"],"title":r["title"],"topic":r["topic"],"style":r["style"],"views":r["views"],"likes":r["likes"],"comments":r["comments"],"average_view_percentage":r["average_view_percentage"],"creative":creative(r,history)})).collect::<Vec<_>>();
+ let verdict=match score_views{None=>format!("needs at least 5 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
+ let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.",
+  uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
+  score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict);
+ let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
+  "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
+  "videos_with_retention":uploaded.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
+  "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
+  "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"notes":notes});
+ let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
+}
+pub fn read(history:&History)->Value{
+ let report=history.get_meta(META_KEY).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({}));
+ let manual=history.get_meta(NOTES_KEY).ok().flatten().unwrap_or_default();
+ json!({"report":report,"notes":report.get("notes").and_then(Value::as_str).unwrap_or(""),
+  "manual_notes":manual,"prompt_notes":[report.get("notes").and_then(Value::as_str).unwrap_or(""),manual.as_str()].into_iter().filter(|v|!v.trim().is_empty()).collect::<Vec<_>>().join("\n\n")})
+}
+pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
+ history.set_meta(NOTES_KEY,Some(&notes.chars().take(5000).collect::<String>()))?;Ok(read(history))
+}
+
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn spearman_detects_monotonic_order(){assert_eq!(spearman(&[1.0,2.0,3.0],&[10.0,20.0,30.0]),Some(1.0));}
+ #[test]fn median_handles_even_and_odd(){assert_eq!(median(vec![1.0,3.0]),Some(2.0));assert_eq!(median(vec![1.0,2.0,3.0]),Some(2.0));}
+}
