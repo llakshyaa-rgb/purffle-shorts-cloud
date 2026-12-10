@@ -93,10 +93,12 @@ impl JobRegistry{
  }
  pub fn update(&self,id:u64,status:&str,progress:u8,stage:&str,message:&str){
   let changed=self.stage_started.lock().ok().and_then(|mut map|{
-   let prior=map.remove(&id);
-   let elapsed=prior.as_ref().filter(|(old,_)|old!=stage).map(|(old,instant)|(old.clone(),instant.elapsed().as_secs_f64()));
-   if prior.as_ref().is_none_or(|(old,_)|old!=stage){map.insert(id,(stage.to_owned(),Instant::now()));}
-   elapsed
+   let prior=map.get(&id).map(|(old,instant)|(old.clone(),instant.elapsed().as_secs_f64()));
+   match prior{
+    Some((old,seconds)) if old==stage=>None,
+    Some((old,seconds))=>{map.insert(id,(stage.to_owned(),Instant::now()));Some((old,seconds))},
+    None=>{map.insert(id,(stage.to_owned(),Instant::now()));None}
+   }
   });
   if let Some((old,seconds))=changed{self.record_stage_sample(&old,seconds);}
   if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
