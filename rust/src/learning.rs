@@ -31,7 +31,7 @@ fn local_hour(row:&Value,timezone:&str)->Option<u32>{
 }
 use chrono::Timelike;
 
-fn is_mature(row:&Value,now:chrono::DateTime<chrono::Utc>)->bool{
+fn is_mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
  row.get("uploaded_at").and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
   .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
@@ -53,7 +53,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let rows=history.recent(1000).unwrap_or_default();
  let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
  let now=chrono::Utc::now();
- let mature=uploaded.iter().filter(|r|is_mature(r,now)).collect::<Vec<_>>();
+ let mature=uploaded.iter().filter(|r|is_mature(r,&now)).collect::<Vec<_>>();
  let scored=mature.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let score_views=spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>());
@@ -82,7 +82,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let mut best=ranked.clone();best.sort_by(|a,b|crate::analytics::score(b).total_cmp(&crate::analytics::score(a)));best.truncate(5);
  let mut low=ranked;low.sort_by(|a,b|crate::analytics::score(a).total_cmp(&crate::analytics::score(b)));low.truncate(3);
  let examples=|items:Vec<&Value>|items.into_iter().map(|r|json!({"id":r["id"],"title":r["title"],"topic":r["topic"],"style":r["style"],"views":r["views"],"likes":r["likes"],"comments":r["comments"],"average_view_percentage":r["average_view_percentage"],"creative":creative(r,history)})).collect::<Vec<_>>();
- let verdict=match score_views{None=>format!("needs at least 5 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
+ let verdict=match score_views{None=>format!("needs at least 3 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
  let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.",
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
   score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict);
