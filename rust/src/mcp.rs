@@ -30,7 +30,7 @@ mod tests{
  }
 }
 
-pub async fn serve(base_url:String,token:String)->Result<()> {
+pub async fn run_tool(base_url:&str,token:&str,name:&str,args:Value)->Result<Value>{\n let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;\n call_tool(&client,base_url,token,name,args).await\n}\n\npub async fn serve(base_url:String,token:String)->Result<()> {
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
  let stdin=tokio::io::stdin();let mut lines=BufReader::new(stdin).lines();
  let mut stdout=tokio::io::stdout();
@@ -73,7 +73,14 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"]})),
   "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"],"zoom":args["zoom"]})),
   "plan_ideas"=>("POST","/api/plan".to_owned(),json!({"count":args["count"],"niche":args["niche"]})),
-  "list_videos"=>("GET","/api/videos".to_owned(),Value::Null),
+  "list_videos"|"history"=>("GET","/api/videos".to_owned(),Value::Null),
+  "stats"=>("GET","/api/growth".to_owned(),Value::Null),
+  "providers"=>("GET","/api/providers".to_owned(),Value::Null),
+  "voices"=>("GET","/api/voices".to_owned(),Value::Null),
+  "ideas"=>("GET","/api/ideas".to_owned(),Value::Null),
+  "auth_status"=>("GET","/api/youtube/auth".to_owned(),Value::Null),
+  "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
+  "make_next"=>("POST","/api/make-next".to_owned(),json!({})),
   "upload_video"=>("POST",format!("/api/upload/{}",args["id"].as_i64().context("id is required")?),json!({})),
   _=>anyhow::bail!("Unknown tool '{name}'")
  };
@@ -81,11 +88,11 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
  if !token.is_empty(){headers.insert("X-Studio-Token",HeaderValue::from_str(token)?);}
  let url=format!("{}{}",base.trim_end_matches('/'),path);
  let mut req=client.request(method.parse()?,url).headers(headers);
- if method=="GET"{req=req.query(&[("limit",args["limit"].as_i64().unwrap_or(20).to_string()),("status",args["status"].as_str().unwrap_or("").to_owned()),("q",args["q"].as_str().unwrap_or("").to_owned())]);}
+ if method=="GET"{req=req.query(&[("limit",args["limit"].as_i64().unwrap_or(20).to_string()),("status",args["status"].as_str().unwrap_or("").to_owned()),("q",args["q"].as_str().unwrap_or("").to_owned()),("lang",args["lang"].as_str().unwrap_or("en").to_owned())]);}
  else{req=req.json(&body);}
  let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
  anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
- if name=="list_videos"{return Ok(data);}
+ if method=="GET"||name=="auth"{return Ok(data);}
  let job=data["job"].as_u64().context("Studio did not return a job ID")?;
  let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(1800);
  loop{

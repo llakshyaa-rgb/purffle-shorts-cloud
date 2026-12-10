@@ -49,6 +49,26 @@ enum CommandKind {
         #[arg(long)]
         json: bool,
     },
+    /// Generate one video through the running Studio service.
+    Make { #[arg(long)] topic:String, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32, #[arg(long,default_value="9:16")] aspect:String },
+    /// Draft a script without rendering.
+    Draft { #[arg(long)] topic:String, #[arg(long,default_value="auto")] style:String, #[arg(long,default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
+    /// Clip a local or remote source video.
+    Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String> },
+    /// Plan ideas into the Studio queue.
+    Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Option<String> },
+    /// Upload a rendered video by history ID.
+    Upload { id:i64 },
+    /// Run one or more autopilot cycles. No count means continue until interrupted.
+    Run { #[arg(long)] count:Option<usize>, #[arg(long)] once:bool, #[arg(long,default_value_t=30)] delay:u64 },
+    /// Refresh and show channel analytics.
+    Stats,
+    /// Start the browser-based YouTube OAuth flow and print its URL.
+    Auth,
+    /// List configured model providers.
+    Providers,
+    /// List neural voices for a language.
+    Voices { #[arg(long,default_value="en")] lang:String },
     /// Run an MCP stdio server; the Rust Studio HTTP service must already be running.
     Mcp {
         #[arg(long, env = "PURFFLE_ENGINE_URL", default_value = "http://127.0.0.1:8766")]
@@ -123,6 +143,40 @@ async fn main() -> Result<()> {
         .init();
 
     match Cli::parse().command {
+        CommandKind::Make { topic, style, language, duration, aspect } => {
+            let value=run_api("make_short",json!({"topic":topic,"style":style,"language":language,"duration_seconds":duration,"aspect":aspect})).await?;
+            print_json(&value,false)?;
+        }
+        CommandKind::Draft { topic, style, language, duration } => {
+            let value=run_api("draft_script",json!({"topic":topic,"style":style,"language":language,"duration_seconds":duration})).await?;
+            print_json(&value,false)?;
+        }
+        CommandKind::Clip { source, count, crop, prompt } => {
+            let value=run_api("clip_video",json!({"source":source,"count":count,"crop":crop,"prompt":prompt})).await?;
+            print_json(&value,false)?;
+        }
+        CommandKind::Plan { count, niche } => {
+            let value=run_api("plan_ideas",json!({"count":count,"niche":niche})).await?;
+            print_json(&value,false)?;
+        }
+        CommandKind::Upload { id } => {
+            let value=run_api("upload_video",json!({"id":id})).await?;
+            print_json(&value,false)?;
+        }
+        CommandKind::Run { count, once, delay } => {
+            let limit=if once{Some(1)}else{count};let mut made=0usize;
+            loop {
+                if limit.is_some_and(|n|made>=n){break;}
+                let value=run_api("make_next",json!({})).await?;
+                print_json(&value,false)?;made+=1;
+                if limit.is_some_and(|n|made>=n){break;}
+                tokio::time::sleep(std::time::Duration::from_secs(delay.clamp(1,86400))).await;
+            }
+        }
+        CommandKind::Stats => { let value=run_api("stats",json!({})).await?;print_json(&value,false)?; }
+        CommandKind::Auth => { let value=run_api("auth",json!({})).await?;println!("Open this URL to connect YouTube:\\n{}",value["url"].as_str().unwrap_or("")); }
+        CommandKind::Providers => { let value=run_api("providers",json!({})).await?;print_json(&value,false)?; }
+        CommandKind::Voices { lang } => { let value=run_api("voices",json!({"lang":lang})).await?;print_json(&value,false)?; }
         CommandKind::Mcp { url, token } => { purffle_engine::mcp::serve(url, token).await?; }
         CommandKind::Version => println!("purffle-engine {VERSION}"),
         CommandKind::Doctor { json } => {
