@@ -33,7 +33,7 @@ impl MediaClient {
     pub async fn search(&self,request:MediaSearch)->Result<Vec<MediaAsset>>{
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
         let limit=request.limit.clamp(1,30);
-        let cache_key=format!("{}|{}|{}|{}",request.sources.join(","),request.kind,request.orientation,request.query.trim().to_lowercase());
+        let cache_key=format!("{}|{}|{}|{}|{}",request.sources.join(","),request.kind,request.orientation,limit,request.query.trim().to_lowercase());
         let now=chrono::Utc::now().timestamp();
         {
             let mut cache=self.cache.lock().await;
