@@ -415,6 +415,42 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
 
+fn stock_terms(value:&str)->std::collections::HashSet<String>{
+ let stop=["beautiful","amazing","surprising","photo","picture","photograph","image","images","illustration","video","clip","footage","cinematic","documentary","realistic","real","world","portrait","vertical","framing","visible","scene","shot","showing","show","closeup","close","up","the","and","for","with","from","that","this","into","over","under","near","high","quality","detailed","dramatic","lighting","composition","no","text","watermark","4k","hd"];
+ value.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.chars().count()>2&&!stop.contains(w)).map(|w|{
+  if w.ends_with("ies")&&w.len()>4{format!("{}y",&w[..w.len()-3)}
+  else if w.ends_with("es")&&w.len()>4{w[..w.len()-2].to_owned()}
+  else if w.ends_with('s')&&w.len()>3{w[..w.len()-1].to_owned()}else{w.to_owned()}
+ }).collect()
+}
+fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
+ let subject=stock_terms(query);if subject.is_empty(){return 0.0;}
+ let evidence=stock_terms(&format!("{} {}",item.title,item.attribution));
+ if item.source=="commons"{
+  let filename=stock_terms(&item.title);let hits=subject.intersection(&filename).count();
+  if hits==0||(subject.len()>=3&&hits<2){return 0.0;}
+  return (0.70*hits as f64/subject.len() as f64+0.20*hits as f64/subject.len() as f64).min(1.0);
+ }
+ if evidence.is_empty(){return 0.5;}
+ subject.intersection(&evidence).count() as f64/subject.len() as f64
+}
+fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,prompt:&str)->bool{
+ let tags=stock_terms(&format!("{} {}",item.title,item.attribution));
+ if tags.is_empty(){return false;}
+ let query_terms=stock_terms(query);
+ let target_terms={let t=stock_terms(directed);if t.is_empty(){query_terms.clone()}else{t}};
+ let target_hits=target_terms.intersection(&tags).count();
+ let query_hits=query_terms.intersection(&tags).count();
+ let required=if target_terms.len()<=2{1}else{2};
+ if target_hits<required||target_hits as f64/target_terms.len().max(1) as f64<0.30{return false;}
+ if !query_terms.is_empty()&&query_hits==0&&target_hits<2{return false;}
+ let upper=prompt.to_ascii_uppercase();
+ if upper.contains("REAL-WORLD DOCUMENTARY FOOTAGE:")||upper.contains("REALISTIC EDITORIAL PHOTOGRAPH:"){
+  let unwanted=stock_terms("cartoon animation animated anime illustration 3d render cgi christmas santa toy mascot logo ai generated abstract");
+  if !tags.is_disjoint(&unwanted){return false;}
+ }
+ stock_relevance(item,query)>=0.34
+}
     async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
@@ -434,18 +470,19 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         for kind in ["video","photo"]{
             for query in &queries{
                 let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,sources:stock_sources.clone()}).await?;
-                for item in results{
+                for (rank,item) in results.into_iter().enumerate(){
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
-                    let query_words=search_query.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_owned).collect::<std::collections::HashSet<_>>();
-                    let title_words=item.title.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_owned).collect::<std::collections::HashSet<_>>();
-                    let overlap=query_words.intersection(&title_words).count() as f64/query_words.len().max(1) as f64;
+                    if !strong_stock_match(&item,search_query,prompt,prompt){continue;}
+                    let relevance=stock_relevance(&item,search_query);
                     let ratio=if item.width>0&&item.height>0{item.width as f64/item.height as f64}else{0.0};
-                    let orientation_score=if ratio==0.0{0.0}else if orientation=="portrait"&&ratio<0.95{1.0}else if orientation=="landscape"&&ratio>1.05{1.0}else{-0.6};
-                    let resolution=((item.width as f64*item.height as f64).max(1.0).log10()/7.0).clamp(0.0,1.0);
-                    let source_score=if item.source=="pexels"{0.25}else if item.source=="pixabay"{0.20}else{0.05};
-                    let kind_score=if kind=="video"{0.25}else{0.0};
-                    let score=overlap*4.0+orientation_score+resolution*0.8+source_score+kind_score;
+                    let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
+                    let orientation_score=if shape==orientation{2.5}else{0.0};
+                    let resolution=if item.width.min(item.height)>=1080{1.0}else{0.0};
+                    let duration=item.duration.unwrap_or(0.0);
+                    let duration_score=if kind=="video"{if duration>=4.0{2.0}else if duration>=2.4{1.0}else{0.0}}else{0.0};
+                    let rank_score=2.0/(1.0+0.25*rank as f64);
+                    let score=4.0*relevance+rank_score+orientation_score+resolution+duration_score;
                     candidates.push((score,item,kind.to_owned(),key));
                 }
             }
