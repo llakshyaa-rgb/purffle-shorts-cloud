@@ -619,7 +619,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         } else {
          let narration=project.script.narration_text();
          let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
-         let engine_name=if body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false){"silent".to_owned()}else{body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned()};
+         let engine_name=if body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE"){"silent".to_owned()}else{body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned()};
          let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
          speech.synthesize(audio_request,&audio_dir).await
         }

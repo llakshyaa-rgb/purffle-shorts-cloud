@@ -191,7 +191,7 @@ impl GenerationEngine {
                 } else {
                     match self.generate_image(prompt,index+1).await {
                         Ok(asset)=>Ok(asset),
-                        Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1,&request.avoid_media_ids,&mut used_media_in_job).await
+                        Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await
                             .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
                     }
                 }
