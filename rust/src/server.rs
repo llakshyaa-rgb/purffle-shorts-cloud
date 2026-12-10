@@ -785,7 +785,11 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
-        fields.insert("title".into(),json!(project.script.title));fields.insert("description".into(),json!(longform_chapter_description(&project.script.description,&project.script,result.duration)));
+        fields.insert("title".into(),json!(project.script.title));
+        let mut description=longform_chapter_description(&project.script.description,&project.script,result.duration);
+        let source_url=body.get("url").and_then(Value::as_str).filter(|v|v.starts_with("http://")||v.starts_with("https://"));
+        if let Some(url)=source_url{description.push_str(&format!("\n\nSource: {url}"));}
+        fields.insert("description".into(),json!(description));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
@@ -802,10 +806,15 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         fields.insert("folder".into(),json!(out_dir.display().to_string()));
         match history.add_video(&fields){
          Ok(video_id)=>{
-          let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&project.script).unwrap_or_else(|_|"null".into())));
+          let mut saved_script=project.script.clone();
+          let mut source_references=Vec::<Value>::new();
+          if let Some(url)=source_url{source_references.push(json!({"type":"article","url":url}));}
+          if let Some(source)=body.get("_topic_source").and_then(Value::as_str){source_references.push(json!({"type":source,"key":body.get("_topic_key").cloned().unwrap_or(Value::Null)}));}
+          if !source_references.is_empty(){saved_script.extra.insert("source_references".into(),json!(source_references));let _=saved_script.save_atomic(Path::new(&project.script_path));}
+          let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&saved_script).unwrap_or_else(|_|"null".into())));
           let media_keys=project.visuals.iter().filter_map(|v|if v.media_key.is_empty(){None}else{Some(v.media_key.clone())}).collect::<Vec<_>>();
           let _=history.mark_media(&media_keys);
-          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals});
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
