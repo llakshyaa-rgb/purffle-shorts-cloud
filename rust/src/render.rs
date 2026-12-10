@@ -61,6 +61,7 @@ pub struct RenderRequest {
     #[serde(default="default_ken_burns")] pub ken_burns:bool,
     #[serde(default)] pub title:Option<String>,
     #[serde(default)] pub watermark:Option<String>,
+    #[serde(default)] pub end_cta:String,
     #[serde(default)] pub progress_bar:bool,
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
     #[serde(default="default_voice_enhance")] pub voice_enhance:bool,
@@ -169,6 +170,10 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }
  if let Some(watermark)=request.watermark.take().filter(|v|!v.trim().is_empty()){
   request.overlays.push(RenderOverlay{kind:"watermark".into(),text:watermark,secondary:String::new(),body:String::new(),start:0.0,duration:total,position:"bottom".into(),accent:String::new(),animation:"none".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
+ }
+ if !request.end_cta.trim().is_empty(){
+  let duration=1.6_f64.min(total*0.16);let start=(total-duration).max(0.0);
+  request.overlays.push(RenderOverlay{kind:"callout".into(),text:request.end_cta.clone(),secondary:String::new(),body:String::new(),start,duration,position:"top".into(),accent:String::new(),animation:"fade".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
  }
  #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
  let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
