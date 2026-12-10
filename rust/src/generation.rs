@@ -406,10 +406,27 @@ fn style_guidance(style: &str) -> &'static str {
     }
 }
 
-fn strip_fence(input: &str) -> String {
-    let trimmed = input.trim();
-    let body = trimmed.strip_prefix("```json").or_else(|| trimmed.strip_prefix("```")).unwrap_or(trimmed);
-    body.strip_suffix("```").unwrap_or(body).trim().to_owned()
+fn strip_fence(input:&str)->String{
+ let trimmed=input.trim();
+ let fence=char::from(96).to_string().repeat(3);
+ let body=trimmed.strip_prefix(&(fence.clone()+"json")).or_else(||trimmed.strip_prefix(&fence)).unwrap_or(trimmed);
+ let body=body.strip_suffix(&fence).unwrap_or(body).trim();
+ let start=body.find('{').unwrap_or(0);
+ let mut depth=0i32;let mut quoted=false;let mut escaped=false;let mut end=None;
+ for (offset,ch) in body[start..].char_indices(){
+  if quoted{
+   if escaped{escaped=false;}else if ch=='\\'{escaped=true;}else if ch=='"'{quoted=false;}
+   continue;
+  }
+  match ch{
+   '"'=>quoted=true,
+   '{'=>depth+=1,
+   '}'=>{depth-=1;if depth==0{end=Some(start+offset+ch.len_utf8());break;}},
+   _=>{}
+  }
+ }
+ let extracted=if let Some(end)=end{&body[start..end]}else{body};
+ regex::Regex::new(r",\s*([}\]])").map(|re|re.replace_all(extracted,"$1").into_owned()).unwrap_or_else(|_|extracted.to_owned())
 }
 
 fn decode_cloudflare_image(bytes: &[u8]) -> Result<Vec<u8>> {
