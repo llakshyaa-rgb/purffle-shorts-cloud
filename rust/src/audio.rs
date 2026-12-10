@@ -120,7 +120,7 @@ impl SpeechEngine {
         let mut attempts=vec![req.clone()];
         if primary=="edge"{
             let alternate=alternate_voice.filter(|v|!v.trim().is_empty()).unwrap_or_else(||default_second_edge_voice(&req.language));
-            if alternate!=req.voice{
+            if alternate!=req.voice.as_str(){
                 let mut alternate_request=req.clone();alternate_request.engine="edge".into();alternate_request.voice=alternate.to_owned();attempts.push(alternate_request);
             }
         }else{
