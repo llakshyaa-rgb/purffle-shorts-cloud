@@ -185,8 +185,10 @@ impl GenerationEngine {
         self.prepare_project_with_options(script,generate_visuals,&[],&[],true).await
     }
 
-    pub async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
+    pub async fn prepare_project_with_options(&self,mut script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
         script.validate()?;
+        let checks=crate::script_doctor::attach_lint(&mut script,self.config.number("TARGET_SECONDS").unwrap_or(40.0).clamp(1.0,900.0) as u32);
+        if !checks.is_empty(){script.extra.insert("script_lint".into(),json!(checks));}
         let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
         tokio::fs::create_dir_all(&script_dir).await?;
         let stamp=chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
