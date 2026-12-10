@@ -4,6 +4,7 @@ pub mod audio;
 pub mod analytics;
 pub mod audience;
 pub mod cache;
+pub mod crosspost;
 pub mod config;
 pub mod effects;
 pub mod director;
@@ -18,6 +19,8 @@ pub mod providers;
 pub mod render;
 pub mod seo;
 pub mod server;
+pub mod sfx;
+pub mod youtube;
 pub mod story;
 pub mod timing;
 

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::Path};
 use tokio::net::TcpListener;
 use tower_http::{trace::TraceLayer, services::ServeDir};
-use crate::{config::EngineConfig, effects, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, VERSION};
+use crate::{config::EngineConfig, effects, crosspost, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, youtube, VERSION};
 
 #[derive(Clone)]
 struct AppState { config:Arc<EngineConfig>, generation:GenerationEngine, speech:SpeechEngine, media:MediaClient, history:History, jobs:JobRegistry }
@@ -20,6 +20,7 @@ impl IdeaLease{
 impl Drop for IdeaLease{fn drop(&mut self){if !self.settled{if let Some(id)=self.id{let _=self.history.release_idea(id);}}}}
 async fn require_studio_token(request: Request<Body>, next: Next)->Result<Response,(StatusCode,Json<Value>)>{
     let expected=std::env::var("STUDIO_TOKEN").unwrap_or_default();
+    if request.uri().path()=="/oauth/youtube/callback" { return Ok(next.run(request).await); }
     if !expected.is_empty() {
         let supplied=request.headers().get("X-Studio-Token").and_then(|v|v.to_str().ok()).unwrap_or("");
         if supplied != expected { return Err((StatusCode::FORBIDDEN,Json(json!({"error":"bad token"})))); }
@@ -145,8 +146,9 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
         "style":v.get("style").cloned().unwrap_or(json!("auto")),
         "avg_views":v.get("average_views").cloned().unwrap_or(json!(0))
     })).collect::<Vec<_>>();
-    Json(json!({"connected":false,"synced":null,"engine":"rust","videos":videos,"by_style":by_style,
-        "calibration":null,"message":"YouTube OAuth sync and publishing are not yet implemented in the Rust engine. Showing locally recorded upload metadata only."}))
+    let connected=youtube::status(&state.config).await.connected;
+    Json(json!({"connected":connected,"synced":rows.iter().filter_map(|v|v.get("stats_at").and_then(Value::as_str)).max(),"engine":"rust","videos":videos,"by_style":by_style,
+        "calibration":report,"message":if connected{"YouTube is connected. Refresh stats to sync live channel performance."}else{"Connect YouTube in Studio to publish and sync live channel performance."}}))
 }
 
 async fn growth_refresh(State(state):State<AppState>)->Json<Value>{
@@ -177,8 +179,60 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
  });
  Json(json!({"job":id}))
 }
-async fn upload_unavailable()->(StatusCode,Json<Value>){
- (StatusCode::NOT_IMPLEMENTED,Json(json!({"error":"Publishing is not connected in the Rust engine yet. YouTube OAuth and upload support are Session 4 work; no upload was attempted."})))
+async fn youtube_auth_status(State(state):State<AppState>)->Json<Value>{
+ let status=youtube::status(&state.config).await;Json(json!(status))
+}
+async fn youtube_auth_start(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ match youtube::begin_auth(&state.config,&state.history){
+  Ok(url)=>Ok(Json(json!({"url":url,"instructions":"Open the URL, sign in to the channel, then return to Studio. Keep this server running until Google redirects back."}))),
+  Err(e)=>Err((StatusCode::BAD_REQUEST,Json(json!({"error":format!("{e:#}")}))))
+ }
+}
+async fn youtube_auth_callback(State(state):State<AppState>,axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->axum::response::Html<String>{
+ if let Some(error)=q.get("error"){return axum::response::Html(format!("<h2>YouTube connection was not completed</h2><p>{}</p><p>Return to Purffle Studio and try again.</p>",html_escape(error)));}
+ let code=q.get("code").cloned().unwrap_or_default();let oauth_state=q.get("state").cloned().unwrap_or_default();
+ match youtube::finish_auth(&state.config,&state.history,&code,&oauth_state).await{
+  Ok(())=>axum::response::Html("<h2>YouTube connected</h2><p>You can close this tab and return to Purffle Studio.</p>".into()),
+  Err(e)=>axum::response::Html(format!("<h2>YouTube connection failed</h2><p>{}</p><p>Return to Purffle Studio and retry.</p>",html_escape(&format!("{e:#}"))))
+ }
+}
+fn html_escape(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;")}
+fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
+ let row=state.history.get_video(video_id).map_err(|e|e.to_string())?.ok_or_else(||"video not found".to_owned())?;
+ if row.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty()){return Err("This video is already published.".into());}
+ let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
+ let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
+ tokio::spawn(async move{
+  let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job,"Cancelled".into());return;},p=jobs.acquire()=>p};
+  let Some(_permit)=permit else{jobs.fail(job,"Job queue is shutting down".into());return;};
+  let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("uploading"))]));
+  jobs.update(job,"running",5,"authorizing","Checking YouTube authorization");
+  let result=youtube::upload(&config,&row,&history,|pct,msg|jobs.update(job,"running",pct.max(5),"uploading",msg)).await;
+  match result{
+   Ok(ytid)=>{
+    let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
+    fields.insert("status".into(),json!(if row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
+    let _=history.update_video(video_id,&fields);
+    let networks=crosspost::publish(&config,&row).await;
+    if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
+     let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
+     metadata["crosspost"]=networks.clone();let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
+    }else{let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"crosspost":networks}).to_string()));}
+    jobs.finish(job,json!({"video_id":video_id,"youtube_id":ytid,"url":format!("https://www.youtube.com/watch?v={ytid}"),"crosspost":networks}));
+   },
+   Err(e)=>{let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("failed"))]));jobs.fail(job,format!("{e:#}"));}
+  }
+ });
+ Ok(job)
+}
+async fn upload_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ match spawn_youtube_upload(state,id){Ok(job)=>Ok(Json(json!({"job":job}))),Err(e)=>Err((StatusCode::BAD_REQUEST,Json(json!({"error":e}))))}
+}
+async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ match youtube::sync_stats(&state.config,&state.history).await{
+  Ok(updated)=>{let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);let rows=state.history.recent(1000).unwrap_or_default();let report=crate::analytics::report(&rows);Ok(Json(json!({"updated":updated,"retention_updated":retention,"report":report})))},
+  Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))
+ }
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.recent(1000).unwrap_or_default();
@@ -328,9 +382,13 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
        std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
         .find(|p|p.extension().and_then(|x|x.to_str()).is_some_and(|x|["mp3","wav","m4a","aac","ogg"].contains(&x.to_ascii_lowercase().as_str())))
       }else{None};
+      let mut scene_starts=Vec::new();let mut cursor=0.0;for scene in &scenes{scene_starts.push(cursor);cursor+=scene.duration;}
+      let sfx_file=out_dir.join("sound-design.wav");
+      let sfx_path=crate::sfx::build(&scene_starts,cursor,&sfx_file,config.boolean("SOUND_EFFECTS"),config.number("SFX_VOLUME").unwrap_or(0.75)).await.ok().flatten();
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,
        subtitles,music_path:music_path.map(|p|p.display().to_string()),music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,
+       sfx_path,sfx_volume:1.0,overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
        transition:"random".into(),transition_seconds:0.35,grade:body.get("grade").and_then(Value::as_str).unwrap_or("").into(),
        ken_burns:true,title:Some(project.script.title.clone()),watermark:None,progress_bar:true,voice_volume:1.0,music_ducking:true};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
@@ -420,7 +478,8 @@ async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum:
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
  }
  state.history.set_publish_at(id,publish_at.as_deref()).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
- Ok(Json(json!({"ok":true,"id":id,"publish_at":publish_at})))
+ let status=if publish_at.is_some(){"scheduled"}else{"rendered"};let _=state.history.update_video(id,&serde_json::Map::from_iter([("status".into(),json!(status))]));
+ Ok(Json(json!({"ok":true,"id":id,"publish_at":publish_at,"status":status})))
 }
 async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let prompt=body.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
@@ -455,6 +514,24 @@ async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  if !plan.get("title").is_some_and(Value::is_string){plan["title"]=json!("Directed 3D scene");}
  Ok(Json(json!({"plan":plan,"model":provider.model,"provider":provider.name})))
 }
+
+fn parse_silence_keep_ranges(log:&str,duration:f64)->Vec<(f64,f64)>{
+ let mut cursor=0.0f64;let mut ranges=Vec::new();
+ for line in log.lines(){
+  if let Some((_,tail))=line.split_once("silence_start:"){
+   if let Some(start)=tail.split_whitespace().next().and_then(|v|v.parse::<f64>().ok()){
+    if start-cursor>=0.25{ranges.push((cursor,start.min(duration)));}
+   }
+  }
+  if let Some((_,tail))=line.split_once("silence_end:"){
+   if let Some(end)=tail.split_whitespace().next().and_then(|v|v.parse::<f64>().ok()){cursor=end.clamp(cursor,duration);}
+  }
+ }
+ if duration-cursor>=0.25{ranges.push((cursor,duration));}
+ let kept=ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
+ if ranges.len()<2||kept<duration*0.5{vec![(0.0,duration)]}else{ranges}
+}
+
 async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let source=body.get("source").and_then(Value::as_str).unwrap_or("").trim().to_owned();
  if source.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"source video path or HTTPS URL is required"}))));}
@@ -520,7 +597,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
   let style=body.get("edit_style").and_then(Value::as_str).unwrap_or("auto");
   let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
-  let _jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true);
+  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true);
   let mut results=Vec::new();
   for index in 0..actual{
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
@@ -541,10 +618,28 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    else if clip_style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
    else if clip_style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
+   let keep_ranges=if jump_cuts{
+    let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
+     .arg("-t").arg(format!("{clip_len:.3}")).args(["-af","silencedetect=noise=-38dB:d=0.65","-f","null","-"]).output().await;
+    scan.ok().filter(|o|o.status.success()).map(|o|parse_silence_keep_ranges(&String::from_utf8_lossy(&o.stderr),clip_len)).unwrap_or_else(||vec![(0.0,clip_len)])
+   }else{vec![(0.0,clip_len)]};
    let mut command=tokio::process::Command::new("ffmpeg");
-   command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
-    .arg("-t").arg(format!("{clip_len:.3}"));
-   if crop=="blur"{
+   command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path).arg("-t").arg(format!("{clip_len:.3}"));
+   if keep_ranges.len()>1{
+    let mut complex=String::new();let mut labels=String::new();
+    for (n,(a,b)) in keep_ranges.iter().enumerate(){
+     complex.push_str(&format!("[0:v]trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS[v{n}];[0:a]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS[a{n}];"));
+     labels.push_str(&format!("[v{n}][a{n}]"));
+    }
+    complex.push_str(&format!("{labels}concat=n={}:v=1:a=1[vcat][acat];",keep_ranges.len()));
+    if crop=="blur"{complex.push_str("[vcat]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg2];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2");}
+    else{let base=if zoom{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=iw*1.035:ih*1.035,crop=1080:1920"}else{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"};complex.push_str(&format!("[vcat]{base}"));}
+    if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
+    else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
+    else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
+    complex.push_str("[outv];[acat]anull[outa]");
+    command.args(["-filter_complex",&complex,"-map","[outv]","-map","[outa]"]);
+   }else if crop=="blur"{
     let mut complex="[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned();
     if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
     else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
@@ -574,7 +669,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
-     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":crop,"look":clip_style,"zoom":zoom,"pause_removal":false,"analysis":"uniform_segments","note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":crop,"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if scene_times.is_empty(){"scene_change_assisted"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or("")}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
      results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_len,"start":start,"ok":true}));
@@ -583,7 +678,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":"not_applied_to_preserve_audio_sync","notice":"Clips use nearby scene-change boundaries when detected, with evenly spaced fallback. Transcript/vision semantic ranking and pause removal are not implemented in this Rust pass. Face-follow framing falls back to center crop. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"framing":if crop=="face"{"center_crop_fallback"}else{crop},"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else{"disabled"},"notice":"Clips use nearby scene-change boundaries and remove detected long silent gaps from video and audio together when jump cuts are enabled. Transcript/vision semantic ranking remains an optional future enhancement. Face-follow framing falls back to center crop. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
@@ -678,6 +773,23 @@ async fn search_media(State(state):State<AppState>,Json(request):Json<MediaSearc
         Err(error)=>{tracing::error!("media search failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
     }
 }
+
+fn start_publish_scheduler(state:AppState){
+ tokio::spawn(async move{
+  let mut ticker=tokio::time::interval(std::time::Duration::from_secs(20));
+  loop{
+   ticker.tick().await;
+   if !youtube::status(&state.config).await.connected{continue;}
+   let rows=state.history.pending_uploads(&["scheduled"]).unwrap_or_default();
+   for row in rows{
+    if row["youtube_id"].as_str().is_some_and(|v|!v.is_empty()){continue;}
+    if row["approval_status"].as_str()!=Some("approved"){continue;}
+    if let Some(id)=row["id"].as_i64(){let _=state.history.update_video(id,&serde_json::Map::from_iter([("status".into(),json!("uploading"))]));let _=spawn_youtube_upload(state.clone(),id);}
+   }
+  }
+ })
+}
+
 pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let address:SocketAddr=format!("{host}:{port}").parse()?;
     let config=Arc::new(config);
@@ -690,17 +802,20 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
     let jobs=JobRegistry::with_history(config.worker_limit,history.clone());
     let state=AppState{config,generation,speech,media,history,jobs};
+    start_publish_scheduler(state.clone());
     let app=Router::new()
         .route("/",get(studio_index))
         .route("/health",get(health))
         .route("/api/info",get(info))
         .route("/api/options",get(provider_list))
         .route("/api/channel",get(channel))
-        .route("/api/stats",get(stats))
+        .route("/api/stats",get(stats).post(refresh_youtube_stats))
         .route("/api/growth",get(growth))
         .route("/api/growth/refresh",post(growth_refresh))
         .route("/api/learning/refresh",post(learning_refresh))
-        .route("/api/upload/{id}",post(upload_unavailable))
+        .route("/api/upload/{id}",post(upload_video))
+        .route("/api/youtube/auth",get(youtube_auth_status).post(youtube_auth_start))
+        .route("/oauth/youtube/callback",get(youtube_auth_callback))
         .route("/api/jobs",get(jobs))
         .route("/api/jobs/history",get(job_history))
         .route("/api/jobs/{id}/retry",post(retry_job))

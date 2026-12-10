@@ -1576,14 +1576,14 @@ function calibrationCard(c) {
 async function viewChannel() {
   const main = $("#main");
   if (!main.innerHTML.trim()) main.innerHTML = head("channel", "Channel", "") + empty("LOADING", "Reading your channel…", "");
-  let ch;
-  try { [ch, S.info] = await Promise.all([get("/api/channel"), get("/api/info")]); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  let ch, yt;
+  try { [ch, S.info, yt] = await Promise.all([get("/api/channel"), get("/api/info"), get("/api/youtube/auth")]); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (S.view !== "channel") return;
   const i = S.info, cnt = i.counts || {};
   const live = (cnt.uploaded || 0) + (cnt.scheduled || 0);
   const top = Math.max(1, ...ch.by_style.map(s => s.avg_views));
   main.innerHTML = `
-  ${head("channel", "Channel", `How your uploads are doing${ch.synced ? `, with stats from ${ago(ch.synced)}` : ""}.`, `<button class="btn" id="sync" type="button">${I.refresh}Refresh stats</button>`)}
+  ${head("channel", "Channel", `How your uploads are doing${ch.synced ? `, with stats from ${ago(ch.synced)}` : ""}.`, `${yt.connected ? `<span class="chip ok">YouTube connected</span>` : `<button class="btn" id="youtube-connect" type="button">Connect YouTube</button>`} <button class="btn" id="sync" type="button">${I.refresh}Refresh stats</button>`)}
   ${i.learn_from_stats ? "" : `<div class="banner">${I.spark}<p>Set <span class="mono">LEARN_FROM_STATS=true</span> in .env and new scripts will learn from what performs best here. Add <span class="mono">YOUTUBE_API_KEY</span> (or run <span class="mono">purffle-shorts auth</span> again) so stats can be read.</p></div>`}
   <div class="kpis">
     <div class="kpi"><small>Videos made</small><b>${fmtNum(i.total)}</b></div>
@@ -1602,6 +1602,8 @@ async function viewChannel() {
     : empty("NO DATA YET", "No stats yet", "Publish some videos, then refresh. View counts need a day or two to mean something.")}`;
   paint(main);
   $("#sync").onclick = async () => { try { await post("/api/stats"); toast("Refreshing stats…", "info"); tick(); } catch (e) { toast(esc(e.message), "bad"); } };
+  const connect = $("#youtube-connect");
+  if (connect) connect.onclick = async () => { connect.disabled = true; const popup = window.open("about:blank", "_blank"); try { const auth = await post("/api/youtube/auth"); if (popup) popup.location.href = auth.url; else window.location.href = auth.url; toast("Finish Google sign-in, then return to Studio and refresh.", "info", 6000); } catch (e) { if (popup) popup.close(); toast(esc(e.message), "bad"); connect.disabled = false; } };
 }
 
 // ------------------------------------------------------------------ GROWTH

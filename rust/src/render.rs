@@ -21,6 +21,12 @@ pub struct RenderRequest {
     #[serde(default)] pub subtitles:Option<String>,
     #[serde(default)] pub music_path:Option<String>,
     #[serde(default)] pub music_volume:f32,
+    #[serde(default)] pub sfx_path:Option<String>,
+    #[serde(default)] pub sfx_volume:f32,
+    #[serde(default)] pub overlay_text:Option<String>,
+    #[serde(default)] pub overlay_start:f64,
+    #[serde(default)] pub overlay_duration:f64,
+    #[serde(default)] pub overlay_position:String,
     #[serde(default="default_transition")] pub transition:String,
     #[serde(default="default_transition_seconds")] pub transition_seconds:f64,
     #[serde(default)] pub grade:String,
@@ -79,6 +85,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
+ let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
  let mut f=Vec::<String>::new();
  let use_motion=request.ken_burns;
  for (i,s) in request.scenes.iter().enumerate(){
@@ -114,17 +121,33 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  if let Some(wm)=request.watermark.as_ref().filter(|s|!s.trim().is_empty()){
    f.push(format!("[{last}]{}[vwm]",drawtext(wm,"h-th-40",request.height/36)));last="vwm".into();
  }
+ if let Some(text)=request.overlay_text.as_ref().filter(|s|!s.trim().is_empty()){
+   let start=request.overlay_start.max(0.0);let end=(start+request.overlay_duration.max(0.1)).min(total);
+   let y=if request.overlay_position=="top"{"h*0.22"}else if request.overlay_position=="bottom"{"h*0.72"}else{"(h-text_h)/2"};
+   f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.58:boxborderw=22:x=(w-text_w)/2:y={}:enable='between(t,{start:.3},{end:.3})'[voverlay]",esc_filter(text),request.height/24,y));last="voverlay".into();
+ }
  if request.progress_bar{
    f.push(format!("[{last}]drawbox=x=0:y=ih-8:w=iw*(t/{total:.3}):h=8:color=white@0.85:t=fill[vprogress]"));last="vprogress".into();
  }
+ let voice_volume=request.voice_volume.clamp(0.1,2.0);
+ let music_vol=request.music_volume.clamp(0.0,1.5);
+ let sfx_vol=request.sfx_volume.clamp(0.0,2.0);
+ f.push(format!("[{audio_i}:a]volume={voice_volume:.3}[voice]"));
+ let mut audio_labels=vec!["voice".to_owned()];
  if let Some(mi)=music_i{
-   let music_vol=request.music_volume.clamp(0.0,1.5);
    if request.music_ducking{
-     f.push(format!("[{audio_i}:a]volume={:.3},aresample=async=1[voice];[{mi}:a]volume={music_vol:.3},aresample=async=1[music];[music][voice]sidechaincompress=threshold=0.025:ratio=5:attack=25:release=350[duck];[voice][duck]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",request.voice_volume.clamp(0.1,2.0)));
+     f.push(format!("[{mi}:a]volume={music_vol:.3},aresample=async=1[musicraw];[musicraw][voice]sidechaincompress=threshold=0.025:ratio=5:attack=25:release=350[music]"));
    }else{
-     f.push(format!("[{audio_i}:a]volume={:.3}[voice];[{mi}:a]volume={music_vol:.3},afade=t=in:d=0.8,afade=t=out:st={:.3}:d=1.2[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",request.voice_volume.clamp(0.1,2.0),(total-1.2).max(0.0)));
+     f.push(format!("[{mi}:a]volume={music_vol:.3},afade=t=in:d=0.8,afade=t=out:st={:.3}:d=1.2[music]",(total-1.2).max(0.0)));
    }
- }else{f.push(format!("[{audio_i}:a]volume={:.3},alimiter=limit=0.95[aout]",request.voice_volume.clamp(0.1,2.0)));}
+   audio_labels.push("music".into());
+ }
+ if let Some(si)=sfx_i{
+   f.push(format!("[{si}:a]volume={sfx_vol:.3},afade=t=out:st={:.3}:d=0.25[sfx]",(total-0.25).max(0.0)));
+   audio_labels.push("sfx".into());
+ }
+ let inputs=audio_labels.iter().map(|x|format!("[{x}]")).collect::<String>();
+ f.push(format!("{inputs}amix=inputs={}:duration=first:dropout_transition=2,alimiter=limit=0.95[aout]",audio_labels.len()));
  cmd.args(["-filter_complex",&f.join(";")]);
  cmd.args(["-map",&format!("[{last}]"),"-map","[aout]","-c:v","libx264","-preset","veryfast","-crf",&request.crf.to_string(),"-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
  let result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;

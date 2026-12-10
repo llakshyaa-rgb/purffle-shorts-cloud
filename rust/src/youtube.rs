@@ -1,0 +1,203 @@
+//! YouTube OAuth, resumable publishing and channel-stat synchronization.
+//! OAuth client secrets and refresh tokens remain on the device; neither is returned by API handlers.
+use anyhow::{Context,Result};
+use chrono::Utc;
+use reqwest::{Client,header::{AUTHORIZATION,CONTENT_RANGE,CONTENT_TYPE,HeaderValue}};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use std::{path::{Path,PathBuf},sync::atomic::{AtomicU64,Ordering}};
+use tokio::{fs,io::AsyncReadExt};
+
+const AUTH_URL:&str="https://accounts.google.com/o/oauth2/v2/auth";
+const TOKEN_URL:&str="https://oauth2.googleapis.com/token";
+const API:&str="https://www.googleapis.com/youtube/v3";
+const SCOPES:&str="https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly";
+static NONCE:AtomicU64=AtomicU64::new(1);
+
+#[derive(Clone,Debug,Deserialize)]
+struct ClientFile { installed:Option<ClientDetails>, web:Option<ClientDetails> }
+#[derive(Clone,Debug,Deserialize)]
+struct ClientDetails { client_id:String,client_secret:String,auth_uri:Option<String>,token_uri:Option<String>,redirect_uris:Option<Vec<String>> }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct Token { access_token:String,#[serde(default)] refresh_token:Option<String>,expires_at:i64,#[serde(default)] token_type:String,#[serde(default)] scope:String }
+#[derive(Deserialize)]
+struct TokenWire {access_token:String,#[serde(default)] refresh_token:Option<String>,#[serde(default)] expires_in:i64,#[serde(default)] token_type:String,#[serde(default)] scope:String}
+#[derive(Clone,Debug,Serialize)]
+pub struct AuthStatus { pub connected:bool,pub account_hint:Option<String>,pub expires_at:Option<i64>,pub needs_reauth:bool }
+
+fn setting(config:&crate::config::EngineConfig,key:&str,default:&str)->String{
+ config.string(key).unwrap_or(default).trim().to_owned()
+}
+fn paths(config:&crate::config::EngineConfig)->(PathBuf,PathBuf){
+ (PathBuf::from(setting(config,"CLIENT_SECRETS","credentials.json")),PathBuf::from(setting(config,"TOKEN_FILE","token.json")))
+}
+fn client_details(config:&crate::config::EngineConfig)->Result<ClientDetails>{
+ let (path,_)=paths(config);
+ let raw=std::fs::read_to_string(&path).with_context(||format!("Google OAuth client file {} is missing",path.display()))?;
+ let file:ClientFile=serde_json::from_str(&raw).context("Google OAuth client JSON is invalid")?;
+ file.installed.or(file.web).context("OAuth JSON must contain an installed or web client")
+}
+fn encode(s:&str)->String{
+ let mut out=String::new();for b in s.bytes(){if b.is_ascii_alphanumeric()||b"-_.~".contains(&b){out.push(b as char)}else{out.push_str(&format!("%{b:02X}"));}}out
+}
+fn redirect()->String{
+ let host=std::env::var("PURFFLE_ENGINE_PUBLIC_URL").ok().filter(|v|!v.trim().is_empty())
+  .unwrap_or_else(||format!("http://127.0.0.1:{}",std::env::var("PURFFLE_ENGINE_PORT").unwrap_or_else(|_|"8766".into())));
+ format!("{}/oauth/youtube/callback",host.trim_end_matches('/'))
+}
+fn nonce()->String{
+ let mut bytes=[0u8;32];
+ if std::fs::File::open("/dev/urandom").and_then(|mut f|std::io::Read::read_exact(&mut f,&mut bytes)).is_err(){
+  let seed=format!("{}:{}:{}",Utc::now().timestamp_nanos_opt().unwrap_or_default(),std::process::id(),NONCE.fetch_add(1,Ordering::Relaxed));
+  bytes.copy_from_slice(&sha2::Sha256::digest(seed.as_bytes()));
+ }
+ hex::encode(bytes)
+}
+use sha2::Digest;
+
+pub fn begin_auth(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<String>{
+ let client=client_details(config)?;let state=nonce();
+ history.set_meta("youtube_oauth_state",Some(&state))?;
+ let redirect_uri=redirect();
+ let url=format!("{}?client_id={}&redirect_uri={}&response_type=code&scope={}&access_type=offline&prompt=consent&include_granted_scopes=true&state={}",
+  client.auth_uri.as_deref().unwrap_or(AUTH_URL),encode(&client.client_id),encode(&redirect_uri),encode(SCOPES),encode(&state));
+ Ok(url)
+}
+pub async fn finish_auth(config:&crate::config::EngineConfig,history:&crate::history::History,code:&str,state:&str)->Result<()>{
+ let expected=history.get_meta("youtube_oauth_state")?.unwrap_or_default();
+ anyhow::ensure!(!expected.is_empty()&&expected==state,"OAuth state did not match; restart YouTube connection");
+ history.set_meta("youtube_oauth_state",None)?;
+ let client=client_details(config)?;
+ let redirect_uri=redirect();
+ let response=Client::new().post(client.token_uri.as_deref().unwrap_or(TOKEN_URL))
+  .form(&[("code",code),("client_id",client.client_id.as_str()),("client_secret",client.client_secret.as_str()),
+   ("redirect_uri",redirect_uri.as_str()),("grant_type","authorization_code")]).send().await?;
+ let status=response.status();let body=response.text().await?;
+ anyhow::ensure!(status.is_success(),"Google token exchange failed (HTTP {status}): {}",body.chars().take(500).collect::<String>());
+ let wire:TokenWire=serde_json::from_str(&body).context("Google returned an invalid token response")?;
+ let token=Token{access_token:wire.access_token,refresh_token:wire.refresh_token,expires_at:Utc::now().timestamp()+wire.expires_in.max(0),token_type:wire.token_type,scope:wire.scope};
+ save_token(config,&token).await?;
+ Ok(())
+}
+async fn save_token(config:&crate::config::EngineConfig,token:&Token)->Result<()>{
+ let (_,path)=paths(config);if let Some(p)=path.parent(){fs::create_dir_all(p).await?;}
+ let temp=path.with_extension("json.tmp");fs::write(&temp,serde_json::to_vec(token)?).await?;fs::rename(&temp,&path).await?;
+ #[cfg(unix)] {use std::os::unix::fs::PermissionsExt;let _=std::fs::set_permissions(&path,std::fs::Permissions::from_mode(0o600));}
+ Ok(())
+}
+async fn load_token(config:&crate::config::EngineConfig)->Result<Token>{
+ let (_,path)=paths(config);let raw=fs::read(&path).await.with_context(||format!("YouTube is not connected. Connect it in Studio (token file: {}).",path.display()))?;
+ serde_json::from_slice(&raw).context("Saved YouTube token is invalid; reconnect YouTube")
+}
+async fn access_token(config:&crate::config::EngineConfig)->Result<String>{
+ let mut token=load_token(config).await?;
+ if token.expires_at>Utc::now().timestamp()+90{return Ok(token.access_token);}
+ let refresh=token.refresh_token.clone().context("YouTube refresh token is missing; reconnect YouTube")?;
+ let client=client_details(config)?;
+ let response=Client::new().post(client.token_uri.as_deref().unwrap_or(TOKEN_URL))
+  .form(&[("client_id",client.client_id.as_str()),("client_secret",client.client_secret.as_str()),("refresh_token",refresh.as_str()),("grant_type","refresh_token")]).send().await?;
+ let status=response.status();let body=response.text().await?;
+ anyhow::ensure!(status.is_success(),"Google token refresh failed (HTTP {status}); reconnect YouTube");
+ let v:Value=serde_json::from_str(&body)?;token.access_token=v["access_token"].as_str().context("refresh response omitted access_token")?.to_owned();
+ token.expires_at=Utc::now().timestamp()+v["expires_in"].as_i64().unwrap_or(3600);
+ if let Some(scope)=v["scope"].as_str(){token.scope=scope.into();}
+ save_token(config,&token).await?;Ok(token.access_token)
+}
+pub async fn status(config:&crate::config::EngineConfig)->AuthStatus{
+ match load_token(config).await{
+  Ok(t)=>AuthStatus{connected:t.expires_at>Utc::now().timestamp()||t.refresh_token.is_some(),account_hint:None,expires_at:Some(t.expires_at),needs_reauth:t.refresh_token.is_none()},
+  Err(_)=>AuthStatus{connected:false,account_hint:None,expires_at:None,needs_reauth:true}
+ }
+}
+fn auth(value:&str)->HeaderValue{HeaderValue::from_str(&format!("Bearer {value}")).unwrap_or(HeaderValue::from_static("Bearer"))}
+fn upload_body(row:&Value,config:&crate::config::EngineConfig)->Value{
+ let tags=row.get("tags").and_then(Value::as_array).cloned().unwrap_or_default();
+ let tags=tags.into_iter().filter_map(|v|v.as_str().map(str::to_owned)).collect::<Vec<_>>();
+ let scheduled=row.get("publish_at").and_then(Value::as_str).filter(|s|!s.is_empty());
+ let privacy=if scheduled.is_some(){"private"}else{setting(config,"PRIVACY","private").as_str()};
+ let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":config.boolean("MADE_FOR_KIDS"),"embeddable":true});
+ if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
+ if let Some(at)=scheduled{status["publishAt"]=json!(at);}
+ json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
+  "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
+  "tags":tags,"categoryId":"22","defaultLanguage":row["language"].as_str().unwrap_or("en")},
+  "status":status})
+}
+pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crate::history::History,mut progress:impl FnMut(u8,&str))->Result<String>{
+ let path=row.get("video_path").and_then(Value::as_str).context("video has no output file")?;
+ let path=Path::new(path);anyhow::ensure!(path.is_file(),"video file does not exist: {}",path.display());
+ let size=fs::metadata(path).await?.len();anyhow::ensure!(size>0,"video file is empty");
+ let bearer=access_token(config).await?;let client=Client::builder().timeout(std::time::Duration::from_secs(180)).build()?;
+ let body=upload_body(row,config);
+ let start=client.post(format!("{API}/videos?uploadType=resumable&part=snippet,status"))
+  .header(AUTHORIZATION,auth(&bearer)).header(CONTENT_TYPE,"application/json; charset=UTF-8")
+  .header("X-Upload-Content-Type","video/mp4").header("X-Upload-Content-Length",size).json(&body).send().await?;
+ let status=start.status();let location=start.headers().get("location").and_then(|v|v.to_str().ok()).map(str::to_owned);
+ anyhow::ensure!(status.is_success()&&location.is_some(),"YouTube upload session could not be created (HTTP {status}): {}",start.text().await.unwrap_or_default().chars().take(500).collect::<String>());
+ let location=location.unwrap();let mut file=fs::File::open(path).await?;let chunk_size=8*1024*1024usize;let mut offset=0u64;let mut buffer=vec![0u8;chunk_size];let mut video_id=None;
+ loop{
+  let wanted=(size-offset).min(chunk_size as u64) as usize;let n=file.read(&mut buffer[..wanted]).await?;anyhow::ensure!(n>0,"video file ended before expected upload size");
+  let end=offset+n as u64-1;let response=client.put(&location).header(AUTHORIZATION,auth(&bearer))
+   .header(CONTENT_TYPE,"video/mp4").header(CONTENT_RANGE,format!("bytes {offset}-{end}/{size}"))
+   .body(buffer[..n].to_vec()).send().await?;
+  if response.status().is_success(){
+   let value:Value=response.json().await?;video_id=value["id"].as_str().map(str::to_owned);
+   offset=end+1;break;
+  }
+  if response.status().as_u16()==308{offset=end+1;progress(((offset as f64/size as f64)*95.0) as u8,"uploading");continue;}
+  let code=response.status();let text=response.text().await.unwrap_or_default();
+  anyhow::bail!("YouTube upload failed (HTTP {code}): {}",text.chars().take(700).collect::<String>());
+ }
+ let id=video_id.context("YouTube upload finished without returning a video ID")?;
+ if let Some(playlist)=config.string("PLAYLIST_ID").filter(|s|!s.trim().is_empty()){
+  let _=client.post(format!("{API}/playlistItems?part=snippet")).header(AUTHORIZATION,auth(&bearer))
+   .json(&json!({"snippet":{"playlistId":playlist,"resourceId":{"kind":"youtube#video","videoId":id}}})).send().await;
+ }
+ progress(100,"published");
+ Ok(id)
+}
+pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
+ let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
+ let bearer=access_token(config).await?;let client=Client::new();let mut updated=0;
+ for batch in ids.chunks(50){
+  let response=client.get(format!("{API}/videos")).header(AUTHORIZATION,auth(&bearer))
+   .query(&[("part","statistics"),("id",&batch.join(",")),("maxResults","50")]).send().await?.error_for_status()?;
+  let body:Value=response.json().await?;
+  for item in body["items"].as_array().into_iter().flatten(){
+   let id=item["id"].as_str().unwrap_or("");
+   let num=|key:&str|item["statistics"][key].as_str().and_then(|s|s.parse::<i64>().ok()).unwrap_or(0);
+   history.set_stats(id,num("viewCount"),num("likeCount"),num("commentCount"))?;updated+=1;
+  }
+ }
+ Ok(updated)
+}
+pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
+ let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
+ let bearer=access_token(config).await?;let client=Client::new();
+ let end=Utc::now().date_naive()-chrono::Days::new(2);
+ let start=end-chrono::Days::new(365);
+ let mut updated=0usize;
+ for batch in ids.chunks(50){
+  let response=client.get("https://youtubeanalytics.googleapis.com/v2/reports")
+   .header(AUTHORIZATION,auth(&bearer))
+   .query(&[("ids","channel==MINE"),("startDate",&start.to_string()),("endDate",&end.to_string()),
+    ("metrics","averageViewDuration,averageViewPercentage,estimatedMinutesWatched"),("dimensions","video"),
+    ("filters",&format!("video=={}",batch.join(","))),("maxResults","50")]).send().await?;
+  if !response.status().is_success(){continue;}
+  let report:Value=response.json().await?;
+  let headers=report["columnHeaders"].as_array().cloned().unwrap_or_default().into_iter().map(|v|v["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
+  for row in report["rows"].as_array().into_iter().flatten(){
+   let values=row.as_array().cloned().unwrap_or_default();
+   let get=|key:&str|headers.iter().position(|h|h==key).and_then(|i|values.get(i));
+   let Some(id)=get("video").and_then(Value::as_str) else{continue;};
+   let number=|key:&str|get(key).and_then(|v|v.as_f64().or_else(||v.as_i64().map(|n|n as f64)));
+   let (Some(duration),Some(percentage),Some(minutes))=(number("averageViewDuration"),number("averageViewPercentage"),number("estimatedMinutesWatched"))else{continue;};
+   history.set_retention(id,Some(duration),Some(percentage),Some(minutes))?;updated+=1;
+  }
+ }
+ Ok(updated)
+}
+
+pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{
+ let (_,path)=paths(config);if path.exists(){let t=load_token(config).await?;let _=Client::new().post("https://oauth2.googleapis.com/revoke").form(&[("token",t.refresh_token.unwrap_or(t.access_token))]).send().await;fs::remove_file(path).await?;}Ok(())
+}
