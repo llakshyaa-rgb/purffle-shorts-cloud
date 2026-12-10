@@ -88,30 +88,30 @@ impl ProviderClient {
     }
 
     /// Reuses a pooled HTTP client; callers should share this across jobs.
-    pub async fn chat(&self, base_url: &str, api_key: &str, model: &str,
-                      messages: &[ChatMessage], temperature: f32, max_tokens: u32) -> Result<String> {
-        let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-        let response = self.client.post(url)
-            .header(AUTHORIZATION, format!("Bearer {api_key}"))
-            .header(CONTENT_TYPE, "application/json")
-            .json(&json!({
-                "model": model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens
-            }))
-            .send().await.context("provider request failed")?;
-        let status = response.status();
-        let body: Value = response.json().await.context("provider returned invalid JSON")?;
-        if !status.is_success() {
-            let message = body.get("error").and_then(|e| e.get("message")).and_then(Value::as_str)
-                .or_else(|| body.get("message").and_then(Value::as_str)).unwrap_or("unknown provider error");
+    pub async fn chat(&self,base_url:&str,api_key:&str,model:&str,messages:&[ChatMessage],temperature:f32,max_tokens:u32)->Result<String>{
+        self.chat_extra(base_url,api_key,model,messages,temperature,max_tokens,None).await
+    }
+    async fn chat_extra(&self,base_url:&str,api_key:&str,model:&str,messages:&[ChatMessage],
+        temperature:f32,max_tokens:u32,extra:Option<Value>)->Result<String>{
+        let url=format!("{}/chat/completions",base_url.trim_end_matches('/'));
+        let mut payload=json!({"model":model,"messages":messages,"temperature":temperature,"max_tokens":max_tokens});
+        if let (Some(extra),Some(object))=(extra,payload.as_object_mut()){
+            if let Some(values)=extra.as_object(){for (key,value) in values{object.insert(key.clone(),value.clone());}}
+        }
+        let response=self.client.post(url).header(AUTHORIZATION,format!("Bearer {api_key}"))
+            .header(CONTENT_TYPE,"application/json").json(&payload).send().await.context("provider request failed")?;
+        let status=response.status();
+        let body:Value=response.json().await.context("provider returned invalid JSON")?;
+        if !status.is_success(){
+            let message=body.get("error").and_then(|e|e.get("message")).and_then(Value::as_str)
+                .or_else(||body.get("message").and_then(Value::as_str)).unwrap_or("unknown provider error");
             anyhow::bail!("provider HTTP {status}: {message}");
         }
-        let parsed: ChatResponse = serde_json::from_value(body).context("unexpected chat completion schema")?;
-        parsed.choices.into_iter().next().and_then(|c| c.message.content)
-            .filter(|s| !s.trim().is_empty()).context("provider returned an empty completion")
+        let parsed:ChatResponse=serde_json::from_value(body).context("unexpected chat completion schema")?;
+        parsed.choices.into_iter().next().and_then(|v|v.message.content)
+            .filter(|v|!v.trim().is_empty()).context("provider returned an empty completion")
     }
+
 }
 
 
@@ -248,6 +248,35 @@ impl ProviderClient {
                 .filter_map(|v|v.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("");
             anyhow::ensure!(!text.trim().is_empty(),"Anthropic returned an empty completion");
             return Ok(text);
+        }
+        if provider.name=="cloudflare_gpt_oss"{
+            let url=format!("{}/responses",provider.base_url.trim_end_matches('/'));
+            let input=messages.iter().map(|m|json!({"role":m.role,"content":m.content})).collect::<Vec<_>>();
+            let response=self.client.post(url).header(AUTHORIZATION,format!("Bearer {}",provider.api_key))
+                .header(CONTENT_TYPE,"application/json")
+                .json(&json!({"model":provider.model,"input":input,"reasoning":{"effort":"low"},
+                    "max_output_tokens":max_tokens.max(512),"store":false}))
+                .send().await.context("Cloudflare GPT-OSS Responses request failed")?;
+            let status=response.status();let body:Value=response.json().await.context("Cloudflare GPT-OSS returned invalid JSON")?;
+            if !status.is_success(){
+                let message=body.pointer("/error/message").and_then(Value::as_str).unwrap_or("unknown Cloudflare Responses error");
+                anyhow::bail!("Cloudflare GPT-OSS HTTP {status}: {message}");
+            }
+            if body["status"].as_str()==Some("incomplete")||body.get("incomplete_details").is_some(){
+                anyhow::bail!("Cloudflare GPT-OSS output was incomplete: {}",body.get("incomplete_details").unwrap_or(&Value::Null));
+            }
+            let text=body.get("output_text").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||{
+                body.get("output").and_then(Value::as_array).into_iter().flatten()
+                    .flat_map(|item|item.get("content").and_then(Value::as_array).into_iter().flatten())
+                    .filter(|part|matches!(part.get("type").and_then(Value::as_str),Some("output_text"|"text")))
+                    .filter_map(|part|part.get("text").and_then(Value::as_str)).collect::<String>()
+            });
+            anyhow::ensure!(!text.trim().is_empty(),"Cloudflare GPT-OSS returned an empty completion");
+            return Ok(text);
+        }
+        if matches!(provider.name.as_str(),"cloudflare_gemma"|"cloudflare_glm"){
+            return self.chat_extra(&provider.base_url,&provider.api_key,&provider.model,messages,temperature,max_tokens,
+                Some(json!({"chat_template_kwargs":{"enable_thinking":false}}))).await;
         }
         self.chat(&provider.base_url,&provider.api_key,&provider.model,messages,temperature,max_tokens).await
     }
