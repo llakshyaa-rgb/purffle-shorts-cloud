@@ -188,10 +188,10 @@ impl GenerationEngine {
 
     pub async fn prepare_project_with_options(&self,mut script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
         let target=self.config.number("TARGET_SECONDS").unwrap_or(40.0).clamp(1.0,900.0) as u32;
-        let subject=if script.topic.trim().is_empty(){script.title.as_str()}else{script.topic.as_str()};
-        let style=if script.style.trim().is_empty(){self.config.string("SCRIPT_STYLE").unwrap_or("hybrid")}else{&script.style};
-        let language=if script.language.trim().is_empty(){self.config.string("LANGUAGE").unwrap_or("en")}else{&script.language};
-        script.normalize(subject,style,language,target)?;
+        let subject=if script.topic.trim().is_empty(){script.title.clone()}else{script.topic.clone()};
+        let style=if script.style.trim().is_empty(){self.config.string("SCRIPT_STYLE").unwrap_or("hybrid").to_owned()}else{script.style.clone()};
+        let language=if script.language.trim().is_empty(){self.config.string("LANGUAGE").unwrap_or("en").to_owned()}else{script.language.clone()};
+        script.normalize(&subject,&style,&language,target)?;
         let checks=crate::script_doctor::attach_lint(&mut script,target);
         if !checks.is_empty(){script.extra.insert("script_lint".into(),json!(checks));}
         let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
