@@ -265,7 +265,15 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     if asset.concat{
      f.push(format!("[{image_i}:v]format=yuva420p[{label}];[{last}][{label}]overlay=x={}:y={}:eof_action=pass:format=yuv420[vpillowout{index}]",asset.x,asset.y));
     }else{
-     f.push(format!("[{image_i}:v]format=yuva420p,fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.18:alpha=1[{label}];[{last}][{label}]overlay=x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[vpillowout{index}]",(end-start-0.18).max(0.0),asset.x,asset.y));
+     let kind=item.kind.to_ascii_lowercase();
+     let (x,y)=if kind=="creator_panel"||kind=="panel"{
+      (format!("{}+24*(1-min(1,max(0,(t-{start:.3})/0.18)))",asset.x),
+       format!("{}+2*sin(2*PI*(t-{start:.3})/1.25)",asset.y))
+     }else if kind=="number_badge"||kind=="badge"{
+      (format!("{}+8*(1-min(1,max(0,(t-{start:.3})/0.12)))",asset.x),
+       format!("{}+5*(1-min(1,max(0,(t-{start:.3})/0.12)))",asset.y))
+     }else{(asset.x.to_string(),asset.y.to_string())};
+     f.push(format!("[{image_i}:v]format=yuva420p,fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.18:alpha=1[{label}];[{last}][{label}]overlay=x='{}':y='{}':enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[vpillowout{index}]",(end-start-0.18).max(0.0),x,y));
     }
     last=format!("vpillowout{index}");
     continue;
