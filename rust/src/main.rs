@@ -78,7 +78,7 @@ enum CommandKind {
     /// Create a translated video variant while reusing the original visuals.
     Translate { id:i64, #[arg(long)] language:String },
     /// Run one or more autopilot cycles. No count means continue until interrupted.
-    Run { #[arg(long)] count:Option<usize>, #[arg(long)] once:bool, #[arg(long,default_value_t=30)] delay:u64 },
+    Run { #[arg(long)] count:Option<usize>, #[arg(long)] once:bool, #[arg(long)] batch:Option<usize>, #[arg(long)] workers:Option<usize>, #[arg(long)] delay:Option<u64> },
     /// Refresh and show channel analytics.
     Stats,
     /// Start the browser-based YouTube OAuth flow and print its URL.
@@ -218,33 +218,66 @@ async fn main() -> Result<()> {
             let value=run_api("translate_video",json!({"id":id,"language":language})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Run { count, once, delay } => {
-            let limit=if once{Some(1)}else{count};let mut made=0usize;let mut attempts=0usize;
+        CommandKind::Run { count, once, batch, workers, delay } => {
             let info=run_api("info",json!({})).await?;
             let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
             let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload);
+            let batch_size=batch.unwrap_or_else(||info.pointer("/settings/BATCH_SIZE").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize).clamp(1,20);
+            let concurrency=workers.unwrap_or_else(||info.pointer("/settings/WORKERS").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize).clamp(1,8);
+            let pause=delay.unwrap_or_else(||info.pointer("/settings/BATCH_DELAY").and_then(serde_json::Value::as_u64).unwrap_or(60));
+            let mut made=0usize;
             loop {
-                if limit.is_some_and(|n|made>=n)||once&&attempts>0{break;}
-                attempts+=1;
-                let queued=run_api("make_next",json!({"upload":upload})).await?;
-                print_json(&queued,false)?;
-                let Some(job_id)=queued["job"].as_u64() else{
-                    eprintln!("Auto Creator did not return a job ID; stopping this run.");
-                    break;
-                };
-                loop {
-                    let job=run_api("job_status",json!({"id":job_id})).await?;
-                    let status=job["status"].as_str().unwrap_or("unknown");
-                    if matches!(status,"done"|"completed"|"succeeded"){
-                        print_json(&job,false)?;made+=1;break;
-                    }
-                    if matches!(status,"failed"|"cancelled"|"interrupted"){
-                        print_json(&job,false)?;break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                if count.is_some_and(|n|made>=n){break;}
+                let target=if once{batch_size.min(concurrency)}else{concurrency.min(batch_size)};
+                let target=count.map(|n|target.min(n.saturating_sub(made))).unwrap_or(target);
+                if target==0{break;}
+                let mut launches=tokio::task::JoinSet::new();
+                for _ in 0..target {
+                    launches.spawn(async move {run_api("make_next",json!({"upload":upload})).await});
                 }
-                if limit.is_some_and(|n|made>=n)||once{break;}
-                tokio::time::sleep(std::time::Duration::from_secs(delay.clamp(1,86400))).await;
+                let mut job_ids=Vec::new();
+                while let Some(result)=launches.join_next().await {
+                    match result {
+                        Ok(Ok(queued))=>{
+                            print_json(&queued,false)?;
+                            if let Some(id)=queued["job"].as_u64(){job_ids.push(id);}
+                            else{eprintln!("Auto Creator did not return a job ID for one batch item.");}
+                        }
+                        Ok(Err(e))=>eprintln!("Could not queue an Auto Creator job: {e:#}"),
+                        Err(e)=>eprintln!("Auto Creator queue task failed: {e}"),
+                    }
+                }
+                let mut polls=tokio::task::JoinSet::new();
+                for job_id in job_ids {
+                    polls.spawn(async move {
+                        loop {
+                            match run_api("job_status",json!({"id":job_id})).await {
+                                Ok(job)=>{
+                                    let status=job["status"].as_str().unwrap_or("unknown");
+                                    if matches!(status,"done"|"completed"|"succeeded"|"failed"|"cancelled"|"interrupted"){
+                                        return Ok::<serde_json::Value,anyhow::Error>(job);
+                                    }
+                                }
+                                Err(e)=>return Err(e),
+                            }
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        }
+                    });
+                }
+                let mut succeeded=0usize;
+                while let Some(result)=polls.join_next().await {
+                    match result {
+                        Ok(Ok(job))=>{
+                            if matches!(job["status"].as_str(),Some("done"|"completed"|"succeeded")){succeeded+=1;}
+                            print_json(&job,false)?;
+                        }
+                        Ok(Err(e))=>eprintln!("Auto Creator status polling failed: {e:#}"),
+                        Err(e)=>eprintln!("Auto Creator polling task failed: {e}"),
+                    }
+                }
+                made+=succeeded;
+                if once||count.is_some_and(|n|made>=n){break;}
+                tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }
         }
         CommandKind::Stats => { let value=run_api("stats",json!({})).await?;print_json(&value,false)?; }
