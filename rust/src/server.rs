@@ -424,7 +424,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
        _ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
        result=async {
         if has_speaker_turns {
-         speech.synthesize_script(&project.script,&audio_dir).await
+         speech.synthesize_script(&project.script,&audio_dir.join(format!("job-{id}"))).await
         } else {
          let narration=project.script.narration_text();
          let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
