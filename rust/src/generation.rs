@@ -238,9 +238,23 @@ impl GenerationEngine {
     async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
-        anyhow::ensure!(allow_stock||allow_cloudflare,"No supported remote visual source is enabled. Select local, cloudflare, pexels, pixabay or commons.");
-        if allow_stock&&!allow_cloudflare{return self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await;}
-        if allow_cloudflare&&!allow_stock{return self.generate_image(prompt,scene).await;}
+        let allow_openai=sources.iter().any(|v|v.eq_ignore_ascii_case("openai"));
+        let allow_pollinations=sources.iter().any(|v|v.eq_ignore_ascii_case("pollinations"));
+        anyhow::ensure!(allow_stock||allow_cloudflare||allow_openai||allow_pollinations,
+            "No supported remote visual source is enabled. Select cloudflare, openai, pollinations, pexels, pixabay or commons.");
+        if !allow_stock&&!allow_cloudflare&&(allow_openai||allow_pollinations){
+            if allow_openai{
+                match self.generate_openai_image(prompt,scene).await{
+                    Ok(asset)=>return Ok(asset),
+                    Err(openai_error) if allow_pollinations=>return self.generate_pollinations_image(prompt,scene).await
+                        .map_err(|pollinations_error|anyhow::anyhow!("OpenAI image failed ({openai_error:#}); Pollinations fallback failed ({pollinations_error:#})")),
+                    Err(error)=>return Err(error),
+                }
+            }
+            return self.generate_pollinations_image(prompt,scene).await;
+        }
+        if allow_stock&&!allow_cloudflare&&!allow_openai&&!allow_pollinations{return self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await;}
+        if allow_cloudflare&&!allow_stock&&!allow_openai&&!allow_pollinations{return self.generate_image(prompt,scene).await;}
         let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
         let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
         if prefer_stock{
@@ -338,6 +352,52 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         Ok(VisualAsset{scene,model,path:path.display().to_string(),cached:false,is_image,media_key,prompt:prompt.to_owned()})
     }
 
+    async fn generate_openai_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let key=self.config.string("OPENAI_API_KEY").context("OPENAI_API_KEY is required for the OpenAI image source")?;
+        let model=self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1");
+        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let size=if width>height{"1536x1024"}else if height>width{"1024x1536"}else{"1024x1024"};
+        let cache_key=ContentCache::key(&[b"openai-image",model.as_bytes(),prompt.as_bytes(),size.as_bytes()]);
+        if let Some(path)=self.cache.get(&cache_key,"png").await?{
+            return Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+        }
+        let response=self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
+            .json(&json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":"medium"}))
+            .send().await.context("OpenAI image request failed")?;
+        let status=response.status();let body:Value=response.json().await.context("OpenAI image response was not JSON")?;
+        anyhow::ensure!(status.is_success(),"OpenAI image HTTP {status}: {}",body.to_string().chars().take(500).collect::<String>());
+        let item=body["data"].as_array().and_then(|v|v.first()).context("OpenAI image response contained no data item")?;
+        let bytes=if let Some(encoded)=item["b64_json"].as_str(){base64::Engine::decode(&base64::engine::general_purpose::STANDARD,encoded)?}
+            else if let Some(url)=item["url"].as_str(){self.http.get(url).send().await?.error_for_status()?.bytes().await?.to_vec()}
+            else{anyhow::bail!("OpenAI image response contained neither b64_json nor url")};
+        anyhow::ensure!(!bytes.is_empty(),"OpenAI returned an empty image");
+        let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height}))).await;
+        Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+    }
+
+    async fn generate_pollinations_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
+        let w=(((width as f64*scale/64.0).round() as u32)*64).max(512);
+        let h=(((height as f64*scale/64.0).round() as u32)*64).max(512);
+        let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as u64^scene as u64;
+        let url=format!("https://image.pollinations.ai/prompt/{}?width={w}&height={h}&nologo=true&model=flux&seed={seed}",percent_encode(&prompt.chars().take(900).collect::<String>()));
+        let cache_key=ContentCache::key(&[b"pollinations",prompt.as_bytes(),w.to_string().as_bytes(),h.to_string().as_bytes()]);
+        if let Some(path)=self.cache.get(&cache_key,"png").await?{
+            return Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+        }
+        let mut request=self.http.get(url);
+        if let Some(key)=self.config.string("POLLINATIONS_API_KEY").filter(|v|!v.trim().is_empty()){request=request.bearer_auth(key);}
+        let response=request.timeout(Duration::from_secs(180)).send().await.context("Pollinations image request failed")?;
+        let status=response.status();let bytes=response.bytes().await?;
+        anyhow::ensure!(status.is_success(),"Pollinations image HTTP {status}: {}",String::from_utf8_lossy(&bytes).chars().take(300).collect::<String>());
+        anyhow::ensure!(!bytes.is_empty(),"Pollinations returned an empty image");
+        let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":"pollinations:flux","prompt":prompt,"width":w,"height":h}))).await;
+        Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+    }
+
     async fn generate_image(&self, prompt: &str, scene: usize) -> Result<VisualAsset> {
         let decision = image_router::choose_model(prompt, &self.config.cloudflare_image_model);
         let (account, token) = self.config.cloudflare_credentials()?;
@@ -380,6 +440,10 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
     }
 }
 
+
+fn percent_encode(value:&str)->String{
+ let mut out=String::new();for byte in value.bytes(){if byte.is_ascii_alphanumeric()||b"-_.~".contains(&byte){out.push(byte as char);}else{out.push_str(&format!("%{byte:02X}"));}}out
+}
 
 fn offline_demo(topic:&str,style:&str,language:&str,seconds:u32)->Result<ScriptDocument>{
     let topic=topic.trim();
