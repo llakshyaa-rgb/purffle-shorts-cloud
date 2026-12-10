@@ -1715,18 +1715,19 @@ function drawLearning(data) {
         <div class="kpi"><small>Mature 48h+ videos</small><b>${fmtNum(data.mature_videos || 0)}</b></div>
       </div>
     </section>
+    ${Object.keys(data.stage_timings?.stages || {}).length ? `<section class="card">${sh("02", "Learned production timings")}<p class="hint">Measured from completed stage transitions and saved locally. Averages improve as more jobs finish.</p><div class="metric-list">${Object.entries(data.stage_timings.stages).sort((a,b) => (b[1].samples || 0) - (a[1].samples || 0)).map(([name,row]) => `<div class="metric-row"><b>${esc(name.replaceAll("_"," "))}</b><span>${Number(row.average_seconds || 0).toFixed(1)} s average</span><small>${fmtNum(row.samples || 0)} measured runs · latest ${Number(row.last_seconds || 0).toFixed(1)} s</small></div>`).join("")}</div></section>` : ""}
     <section class="card">
-      ${sh("02", "Purffle's performance notes")}
+      ${sh("03", "Purffle's performance notes")}
       <p class="hint">Generated from recorded channel data. The notes are saved locally in Purffle's history database and included in Auto Creator's next-video brief.</p>
       <pre class="learning-notes">${esc(data.notes || "No performance notes saved yet. Refresh performance to create the first report.")}</pre>
     </section>
     <section class="card">
-      ${sh("03", "Your instructions for future videos")}
+      ${sh("04", "Your instructions for future videos")}
       <p class="muted">Optional persistent guidance. Purffle combines this with performance notes; it does not override factual accuracy or make weak sample sizes look conclusive.</p>
       <textarea id="learning-manual" rows="5" maxlength="5000" placeholder="e.g. Keep the opening hook immediate, avoid repeating the same topic, make story scenes connect clearly…">${esc(data.manual_notes || "")}</textarea>
       <div class="go-row"><button class="btn" id="learning-save" type="button">${I.check} Save my notes</button></div>
     </section>
-    ${(c.styles || []).length ? `<section class="card">${sh("04", "Format evidence")}<div class="metric-list">${c.styles.map(r => `<div class="metric-row"><b>${esc(r.style)}</b><span>${fmtNum(r.median_views)} median views</span><small>${r.videos} tracked videos${r.median_average_view_percentage == null ? "" : ` · ${r.median_average_view_percentage.toFixed(1)}% median average-view percentage`}</small></div>`).join("")}</div></section>` : ""}
+    ${(c.styles || []).length ? `<section class="card">${sh("05", "Format evidence")}<div class="metric-list">${c.styles.map(r => `<div class="metric-row"><b>${esc(r.style)}</b><span>${fmtNum(r.median_views)} median views</span><small>${r.videos} tracked videos${r.median_average_view_percentage == null ? "" : ` · ${r.median_average_view_percentage.toFixed(1)}% median average-view percentage`}</small></div>`).join("")}</div></section>` : ""}
   `;
   $("#learning-refresh").onclick = async () => {
     try { const r = await post("/api/learning/refresh"); toast("Refreshing channel performance…", "info"); trackLearningJob(r.job); }

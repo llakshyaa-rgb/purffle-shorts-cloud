@@ -165,6 +165,7 @@ async fn learning(State(state):State<AppState>)->Json<Value>{
     let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
     let report=state.history.get_meta("learning_report").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
     let updated_at=state.history.get_meta("learning_report_updated_at").ok().flatten();
+    let stage_timings=state.history.get_meta("stage_timing_v1").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({"stages":{}}));
     let rows=state.history.recent(1000).unwrap_or_default();
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
     let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
@@ -177,7 +178,7 @@ async fn learning(State(state):State<AppState>)->Json<Value>{
     let stats_updated=rows.iter().filter(|v|v.get("stats_at").and_then(Value::as_str).is_some_and(|x|!x.is_empty())).count();
     Json(json!({"notes":notes,"manual_notes":notes,"enabled":state.config.boolean("LEARN_FROM_STATS"),
         "tracked_videos":uploaded,"videos_with_stats":with_stats,"videos_with_retention":with_retention,
-        "mature_videos":mature,"stats_updated":stats_updated,"updated_at":updated_at,"calibration":report,"report":report}))
+        "mature_videos":mature,"stats_updated":stats_updated,"updated_at":updated_at,"calibration":report,"report":report,"stage_timings":stage_timings}))
 }
 async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("");
