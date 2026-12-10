@@ -299,7 +299,7 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
   let Some(_permit)=permit else{jobs.fail(job,"Job queue is shutting down".into());return;};
   let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("uploading"))]));
   jobs.update(job,"running",5,"authorizing","Checking configured publishing destinations");
-  let targets=config.list("PUBLISH_TO");
+  let targets=upload_config.list("PUBLISH_TO");
   let already=row["youtube_id"].as_str().filter(|v|!v.is_empty()).map(str::to_owned);
   let yt_requested=targets.iter().any(|p|p=="youtube");
   let yt_result:Result<Option<String>,String>=if yt_requested&&already.is_none(){
@@ -325,7 +325,7 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
   if youtube_ok||crosspost_ok{
    if !youtube_ok{let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("crossposted"))]));}
    let published_url=youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")).unwrap_or_default();
-   notify_event(&config,if row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"},
+   notify_event(&config,if upload_row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"},
     json!({"title":row["title"],"url":published_url,"detail":format!("Video #{video_id} finished publishing")}));
    jobs.finish(job,json!({"video_id":video_id,"youtube_id":youtube_id.clone(),"url":youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")),"youtube_error":yt_result.err(),"crosspost":networks}));
   }else{
