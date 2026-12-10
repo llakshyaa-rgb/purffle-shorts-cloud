@@ -25,11 +25,11 @@ This branch is an isolated Rust implementation. The Python application on `main`
 These are the specific items not represented as full parity:
 
 - Exact pixel-for-pixel Pillow overlay parity: Rust now has word-timed karaoke ASS captions, timed panels and placement controls, but not every Python chat-screen animation, Twemoji sprite pop, font-download fallback or Pillow composition detail.
-- Word-level forced alignment for non-Edge TTS providers still uses estimated timings unless an external aligner is added. Kokoro/Coqui support depends on installed packages; model lifecycle/download management is intentionally not automated.
-- Face-follow uses local Haar-cascade centre tracking rather than a modern neural face tracker; face mode disables silence removal to preserve time alignment.
+- Non-Edge providers use provider timestamps where available; otherwise optional `whisper_timestamped` forced alignment runs only when `ALIGNMENT_MODEL_PATH` points to an existing local model file. Without that optional package/model, timings fall back to estimates. Kokoro/Coqui support depends on installed packages; model lifecycle/download management is intentionally not automated.
+- Face-follow prefers MediaPipe's neural face detector when installed and falls back to OpenCV Haar; it tracks anonymous normalized centre points only. Face mode disables silence removal to preserve time alignment.
 - Full background-video full/split rendering and every individual Python CLI/config override are not yet ported. The main CLI workflows and the most-used controls are available.
-- Learned stage timings are recorded and shown in Studio, but they are not yet used as a calibrated per-job ETA predictor. SEO autocomplete is available through SEO_KEYWORDS; deeper external source citation/verification and all Python recovery/retry nuances still need parity work.
+- Learned stage timings feed per-job ETA estimates, with cold-start fallback estimates. SEO autocomplete is available through SEO_KEYWORDS; deeper external source citation/verification and all Python recovery/retry nuances still need parity work.
 
-## Release gate
+## Recent parity additions\n\n- Optional non-Edge word alignment using a locally installed `whisper_timestamped` package and an explicitly configured local model path; no model downloads are triggered.\n- Face tracking now prefers MediaPipe neural detection when installed, with Haar-cascade fallback.\n\n## Release gate
 
 Do not make the Rust binary the default command, remove Python, or change the Python Studio until each remaining item is ported or explicitly accepted as out of scope, and local Rust tests, end-to-end tests, Android/Termux builds, and real provider/render/publishing smoke tests pass. Performance claims require same-device benchmarks. The current editing environment has no Rust toolchain, so no `cargo check`, `cargo test`, or runtime success is claimed.
