@@ -1079,6 +1079,12 @@ print(json.dumps([{**r,"path":str(root/r["file"]),"url":"/character-assets/"+r["
  }
  let kind=filter.kind.unwrap_or_default().to_lowercase();
  let items=items.into_iter().filter(|v|{
+  if !q.is_empty(){
+   let searchable=format!("{} {} {} {}",v.get("query").and_then(Value::as_str).unwrap_or(""),
+    v.get("prompt").and_then(Value::as_str).unwrap_or(""),v.get("character").and_then(Value::as_str).unwrap_or(""),
+    v.get("style_key").and_then(Value::as_str).unwrap_or(""));
+   if !searchable.to_lowercase().contains(&q){return false;}
+  }
   if kind.is_empty(){return true;}
   let ty=v.get("visual_type").and_then(Value::as_str).unwrap_or("").to_lowercase();
   let prompt=v.get("prompt").and_then(Value::as_str).unwrap_or("").to_lowercase();
