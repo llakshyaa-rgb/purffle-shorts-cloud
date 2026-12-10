@@ -102,7 +102,7 @@ async fn info(State(state):State<AppState>)->Json<Value>{
         "queued":by_status.get("queued").and_then(Value::as_i64).unwrap_or(0)},
         "total":rows.len(),"views":views,"ideas":pending_ideas,"llm_ok":llm_ok,
         "upload":youtube_connected||relay_connected||(state.config.string("INSTAGRAM_USER_ID").is_some_and(|v|!v.trim().is_empty())&&state.config.string("INSTAGRAM_ACCESS_TOKEN").is_some_and(|v|!v.trim().is_empty())),"learn_from_stats":state.config.boolean("LEARN_FROM_STATS"),
-        "publish_to":state.config.list("PUBLISH_TO"),"privacy":state.config.string("PRIVACY").unwrap_or("private")
+        "publish_to":state.config.list("PUBLISH_TO"),"visuals":state.config.list("VISUAL_SOURCES"),"privacy":state.config.string("PRIVACY").unwrap_or("private")
     }))
 }
 fn decorate_video(mut v:Value)->Value{
@@ -453,9 +453,59 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  ]);
  Json(checks)
 }
-async fn provider_list()->Json<Value>{
-    let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"default_model":p.default_model,"kind":p.kind,"local":p.local})).collect::<Vec<_>>();
-    Json(json!({"providers":presets,"configured":providers::available_provider_names()}))
+fn collect_background_files(root:&Path,out:&mut Vec<Value>,depth:u8){
+ if out.len()>=60||depth>4{return;}
+ let Ok(entries)=std::fs::read_dir(root)else{return;};
+ let mut paths=entries.filter_map(std::result::Result::ok).map(|e|e.path()).collect::<Vec<_>>();
+ paths.sort();
+ for path in paths{
+  if out.len()>=60{break;}
+  let Some(name)=path.file_name().and_then(|v|v.to_str())else{continue;};if name.starts_with('.') {continue;}
+  let Ok(kind)=std::fs::symlink_metadata(&path)else{continue;};
+  if kind.file_type().is_symlink(){continue;}
+  if kind.is_dir(){collect_background_files(&path,out,depth+1);continue;}
+  let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+  if ["mp4","mov","mkv","webm","m4v","avi","flv"].contains(&ext.as_str()){
+   let item=json!({"path":path.display().to_string(),"name":name});
+   if !out.contains(&item){out.push(item);}
+  }
+ }
+}
+fn background_options(config:&EngineConfig)->Vec<Value>{
+ let mut out=Vec::new();
+ if let Some(raw)=config.string("BACKGROUND_VIDEO").filter(|v|!v.trim().is_empty()){
+  let path=PathBuf::from(raw);let name=path.file_name().and_then(|v|v.to_str()).unwrap_or(raw);
+  let label=if path.is_dir(){format!("{name} (random)")}else{name.to_owned()};
+  out.push(json!({"path":raw,"name":label}));
+  if path.is_dir(){collect_background_files(&path,&mut out,0);}
+ }
+ let media=PathBuf::from(config.string("MEDIA_DIR").unwrap_or("media")).join("backgrounds");
+ collect_background_files(&media,&mut out,0);out.truncate(60);out
+}
+async fn provider_list(State(state):State<AppState>)->Json<Value>{
+ let ready=providers::available_provider_names();
+ let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"ready":ready.iter().any(|v|v==p.name)||p.local})).collect::<Vec<_>>();
+ let styles=json!({
+  "auto":"Hybrid · choose the strongest editorial approach","fantasy":"Character Film · cinematic multi-character story",
+  "facts":"Verified facts","gaming":"Game-native story or explainer","story":"True story","listicle":"Top-three countdown",
+  "myth":"Myth investigation","quiz":"Question and answer","motivational":"Real-life micro-story","news":"Current story",
+  "explainer":"Clear explanation","dialogue":"Two-person conversation","chat":"Text-message story","reddit":"Community-style story",
+  "mystery":"Clue-led mystery","comedy":"Original comedy","whatif":"Hypothetical scenario","adventure":"Original adventure","longform":"Long-form video"
+ });
+ let languages=json!({
+  "en":"English","es":"Spanish","fr":"French","de":"German","it":"Italian","pt":"Portuguese","hi":"Hindi","ta":"Tamil",
+  "te":"Telugu","bn":"Bengali","mr":"Marathi","ur":"Urdu","ar":"Arabic","ru":"Russian","ja":"Japanese","ko":"Korean",
+  "zh":"Chinese (Mandarin)","id":"Indonesian","tr":"Turkish","nl":"Dutch","pl":"Polish","vi":"Vietnamese","th":"Thai",
+  "fil":"Filipino","uk":"Ukrainian","sv":"Swedish"
+ });
+ Json(json!({"styles":styles,"languages":languages,
+  "aspects":["9:16","16:9","1:1","4:5","2:3","3:2","3:4","21:9"],
+  "caption_styles":["auto","bold","boxed","neon","clean","karaoke","minimal"],
+  "grades":["none","vivid","cinematic","warm","cool","bw","manga"],
+  "transitions":["random","none","fade","smoothleft","smoothup","slideleft","slideup","circleopen","wipeleft","zoomin","dissolve","radial","hblur","fadeblack","squeezeh"],
+  "providers":presets,"tts":["edge","openai","elevenlabs","kokoro","coqui","system"],
+  "visuals":["pexels","pixabay","commons","local","pollinations","openai-images","cloudflare","vivago"],
+  "backgrounds":background_options(&state.config),"configured":ready}))
 }
 async fn effect_list()->Json<Value>{Json(json!({"count":120,"effects":effects::library()}))}
 async fn generate(State(state):State<AppState>,Json(request):Json<GenerateRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
