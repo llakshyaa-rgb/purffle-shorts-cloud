@@ -246,7 +246,7 @@ impl GenerationEngine {
         // is authoritative: attempt providers in the exact priority order chosen by Studio.
         if sources.is_empty(){
             let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
-            let prefer_stock=decision.complexity==image_router::VisualComplexity::Standard;
+            let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
             if prefer_stock{
                 match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
