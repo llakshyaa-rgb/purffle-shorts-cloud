@@ -119,7 +119,7 @@ from kokoro import KPipeline
 codes={"en":"a","es":"e","fr":"f","hi":"h","it":"i","pt":"p","ja":"j","zh":"z"}
 lang=language.split("-")[0].lower()
 code=codes.get(lang,"a")
-defaults={"en":"af_heart","es":"ef_dora","fr":"ff_siwis","hi":"hf_alpha","it":"if_sara","pt":"pf_dora"}
+defaults={"en":"am_michael","es":"em_alex","fr":"ff_siwis","hi":"hm_omega","it":"im_nicola","pt":"pm_alex","ja":"jm_kumo","zh":"zm_yunxi"}
 voice=voice or defaults.get(lang,"af_heart")
 speed=1.0+float(rate.replace("%","").replace("+",""))/100.0
 pipe=KPipeline(lang_code=code)
@@ -135,11 +135,9 @@ engine,text,voice,language,rate,model,out,cache=sys.argv[1:]
 os.environ.setdefault("TTS_HOME",cache+"/coqui")
 os.environ.setdefault("TORCH_HOME",cache+"/torch")
 from TTS.api import TTS
-model=model or ("tts_models/en/ljspeech/vits" if language.startswith("en") else "tts_models/multilingual/multi-dataset/xtts_v2")
+model=model or "tts_models/en/ljspeech/vits"
 tts=TTS(model_name=model)
-kwargs={"text":text,"file_path":out}
-if voice: kwargs["speaker"]=voice
-tts.tts_to_file(**kwargs)
+tts.tts_to_file(text=text,file_path=out)
 "#
         };
         let wav_path=wav.display().to_string();
@@ -161,7 +159,16 @@ tts.tts_to_file(**kwargs)
     }
 
     async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<Option<Vec<Word>>> {
-        let default_voice=if language.starts_with("hi") {"hi-IN-SwaraNeural"} else if language.starts_with("en") {"en-US-AriaNeural"} else {"en-US-AriaNeural"};
+        let lang=language.split('-').next().unwrap_or("en").to_ascii_lowercase();
+        let default_voice=match lang.as_str(){
+            "en"=>"en-US-AndrewMultilingualNeural","es"=>"es-MX-JorgeNeural","fr"=>"fr-FR-HenriNeural","de"=>"de-DE-ConradNeural",
+            "it"=>"it-IT-DiegoNeural","pt"=>"pt-BR-AntonioNeural","hi"=>"hi-IN-MadhurNeural","ta"=>"ta-IN-ValluvarNeural",
+            "te"=>"te-IN-MohanNeural","bn"=>"bn-IN-BashkarNeural","mr"=>"mr-IN-ManoharNeural","ur"=>"ur-PK-AsadNeural",
+            "ar"=>"ar-SA-HamedNeural","ru"=>"ru-RU-DmitryNeural","ja"=>"ja-JP-KeitaNeural","ko"=>"ko-KR-InJoonNeural",
+            "zh"=>"zh-CN-YunxiNeural","id"=>"id-ID-ArdiNeural","tr"=>"tr-TR-AhmetNeural","nl"=>"nl-NL-MaartenNeural",
+            "pl"=>"pl-PL-MarekNeural","vi"=>"vi-VN-NamMinhNeural","th"=>"th-TH-NiwatNeural","fil"=>"fil-PH-AngeloNeural",
+            "uk"=>"uk-UA-OstapNeural","sv"=>"sv-SE-MattiasNeural",_=>"en-US-AndrewMultilingualNeural"
+        };
         let voice=if voice.is_empty(){default_voice}else{voice};
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
         let sidecar=path.with_extension("words.json");
