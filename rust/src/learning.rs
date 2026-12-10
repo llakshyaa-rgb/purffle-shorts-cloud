@@ -52,7 +52,7 @@ fn creative(row:&Value,history:&History)->Value{
 
 /// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
 pub fn refresh(history:&History,timezone:&str)->Value{
- let rows=history.recent(1000).unwrap_or_default();
+ let rows=history.all_videos().unwrap_or_default();
  let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
  let now=chrono::Utc::now();
  let mature=uploaded.iter().filter(|r|is_mature(r,&now)).collect::<Vec<_>>();
