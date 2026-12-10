@@ -174,7 +174,15 @@ async fn main() -> Result<()> {
             loop {
                 if limit.is_some_and(|n|made>=n){break;}
                 let value=run_api("make_next",json!({})).await?;
-                print_json(&value,false)?;made+=1;
+                print_json(&value,false)?;
+                let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(false);
+                if upload {
+                    if let Some(id)=value["id"].as_i64() {
+                        let published=run_api("upload_video",json!({"id":id})).await?;
+                        print_json(&published,false)?;
+                    }
+                }
+                made+=1;
                 if limit.is_some_and(|n|made>=n){break;}
                 tokio::time::sleep(std::time::Duration::from_secs(delay.clamp(1,86400))).await;
             }

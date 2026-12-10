@@ -11,6 +11,24 @@ The Rust Studio runs as a separate engine and does not replace the Python app on
 
 Run `cargo test` and `cargo clippy --all-targets --all-features -- -D warnings` from `rust/` before a release build. Android/Termux and provider smoke tests remain release gates; they are not represented as passed here.
 
+
+CLI examples (Studio must be running; set `PURFFLE_ENGINE_URL` and, when configured, `PURFFLE_ENGINE_TOKEN`):
+
+```sh
+purffle-engine make --topic "Why do cats purr?"
+purffle-engine draft --topic "How sleep works"
+purffle-engine clip /path/to/podcast.mp4 --count 4 --prompt "the most useful tips"
+purffle-engine plan --count 10 --niche science
+purffle-engine upload --id 12
+purffle-engine stats
+purffle-engine auth
+purffle-engine providers
+purffle-engine voices --lang hi
+purffle-engine run --count 3
+```
+
+`run` repeatedly consumes queued ideas, falling back to configured niches when the queue is empty. It uploads each finished video only when `UPLOAD=true` is set. `run --once` performs one cycle.
+
 ## MCP server (Claude Desktop, Claude Code, Cursor)
 
 Start Studio first, then launch the stdio bridge as a separate MCP process:
