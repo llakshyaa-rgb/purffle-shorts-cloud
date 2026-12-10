@@ -240,13 +240,14 @@ async fn main() -> Result<()> {
             let mut made=0usize;
             loop {
                 if count.is_some_and(|n|made>=n){break;}
-                let target=if once{batch_size.min(concurrency)}else{concurrency.min(batch_size)};
+                let target=batch_size;
                 let target=count.map(|n|target.min(n.saturating_sub(made))).unwrap_or(target);
                 if target==0{break;}
                 let mut launches=tokio::task::JoinSet::new();
                 for _ in 0..target {
                     let mut request=overrides.clone();
                     request["upload"]=json!(upload);
+                    request["workers"]=json!(concurrency);
                     launches.spawn(async move {run_api("make_next",request).await});
                 }
                 let mut job_ids=Vec::new();
