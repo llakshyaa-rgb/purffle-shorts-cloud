@@ -17,7 +17,7 @@ fn ranks(values:&[f64])->Vec<f64>{
  }out
 }
 fn spearman(x:&[f64],y:&[f64])->Option<f64>{
- if x.len()!=y.len()||x.len()<5{return None;}let a=ranks(x);let b=ranks(y);let n=a.len() as f64;
+ if x.len()!=y.len()||x.len()<3{return None;}let a=ranks(x);let b=ranks(y);let n=a.len() as f64;
  let ma=a.iter().sum::<f64>()/n;let mb=b.iter().sum::<f64>()/n;
  let cov=a.iter().zip(&b).map(|(x,y)|(x-ma)*(y-mb)).sum::<f64>();
  let sx=a.iter().map(|v|(v-ma).powi(2)).sum::<f64>().sqrt();let sy=b.iter().map(|v|(v-mb).powi(2)).sum::<f64>().sqrt();
