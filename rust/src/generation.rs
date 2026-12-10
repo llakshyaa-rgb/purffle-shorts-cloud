@@ -115,37 +115,74 @@ impl GenerationEngine {
         // Script Doctor is deliberately non-blocking: a provider/review failure never
         // turns a usable first draft into a failed generation job.
         let review_mode = if request.skip_review{"off".to_owned()}else{self.config.string("SCRIPT_REVIEW").unwrap_or("rewrite").to_ascii_lowercase()};
-        if review_mode != "off" {
-            let review_system = "You are Script Doctor. Evaluate the supplied video script on hook, curiosity, pacing, specificity, payoff and factual accuracy. Consider the supplied automatic checks, but treat them as advisory rather than hard requirements; ignore false positives and never force an awkward rewrite just to satisfy a check. Return ONLY JSON: {draft_score:0-100, draft_rubric:{hook,curiosity,pacing,specificity,payoff,accuracy}, feedback:[short strings], rewrite_score:0-100, rewrite_rubric:{hook,curiosity,pacing,specificity,payoff,accuracy}, rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. The rewrite must preserve the requested format and language, fix only real weaknesses, keep the target duration, and never invent facts. If no meaningful improvement is possible, set rewrite to null. Scores must reflect the actual supplied and rewritten scripts.";
-            let review_messages = [
-                ChatMessage { role: "system".into(), content: review_system.into() },
-                ChatMessage { role: "user".into(), content: format!(
-                    "Requested format: {style}. Target duration: {seconds} seconds. Automatic advisory checks (do not treat as mandatory):\n{}\nEvaluate this script:\n{}",
-                    lint_checks.iter().map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n"),
-                    serde_json::to_string(&script)?
-                ) },
+        if review_mode=="score"{
+            match self.grade_script(&provider_config,&provider,&script,seconds).await{
+                Ok((score,rubric,issues))=>{
+                    script.extra.insert("score".into(),json!(score));
+                    script.extra.insert("rubric".into(),rubric.clone());
+                    script.extra.insert("review".into(),json!(issues));
+                    script.extra.insert("script_doctor".into(),json!({"score":score,"rubric":rubric,"feedback":issues,"advisory_checks":lint_checks}));
+                }
+                Err(error)=>tracing::warn!("Script Doctor scoring skipped; keeping original draft: {error:#}"),
+            }
+        }else if review_mode=="rewrite"{
+            let draft_grade=self.grade_script(&provider_config,&provider,&script,seconds).await.ok();
+            let review_system="You are Script Doctor, an exacting but constructive story editor. Inspect the script for a weak hook, unclear stakes, filler, repeated meaning, vague visual beats, inaccurate claims and an unearned ending. The automatic checks are advisory only: ignore false positives and do not force an awkward rewrite to satisfy them. Return ONLY JSON: {feedback:[up to 5 concise issues],rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. If no meaningful improvement is needed, return rewrite:null. Preserve the requested format and language, the topic's factual meaning, and a natural spoken voice. Do not invent facts or citations.";
+            let review_messages=[
+                ChatMessage{role:"system".into(),content:review_system.into()},
+                ChatMessage{role:"user".into(),content:format!(
+                    "Requested format: {style}. Target duration: {seconds} seconds. Advisory checks (not mandatory):\n{}\nDraft script:\n{}",
+                    lint_checks.iter().map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n"),serde_json::to_string(&script)?)}
             ];
-            match self.llm.complete_with_fallback(&provider_config, &provider, &review_messages, 0.25, 6500).await {
-                Ok(review_raw) => {
-                    let review_clean = strip_fence(&review_raw);
-                    if let Ok(review) = serde_json::from_str::<Value>(&review_clean) {
-                        let draft_score = review["draft_score"].as_u64().map(|v|v.min(100)).or_else(||crate::script_doctor::rubric_score(&review["draft_rubric"]).map(u64::from)).unwrap_or(0);
-                        let rewrite_score = review["rewrite_score"].as_u64().map(|v|v.min(100)).or_else(||crate::script_doctor::rubric_score(&review["rewrite_rubric"]).map(u64::from)).unwrap_or(0);
-                        if review_mode == "rewrite" && rewrite_score >= draft_score && !review["rewrite"].is_null() {
-                            if let Ok(candidate) = serde_json::from_value::<ScriptDocument>(review["rewrite"].clone()) {
-                                if candidate.validate().is_ok() && candidate.scenes.len() <= 1000 {
-                                    script = candidate;
+            match self.llm.complete_with_fallback(&provider_config,&provider,&review_messages,0.25,6500).await{
+                Ok(raw_review)=>{
+                    let cleaned_review=strip_fence(&raw_review);
+                    if let Ok(review)=serde_json::from_str::<Value>(&cleaned_review){
+                        let draft_score=draft_grade.as_ref().map(|v|v.0);
+                        let draft_rubric=draft_grade.as_ref().map(|v|v.1.clone()).unwrap_or(Value::Null);
+                        let feedback=review["feedback"].as_array().map(|v|v.iter().filter_map(Value::as_str).take(5).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+                        let mut rewrite_score:Option<u8>=None;let mut rewrite_rubric=Value::Null;let mut rewrite_kept=false;
+                        if !review["rewrite"].is_null(){
+                            if let Ok(mut candidate)=ScriptDocument::from_json(&serde_json::to_string(&review["rewrite"])?){
+                                if candidate.normalize(&request.prompt,style,language,seconds).is_ok(){
+                                    let spoken=candidate.narration_text();
+                                    let lang=language.split('-').next().unwrap_or("en");
+                                    let count=if ["ja","zh","ko","th"].contains(&lang){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
+                                    let target=(seconds as f64*if ["ja","zh","ko","th"].contains(&lang){3.0}else{3.8}).round() as usize;
+                                    if target==0||(count as f64)>=(target as f64*0.75)&&(count as f64)<=(target as f64*1.25){
+                                        match self.grade_script(&provider_config,&provider,&candidate,seconds).await{
+                                            Ok((score,rubric,_issues))=>{
+                                                rewrite_score=Some(score);rewrite_rubric=rubric;
+                                                if draft_score.is_none_or(|old|score>=old){
+                                                    candidate.extra.insert("score".into(),json!(score));
+                                                    candidate.extra.insert("rubric".into(),rewrite_rubric.clone());
+                                                    script=candidate;rewrite_kept=true;
+                                                }
+                                            }
+                                            Err(error)=>{
+                                                tracing::warn!("Script Doctor could not independently grade its rewrite; keeping the usable edit with the draft score: {error:#}");
+                                                script=candidate;rewrite_score=draft_score;rewrite_kept=true;
+                                            }
+                                        }
+                                    }else{
+                                        tracing::warn!("Script Doctor rewrite ignored: {count} spoken units for a {target}-unit target");
+                                    }
                                 }
                             }
                         }
-                        script.extra.insert("script_doctor".into(), json!({
-                            "draft_score":draft_score,"rewrite_score":rewrite_score,
-                            "feedback":review["feedback"],"draft_rubric":review["draft_rubric"],"rewrite_rubric":review["rewrite_rubric"],
-                            "advisory_checks":lint_checks,"rewrite_kept":review_mode=="rewrite" && rewrite_score>=draft_score && !review["rewrite"].is_null()
+                        let final_score=if rewrite_kept{rewrite_score.or(draft_score)}else{draft_score};
+                        if let Some(score)=final_score{script.extra.insert("score".into(),json!(score));}
+                        let final_rubric=if rewrite_kept&&!rewrite_rubric.is_null(){rewrite_rubric.clone()}else{draft_rubric.clone()};
+                        if !final_rubric.is_null(){script.extra.insert("rubric".into(),final_rubric);}
+                        script.extra.insert("review".into(),json!(feedback));
+                        script.extra.insert("script_doctor".into(),json!({
+                            "draft_score":draft_score,"rewrite_score":rewrite_score,"final_score":final_score,
+                            "feedback":feedback,"draft_rubric":draft_rubric,"rewrite_rubric":rewrite_rubric,
+                            "advisory_checks":lint_checks,"rewrite_kept":rewrite_kept
                         }));
                     }
                 }
-                Err(error) => tracing::warn!("Script Doctor unavailable; keeping original draft: {error:#}"),
+                Err(error)=>tracing::warn!("Script Doctor unavailable; keeping original draft: {error:#}"),
             }
         }
         if script.style.trim().is_empty(){script.style=style.to_owned();}
@@ -179,6 +216,22 @@ impl GenerationEngine {
     }
 
     /// Prepare an already-authored script without rewriting its content.
+    async fn grade_script(&self,config:&EngineConfig,provider:&ResolvedProvider,script:&ScriptDocument,target_seconds:u32)->Result<(u8,Value,Vec<String>)>{
+        let checks=crate::script_doctor::lint(script,target_seconds);
+        let system="You are a rigorous YouTube Script Doctor grader. Score the exact supplied script on six dimensions from 0 to 10: hook (30%), curiosity (15%), pacing (15%), specificity (15%), payoff (15%), and accuracy (10%). Use the full scale, do not inflate scores, and do not penalize a script for not using facts when its format does not require facts. Return ONLY JSON: {rubric:{hook:integer,curiosity:integer,pacing:integer,specificity:integer,payoff:integer,accuracy:integer},issues:[up to 5 short concrete issues]}.";
+        let messages=[
+            ChatMessage{role:"system".into(),content:system.into()},
+            ChatMessage{role:"user".into(),content:format!("Target runtime: {target_seconds} seconds. Style: {}. Language: {}. Automatic lint findings are advisory only:\n{}\nGrade this exact script, not a hypothetical rewrite:\n{}",
+                script.style,script.language,checks.iter().map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n"),serde_json::to_string(script)?)}
+        ];
+        let raw=self.llm.complete_with_fallback(config,provider,&messages,0.2,2000).await?;
+        let value:Value=serde_json::from_str(&strip_fence(&raw)).context("Script Doctor grade was not valid JSON")?;
+        let rubric=value.get("rubric").cloned().unwrap_or(Value::Null);
+        let score=crate::script_doctor::rubric_score(&rubric).context("Script Doctor grade omitted one or more rubric dimensions")?;
+        let issues=value.get("issues").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).take(5).map(str::to_owned).collect()).unwrap_or_default();
+        Ok((score,rubric,issues))
+    }
+
     pub async fn prepare_project(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
         self.prepare_project_with_options(script,generate_visuals,&[],&[],false).await
     }
