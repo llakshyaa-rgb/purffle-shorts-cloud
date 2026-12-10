@@ -139,7 +139,7 @@ impl GenerationEngine {
                 let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
                 if prompt.trim().is_empty(){continue;}
                 let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
-                let prefer_stock=decision.complexity==image_router::VisualComplexity::Standard;
+                let prefer_stock=self.config.cloudflare_image_model=="auto" && decision.complexity==image_router::VisualComplexity::Standard;
                 let visual=if prefer_stock {
                     match self.generate_stock_visual(&scene.search_query,prompt,index+1).await {
                         Ok(asset)=>Ok(asset),
