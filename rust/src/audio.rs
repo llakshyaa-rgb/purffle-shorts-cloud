@@ -397,7 +397,7 @@ except Exception:
   except Exception:
    pass
 print(json.dumps(words,ensure_ascii=False))
-"#
+"#;
     let run=async{
         let mut missing=std::collections::HashSet::new();
         for executable in [python.as_str(),"python"]{
