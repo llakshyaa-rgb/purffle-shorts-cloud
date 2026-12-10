@@ -180,7 +180,7 @@ impl GenerationEngine {
         self.prepare_project_with_options(script,generate_visuals,&[],&[],true).await
     }
 
-    async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
+    pub async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
         script.validate()?;
         let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
         tokio::fs::create_dir_all(&script_dir).await?;

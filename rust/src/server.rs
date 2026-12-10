@@ -679,10 +679,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
     provider_override:body.get("provider").and_then(Value::as_str).map(str::to_owned),model_override:body.get("model").and_then(Value::as_str).map(str::to_owned),
     visual_sources:body.get("visual_sources").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_else(||config.list("VISUAL_SOURCES"))};
    let supplied=supplied_script(&body);
+   let visual_sources=request.visual_sources.clone();
+   let offline_mode=offline_demo||config.boolean("OFFLINE");
    let work=async{
     if let Some(value)=supplied{
      let script:ScriptDocument=serde_json::from_value(value).map_err(|e|anyhow::anyhow!("Edited script is invalid: {e}"))?;
-     if body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE"){engine.prepare_project_offline(script,kind=="make").await}else{engine.prepare_project(script,kind=="make").await}
+     engine.prepare_project_with_options(script,kind=="make"&&!full_background,&avoid_media_ids,&visual_sources,offline_mode).await
     }else{engine.generate(request).await}
    };
    let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=work=>result};
