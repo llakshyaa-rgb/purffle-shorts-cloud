@@ -1,7 +1,7 @@
 //! Bounded, restart-aware background jobs with cancellation and live Studio events.
 use crate::history::History;
 use serde_json::{json,Value};
-use std::{collections::BTreeMap,sync::{Arc,Mutex},sync::atomic::{AtomicU64,Ordering}};
+use std::{collections::BTreeMap,sync::{Arc,Mutex},sync::atomic::{AtomicU64,Ordering},time::Instant};
 use tokio::sync::{broadcast,OwnedSemaphorePermit,Semaphore};
 use tokio_util::sync::CancellationToken;
 
@@ -16,6 +16,7 @@ pub struct JobRegistry{
  events:broadcast::Sender<String>,
  permits:Arc<Semaphore>,
  history:Option<History>,
+ stage_started:Arc<Mutex<BTreeMap<u64,(String,Instant)>>>,
 }
 impl JobRegistry{
  pub fn new()->Self{Self::with_limit(1)}
@@ -46,7 +47,7 @@ impl JobRegistry{
    }
   }
   let registry=Self{inner:Arc::new(Mutex::new(map)),tokens:Arc::new(Mutex::new(BTreeMap::new())),
-   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),history};
+   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
   registry.persist();
   registry
  }
@@ -57,6 +58,25 @@ impl JobRegistry{
   let _=store.set_meta(JOBS_META_KEY,Some(&serde_json::to_string(&snapshot).unwrap_or_else(|_|"[]".into())));
  }
  fn emit(&self){self.persist();let payload=serde_json::to_string(&self.list()).unwrap_or_else(|_|"[]".into());let _=self.events.send(payload);}
+ fn record_stage_sample(&self,stage:&str,seconds:f64){
+  if !seconds.is_finite()||seconds<0.05||seconds>1800.0||matches!(stage,"queued"|"cancelling"|"complete"|"failed"|"interrupted"){return;}
+  let Some(store)=&self.history else{return;};
+  let mut data=store.get_meta("stage_timing_v1").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({"stages":{}}));
+  if !data["stages"].is_object(){data["stages"]=json!({});}
+  let row=&mut data["stages"][stage];
+  let samples=row["samples"].as_u64().unwrap_or(0);
+  let average=row["average_seconds"].as_f64().unwrap_or(seconds);
+  let next=samples.saturating_add(1);
+  row["samples"]=json!(next);
+  row["average_seconds"]=json!((average*samples as f64+seconds)/next as f64);
+  row["last_seconds"]=json!(seconds);
+  data["updated_at"]=json!(chrono::Utc::now().to_rfc3339());
+  let _=store.set_meta("stage_timing_v1",Some(&data.to_string()));
+ }
+ fn close_stage(&self,id:u64){
+  let previous=self.stage_started.lock().ok().and_then(|mut map|map.remove(&id));
+  if let Some((stage,started))=previous{self.record_stage_sample(&stage,started.elapsed().as_secs_f64());}
+ }
  pub fn subscribe(&self)->broadcast::Receiver<String>{self.events.subscribe()}
  pub fn create(&self,kind:&str,label:&str)->(u64,CancellationToken){self.create_with_input(kind,label,Value::Null)}
  pub fn create_with_input(&self,kind:&str,label:&str,input:Value)->(u64,CancellationToken){
@@ -72,6 +92,13 @@ impl JobRegistry{
   self.emit();(id,token)
  }
  pub fn update(&self,id:u64,status:&str,progress:u8,stage:&str,message:&str){
+  let changed=self.stage_started.lock().ok().and_then(|mut map|{
+   let prior=map.remove(&id);
+   let elapsed=prior.as_ref().filter(|(old,_)|old!=stage).map(|(old,instant)|(old.clone(),instant.elapsed().as_secs_f64()));
+   if prior.as_ref().is_none_or(|(old,_)|old!=stage){map.insert(id,(stage.to_owned(),Instant::now()));}
+   elapsed
+  });
+  if let Some((old,seconds))=changed{self.record_stage_sample(&old,seconds);}
   if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
    j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["pct"]=json!(progress.min(100));
    j["stage"]=json!(stage);j["message"]=json!(message);
@@ -81,6 +108,7 @@ impl JobRegistry{
   self.emit();
  }
  pub fn finish(&self,id:u64,result:Value){
+  self.close_stage(id);
   if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
    j["status"]=json!("done");j["progress"]=json!(100);j["pct"]=json!(100);j["stage"]=json!("complete");
    j["result"]=result;j["finished"]=json!(chrono::Utc::now().timestamp());
@@ -89,6 +117,7 @@ impl JobRegistry{
   if let Ok(mut m)=self.tokens.lock(){m.remove(&id);}self.emit();
  }
  pub fn fail(&self,id:u64,error:String){
+  self.close_stage(id);
   if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
    j["status"]=json!("failed");j["stage"]=json!("failed");j["message"]=json!(error.clone());
    j["result"]=json!({"error":error});j["finished"]=json!(chrono::Utc::now().timestamp());
