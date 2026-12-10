@@ -298,6 +298,64 @@ impl GenerationEngine {
         anyhow::bail!("all selected AI image sources failed or were unavailable: {}",errors.join("; "))
     }
 
+    async fn generate_local_visual(&self,query:&str,prompt:&str,scene:usize,mode:&str,style_key:&str)->Result<VisualAsset>{
+        let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+        tokio::fs::create_dir_all(&root).await?;
+        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let py=r#"import json,sys
+from pathlib import Path
+sys.path.insert(0,str(Path.cwd().parent))
+from purffle_shorts.asset_library import get_or_create_asset,ensure_character_collection
+root=Path(sys.argv[1])
+if sys.argv[8].startswith("purffle_"): ensure_character_collection(root,int(sys.argv[4]),int(sys.argv[5]))
+asset=get_or_create_asset(root,sys.argv[2],sys.argv[3],int(sys.argv[4]),int(sys.argv[5]),int(sys.argv[6]),sys.argv[7],sys.argv[8])
+print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset["visual_type"]}))
+"#;
+        let mut last_error=String::new();
+        for python in ["python3","python"]{
+            match tokio::process::Command::new(python).arg("-c").arg(py).arg(&root).arg(if query.trim().is_empty(){prompt}else{query})
+                .arg(prompt).arg(width.to_string()).arg(height.to_string()).arg(scene.to_string()).arg(mode).arg(style_key).output().await{
+                Ok(output) if output.status.success()=>{
+                    let value:Value=serde_json::from_slice(&output.stdout).context("local asset library returned invalid JSON")?;
+                    let path=PathBuf::from(value["path"].as_str().context("local asset path missing")?);
+                    anyhow::ensure!(path.extension().and_then(|v|v.to_str())==Some("png")&&path.is_file(),"local asset library did not create a PNG");
+                    return Ok(VisualAsset{scene,model:format!("local:{mode}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+                }
+                Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(400).collect();break;}
+                Err(error)=>last_error=error.to_string(),
+            }
+        }
+        anyhow::bail!("Python/Pillow asset library unavailable: {last_error}")
+    }
+
+    async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("offline-demo");
+        tokio::fs::create_dir_all(&directory).await?;
+        let key=ContentCache::key(&[prompt.as_bytes()]);
+        let path=directory.join(format!("scene-{scene}-{}.ppm",&key[..12]));
+        if tokio::fs::metadata(&path).await.is_err(){
+            let width=360usize;let height=640usize;
+            let seed=key.as_bytes();
+            let base=[u8::from_str_radix(&key[0..2],16).unwrap_or(35),u8::from_str_radix(&key[2..4],16).unwrap_or(65),u8::from_str_radix(&key[4..6],16).unwrap_or(100)];
+            let accent=[u8::from_str_radix(&key[6..8],16).unwrap_or(80),u8::from_str_radix(&key[8..10],16).unwrap_or(130),u8::from_str_radix(&key[10..12],16).unwrap_or(180)];
+            let mut bytes=format!("P6\n{width} {height}\n255\n").into_bytes();
+            for y in 0..height{
+                for x in 0..width{
+                    let nx=x as f64/width as f64;let ny=y as f64/height as f64;
+                    let dx=nx-(0.35+(seed[0] as f64/255.0)*0.3);let dy=ny-(0.32+(seed[1] as f64/255.0)*0.35);
+                    let glow=(1.0-(dx*dx*2.2+dy*dy*1.3).sqrt()).clamp(0.0,1.0);
+                    let stripe=if ((nx*7.0+ny*3.0+seed[2] as f64/255.0).sin()>0.94){0.10}else{0.0};
+                    for channel in 0..3{
+                        let v=base[channel] as f64*(0.38+0.42*ny)+accent[channel] as f64*(0.30*glow+stripe);
+                        bytes.push(v.clamp(0.0,255.0) as u8);
+                    }
+                }
+            }
+            tokio::fs::write(&path,bytes).await?;
+        }
+        Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+    }
+
     async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
