@@ -117,3 +117,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Restored Python's automatic end CTA beat: Rust now renders the configured `END_CTA` as a timed Pillow CTA card at the ending, with the higher placement used for chat videos.
 
 - The Rust MCP catalogue now exposes the wider Studio API surface as tools: video detail/delete/approval/scheduling, job cancellation, asset listing, idea add/delete/clear, saved learning notes, growth report, diagnostics, effect presets, media search/download, TTS synthesis and direct visual planning. Generation schemas also expose the caption and image-provider options.
+
+- Native visual moment ranking now supplements transcript-semantic clip candidates when the semantic selector returns too few usable starts, filling sparse selections with non-overlapping visually active windows rather than immediately dropping to uniform placement.
