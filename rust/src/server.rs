@@ -396,6 +396,15 @@ fn srt_timestamp(seconds:f64)->String{
  let ms=(seconds.max(0.0)*1000.0).round() as u64;
  format!("{:02}:{:02}:{:02},{:03}",ms/3_600_000,(ms/60_000)%60,(ms/1000)%60,ms%1000)
 }
+fn captions_srt(words:&[crate::timing::Word],max_words:usize)->String{
+ let mut out=String::new();
+ for (i,chunk) in words.chunks(max_words.clamp(1,12)).enumerate(){
+  if chunk.is_empty(){continue;}
+  let text=chunk.iter().map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ");
+  out.push_str(&format!("{}\n{} --> {}\n{}\n\n",i+1,srt_timestamp(chunk[0].start),srt_timestamp(chunk[chunk.len()-1].end),text));
+ }
+ out
+}
 fn ass_timestamp(seconds:f64)->String{
  let cs=(seconds.max(0.0)*100.0).round() as u64;
  format!("{}:{:02}:{:02}.{:02}",cs/360000,(cs/6000)%60,(cs/100)%60,cs%100)
@@ -657,6 +666,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       let output=out_dir.join("video.mp4");
       let subtitle_path=out_dir.join("captions.ass");
       let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str));
+      let srt_text=captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize);
+      let _=tokio::fs::write(out_dir.join("captions.srt"),srt_text).await;
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
@@ -1201,6 +1212,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let out=folder.join("video.mp4");
   let subtitle_path=folder.join("captions.ass");
   let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None);
+  let _=tokio::fs::write(folder.join("captions.srt"),captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)).await;
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
