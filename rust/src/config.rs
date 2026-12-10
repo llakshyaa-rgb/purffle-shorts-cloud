@@ -158,7 +158,7 @@ fn defaults() -> BTreeMap<String, Value> {
         ("LEARN_FROM_STATS",json!(true)),("SEO_KEYWORDS",json!(true)),
         ("TTS_ENGINE",json!("edge")),("TTS_VOICE",json!("")),("TTS_VOICE_B",json!("")),("TTS_RATE",json!("+8%")),
         ("TTS_MODEL",json!("")),("TTS_INSTRUCTIONS",json!("Energetic, curious storyteller voice for a YouTube Short. Natural pacing.")),
-        ("ALIGN",json!("auto")),("VOICE_CACHE",json!(true)),("WHISPER_MODEL",json!("auto")),
+        ("ALIGN",json!("auto")),("ALIGNMENT_MODEL_PATH",json!("")),("VOICE_CACHE",json!(true)),("WHISPER_MODEL",json!("auto")),
         ("VISUAL_SOURCES",json!(["commons","pixabay","pexels"])),("MEDIA_DIR",json!("media")),
         ("IMAGE_MODEL",json!("gpt-image-1")),("VISUAL_STYLE",json!("cinematic, dramatic lighting, highly detailed, vertical composition")),
         ("PREFER_4K",json!(false)),("BACKGROUND_VIDEO",json!("")),("BACKGROUND_LAYOUT",json!("full")),
