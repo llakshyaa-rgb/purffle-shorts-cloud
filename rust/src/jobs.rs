@@ -194,6 +194,20 @@ mod tests{
   drop(restored);drop(registry);drop(history);
   let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
  }
+ #[test]fn learned_stage_samples_produce_a_job_eta(){
+  let path=std::env::temp_dir().join(format!("purffle-eta-{}.db",std::process::id()));
+  let history=History::open(&path).unwrap();
+  history.set_meta("stage_timing_v1",Some(r#"{"stages":{"writing_script":{"samples":3,"average_seconds":12.0},"voice":{"samples":4,"average_seconds":20.0},"rendering":{"samples":5,"average_seconds":90.0}}}"#)).unwrap();
+  let registry=JobRegistry::with_history(1,history.clone());
+  let eta=registry.estimate_eta("make","writing_script",5).unwrap();
+  assert!(eta>0&&eta<=122);
+  let(id,_)=registry.create("make","eta test");
+  registry.update(id,"running",5,"writing_script","writing");
+  let job=registry.get(id).unwrap();
+  assert!(job["eta"].as_u64().unwrap_or(0)>0);
+  drop(registry);drop(history);
+  let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
+ }
  #[test]fn records_stage_runtime_samples_in_persistent_history(){
   let path=std::env::temp_dir().join(format!("purffle-stage-timing-{}.db",std::process::id()));
   let history=History::open(&path).unwrap();

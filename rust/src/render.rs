@@ -51,6 +51,7 @@ pub struct RenderRequest {
     #[serde(default)] pub background_path:Option<String>,
     #[serde(default)] pub background_layout:String,
 }
+fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
@@ -131,7 +132,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
  let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
  let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
- let scene_height=if split{(request.height/2/2)*2}else{request.height};
+ let (scene_height,split_background_height)=if split{split_heights(request.height)}else{(request.height,request.height)};
  let mut f=Vec::<String>::new();
  let use_motion=request.ken_burns;
  if !full_background { for (i,s) in request.scenes.iter().enumerate(){
@@ -161,7 +162,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  }
  }
  if let Some(bg_i)=background_i{
-   let bg_h=if split{request.height-scene_height}else{request.height};
+   let bg_h=if split{split_background_height}else{request.height};
    let bg_chain=format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={},trim=duration={:.3},setpts=PTS-STARTPTS,format=yuv420p",
       request.width,bg_h,request.width,bg_h,request.fps,total);
    if split{
@@ -275,5 +276,8 @@ mod tests {
  #[test] fn voice_volume_defaults_to_unity(){assert_eq!(default_voice_volume(),1.0);}
  #[test] fn grade_is_allowlisted(){assert!(grade("cinematic").contains("vignette"));assert_eq!(grade("not-a-filter"),"");}
  #[test] fn title_escaping_removes_line_breaks(){assert!(!esc_filter("hello\nworld").contains('\n'));}
+ #[test] fn split_background_halves_are_even_and_fill_the_requested_height(){
+  for height in [480,1280,1350,1440,1920]{let (top,bottom)=split_heights(height);assert_eq!(top+bottom,height);assert_eq!(top%2,0);assert_eq!(bottom%2,0);assert!(top>0&&bottom>0);}
+ }
  #[test] fn camera_motion_has_output_geometry(){let f=camera_filter("push_in",720,1280,4.0,30);assert!(f.contains("zoompan"));assert!(f.contains("s=720x1280"));}
 }
