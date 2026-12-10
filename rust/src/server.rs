@@ -1170,11 +1170,28 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},p=slots.acquire()=>p};
   let Some(_permit)=permit else{jobs.fail(job_id,"Job queue is shutting down".into());return;};
   jobs.update(job_id,"running",8,"translating_script",&format!("Translating every narration and dialogue line to {language}"));
-  let prompt=format!("Translate this complete video script into language {language}. Return ONLY JSON with title, description, hashtags, tags, scenes and overlays. Every output scene must preserve its exact source scene order and count. For each scene translate narration and dialogue naturally, preserve meaning, jokes, tone, names and factual details, and keep narration/dialogue separate. Preserve speaker labels, scene duration, search_query, visual_prompt and all non-language metadata unchanged. Translate visible overlay text/secondary/body too. Do not summarize, omit, add or merge scenes. Preserve numbers and proper nouns. Source script:\n{}",serde_json::to_string(&source_script).unwrap_or_default());
-  let messages=[ChatMessage{role:"system".into(),content:"You are a professional audiovisual localization translator. Translate faithfully, naturally and completely. Output valid JSON only.".into()},ChatMessage{role:"user".into(),content:prompt}];
-  let translated=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=llm.complete(&provider,&messages,0.2,9000)=>r};
-  let translated=match translated{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Script translation failed: {e:#}"));return;}};
-  let value=match serde_json::from_str::<Value>(translated.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim()){Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Translator returned invalid JSON: {e}"));return;}};
+  let mut value=json!({"scenes":[]});
+  let mut all_scenes=Vec::<Value>::new();
+  for (chunk_index,chunk) in source_script.scenes.chunks(6).enumerate(){
+   if token.is_cancelled(){jobs.fail(job_id,"Cancelled".into());return;}
+   let payload=json!({"title":source_script.title,"description":source_script.description,"hashtags":source_script.hashtags,"tags":source_script.tags,
+    "scenes":chunk,"overlays":if chunk_index==0{source_script.extra.get("overlays").cloned().unwrap_or(json!([]))}else{json!([])}});
+   let prompt=format!("Translate this script segment into language {language}. Return ONLY JSON with title, description, hashtags, tags, scenes and overlays. This segment contains exactly {} scenes: return exactly that many in the same order. Translate narration and dialogue naturally while preserving meaning, jokes, tone, names and factual details. Preserve speaker labels, scene duration, search_query, visual_prompt and all non-language metadata unchanged. Translate visible overlay text/secondary/body in the first segment. Do not summarize, omit, add or merge scenes. Preserve numbers and proper nouns. Segment {}/{}:\n{}",
+    chunk.len(),chunk_index+1,source_script.scenes.len().div_ceil(6),serde_json::to_string(&payload).unwrap_or_default());
+   let messages=[ChatMessage{role:"system".into(),content:"You are a professional audiovisual localization translator. Translate faithfully, naturally and completely. Output valid JSON only.".into()},ChatMessage{role:"user".into(),content:prompt}];
+   let translated=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=llm.complete(&provider,&messages,0.2,4200)=>r};
+   let translated=match translated{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Script translation failed in segment {}: {e:#}",chunk_index+1));return;}};
+   let cleaned=translated.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
+   let part=match serde_json::from_str::<Value>(cleaned){Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Translator returned invalid JSON in segment {}: {e}",chunk_index+1));return;}};
+   let scenes=match part["scenes"].as_array(){Some(rows) if rows.len()==chunk.len()=>rows,_=>{jobs.fail(job_id,format!("Translation segment {} did not preserve its {} source scenes.",chunk_index+1,chunk.len()));return;}};
+   if chunk_index==0{
+    for key in ["title","description","hashtags","tags","overlays"]{if !part[key].is_null(){value[key]=part[key].clone();}}
+   }
+   all_scenes.extend(scenes.iter().cloned());
+   let pct=8+((chunk_index+1)*18/source_script.scenes.len().div_ceil(6)) as u8;
+   jobs.update(job_id,"running",pct.min(28),"translating_script",&format!("Translated segment {} of {}",chunk_index+1,source_script.scenes.len().div_ceil(6)));
+  }
+  value["scenes"]=json!(all_scenes);
   let mut script=source_script.clone();
   if let Some(v)=value["title"].as_str(){script.title=v.to_owned();}
   if let Some(v)=value["description"].as_str(){script.description=v.to_owned();}
