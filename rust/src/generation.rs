@@ -213,17 +213,18 @@ impl GenerationEngine {
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
-                let visual=if offline {
+                let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
+                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
+                let remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job);
+                let visual=if offline{
                     self.generate_offline_visual(prompt,index+1).await
-                }else if local_assets&&(matches!(visual_mode,"illustration"|"diagram")||local_requested){
-                    match self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key).await{
-                        Ok(asset)=>Ok(asset),
-                        Err(local_error)=>self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job).await
-                            .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))
-                    }
-                }else{
-                    self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job).await
-                };
+                }else if local_assets&&local_first{
+                    match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await
+                        .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
+                }else if local_assets&&local_requested{
+                    match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
+                        .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
+                }else{remote().await}
                 match visual {
                     Ok(asset)=>visuals.push(asset),
                     Err(error)=>warnings.push(format!("Scene {} visual: {error:#}",index+1)),
