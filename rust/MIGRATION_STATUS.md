@@ -6,7 +6,7 @@ This branch is an isolated Rust implementation. The Python application on `main`
 
 - Async Tokio/Axum Studio, persistent SQLite history, bounded jobs, cancellation and restart recovery.
 - Provider adapters for OpenAI, Anthropic, Gemini, Cloudflare Workers AI, Groq, APInex, DeepSeek, Mistral, Together, xAI, Ollama, LM Studio and OpenAI-compatible APIs.
-- Format-aware generation prompts, optional non-blocking Script Doctor, editable script persistence, visual direction and long-form chapter timestamps; coherent deterministic fantasy recipe library integrated into script and shot direction. Advisory script lint checks and weighted rubric scoring are now included in Script Doctor; the full Python review/rewrite/payoff/runtime-fitting pipeline remains incomplete.
+- Format-aware generation prompts, optional non-blocking Script Doctor, editable script persistence, visual direction and long-form chapter timestamps; coherent deterministic fantasy recipe library integrated into script and shot direction. Rust now accepts Python image_prompt/string-scene inputs, fills missing visual prompts and durations, removes blank scenes, merges excess same-speaker scenes, and normalizes tags/hashtags. Advisory script lint checks and weighted rubric scoring are included; the full Python style-specific normalization/cast, review/rewrite/payoff/runtime-fitting pipeline remains incomplete.
 - Weighted topic discovery with niche fallback, topic files, Google Trends RSS, Wikipedia On This Day, Reddit TIL RSS, configured RSS feeds and YouTube search suggestions; deduplication is persisted.
 - Topic, article URL and local text/Markdown/HTML document inputs; offline topic mode and a complete no-network demo render with procedural PPM visuals and silent narration (demo records are private-only).
 - Auto visual routing: stock footage for standard scenes, Cloudflare image generation for complex/graphic scenes, fallback between routes, and persistent Pillow illustration/diagram assets for suitable scenes when the Python package is available. Canonical reusable character artwork is exposed in the Studio gallery.
@@ -65,3 +65,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - See `rust/PARITY_AUDIT.md` for the wider module-by-module gaps found by comparing Python and Rust source surfaces.
 
 - Script Doctor now receives concrete automatic lint findings, can consume weighted rubric subscores, and records the checks in script metadata. Full Python review loops, dedicated payoff enforcement and runtime fitting remain open.
+
+- Script data normalization now has a focused Rust compatibility layer for common Python-produced JSON shapes and missing visual fields; see `rust/PARITY_AUDIT.md` for the remaining format-specific cases.
