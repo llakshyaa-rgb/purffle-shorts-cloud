@@ -418,12 +418,22 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         return;
       }
       jobs.update(id,"running",42,"voice","Generating narration");
-      let narration=project.script.narration_text();
       let audio_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
-      let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
-      let engine_name=body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned();
-      let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
-      let audio_result=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=speech.synthesize(audio_request,&audio_dir)=>result};
+      let has_speaker_turns=project.script.scenes.iter().any(|scene|!scene.dialogue.trim().is_empty()&&!scene.speaker.trim().is_empty());
+      let audio_result=tokio::select!{
+       _ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+       result=async {
+        if has_speaker_turns {
+         speech.synthesize_script(&project.script,&audio_dir).await
+        } else {
+         let narration=project.script.narration_text();
+         let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
+         let engine_name=body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned();
+         let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
+         speech.synthesize(audio_request,&audio_dir).await
+        }
+       }=>result
+      };
       let audio=match audio_result{
        Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
       };
