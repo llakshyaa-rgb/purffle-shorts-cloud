@@ -184,17 +184,17 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
 }
 
 async fn upload_captions(client:&Client,bearer:&str,path:&Path,language:&str,video_id:&str)->Result<()>{
- let bytes=fs::read(path).await?;
- if bytes.is_empty(){return Ok(());}
- let snippet=json!({"videoId":video_id,"language":language,"name":language,"isDraft":false});
- let form=reqwest::multipart::Form::new()
-  .part("snippet",reqwest::multipart::Part::text(snippet.to_string()).mime_str("application/json")?)
-  .part("media",reqwest::multipart::Part::bytes(bytes).file_name("captions.srt").mime_str("application/octet-stream")?);
+ let media=fs::read(path).await?;
+ if media.is_empty(){return Ok(());}
+ let snippet=json!({"videoId":video_id,"language":language,"name":language,"isDraft":false}).to_string();
+ let boundary=format!("purffle-{}",Utc::now().timestamp_nanos_opt().unwrap_or_default());
+ let mut body=Vec::with_capacity(snippet.len()+media.len()+256);
+ body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{snippet}\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: binary\r\n\r\n").as_bytes());
+ body.extend_from_slice(&media);body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
  client.post("https://www.googleapis.com/upload/youtube/v3/captions?part=snippet&uploadType=multipart")
-  .header(AUTHORIZATION,auth(bearer)).multipart(form).send().await?.error_for_status()?;
+  .header(AUTHORIZATION,auth(bearer)).header(CONTENT_TYPE,format!("multipart/related; boundary={boundary}")).body(body).send().await?.error_for_status()?;
  Ok(())
 }
-
 pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
  let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
  let bearer=access_token(config).await?;let client=Client::new();let mut updated=0;
