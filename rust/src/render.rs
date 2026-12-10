@@ -102,7 +102,7 @@ fn camera_filter(camera:&str,w:u32,h:u32,d:f64,fps:u32)->String{
  format!("scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},zoompan=z='{}':x='{}':y='{}':d=1:s={}x{}:fps={},setsar=1",w*2,h*2,w*2,h*2,zoom,x,y,w,h,fps)
 }
 fn drawtext(text:&str,y:&str,size:u32)->String{
- format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:borderw=3:bordercolor=black@0.8:shadowcolor=black@0.65:shadowx=2:shadowy=2:x=(w-text_w)/2:y={}",esc_filter(text),size,y)
+ format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:borderw=3:bordercolor=black@0.8:shadowcolor=black@0.65:shadowx=2:shadowy=2:x=(w-text_w)/2:y={}",esc_filter(&text),size,y)
 }
 
 async fn audio_duration(path:&str)->Result<f64>{
@@ -209,7 +209,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  if let Some(text)=request.overlay_text.as_ref().filter(|s|!s.trim().is_empty()){
    let start=request.overlay_start.max(0.0);let end=(start+request.overlay_duration.max(0.1)).min(total);
    let y=if request.overlay_position=="top"{"h*0.22"}else if request.overlay_position=="bottom"{"h*0.72"}else{"(h-text_h)/2"};
-   f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.58:boxborderw=22:x=(w-text_w)/2:y={}:enable='between(t\\,{start:.3}\\,{end:.3})'[voverlay]",esc_filter(text),request.height/24,y));last="voverlay".into();
+   f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.58:boxborderw=22:x=(w-text_w)/2:y={}:enable='between(t\\,{start:.3}\\,{end:.3})'[voverlay]",esc_filter(&text),request.height/24,y));last="voverlay".into();
  }
 
  for (index,item) in request.overlays.iter().take(40).enumerate(){
@@ -252,9 +252,9 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    }else if kind=="chat"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.13:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
-    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
+    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else{
-    format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{alpha}':box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text),if kind=="emoji"{format!("{size}*(0.55+0.45*{entrance})")}else{size.to_string()})
+    format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{alpha}':box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text),if kind=="emoji"{format!("{size}*(0.55+0.45*{entrance})")}else{size.to_string()})
    };
    f.push(format!("[{last}]{label}[vextra{index}]"));last=format!("vextra{index}");
    let secondary_raw=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
