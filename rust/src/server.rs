@@ -177,7 +177,7 @@ async fn learning(State(state):State<AppState>)->Json<Value>{
     let calibration=payload.get("report").cloned().unwrap_or(Value::Null);
     let updated_at=payload.pointer("/report/updated_at").cloned().unwrap_or(Value::Null);
     payload["calibration"]=calibration;payload["updated_at"]=updated_at;
-    let rows=state.history.recent(1000).unwrap_or_default();
+    let rows=state.history.all_videos().unwrap_or_default();
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
     let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
     let with_retention=rows.iter().filter(|v|v.get("average_view_percentage").and_then(Value::as_f64).unwrap_or(0.0)>0.0).count();
@@ -199,7 +199,7 @@ async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result
       Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn channel(State(state):State<AppState>)->Json<Value>{
-    let rows=state.history.recent(1000).unwrap_or_default();
+    let rows=state.history.all_videos().unwrap_or_default();
     let report=crate::analytics::report(&rows);
     let mut videos=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).cloned().collect::<Vec<_>>();
     videos.sort_by(|a,b|b.get("views").and_then(Value::as_i64).unwrap_or(0).cmp(&a.get("views").and_then(Value::as_i64).unwrap_or(0)));
@@ -215,7 +215,7 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
 async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let updated=youtube::sync_stats(&state.config,&state.history).await.map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("YouTube stats refresh failed: {e:#}")}))))?;
  let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);
- let rows=state.history.recent(1000).unwrap_or_default();
+ let rows=state.history.all_videos().unwrap_or_default();
  let mut report=crate::analytics::report(&rows);
  let timestamp=chrono::Utc::now().to_rfc3339();
  if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!([]));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
@@ -393,12 +393,12 @@ async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(Statu
 }
 async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  match youtube::sync_stats(&state.config,&state.history).await{
-  Ok(updated)=>{let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);let rows=state.history.recent(1000).unwrap_or_default();let report=crate::analytics::report(&rows);Ok(Json(json!({"updated":updated,"retention_updated":retention,"report":report})))},
+  Ok(updated)=>{let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);let rows=state.history.all_videos().unwrap_or_default();let report=crate::analytics::report(&rows);Ok(Json(json!({"updated":updated,"retention_updated":retention,"report":report})))},
   Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))
  }
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
-    let rows=state.history.recent(1000).unwrap_or_default();
+    let rows=state.history.all_videos().unwrap_or_default();
     let mut report=crate::analytics::report(&rows);
     report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
     Json(report)
@@ -1204,7 +1204,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   }else{Path::new(&source).to_path_buf()};
   if !source_path.is_file(){jobs.fail(id,format!("Source video does not exist: {}",source_path.display()));return;}
   let source_path_text=source_path.to_string_lossy().to_string();
-  let source_record=history.recent(1000).unwrap_or_default().into_iter().find(|row|row.get("video_path").and_then(Value::as_str)==Some(source_path_text.as_str()));
+  let source_record=history.all_videos().unwrap_or_default().into_iter().find(|row|row.get("video_path").and_then(Value::as_str)==Some(source_path_text.as_str()));
   let source_private=source_record.as_ref().is_some_and(is_private_only_record);
   let source_mature=source_record.as_ref().is_some_and(is_mature_record);
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
@@ -1399,7 +1399,7 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
  let q=filter.q.unwrap_or_default().to_lowercase();
  let mut items=Vec::new();
  let mut usage=std::collections::HashMap::<String,u64>::new();
- for row in state.history.recent(1000).unwrap_or_default(){
+ for row in state.history.all_videos().unwrap_or_default(){
   if let Some(id)=row.get("id").and_then(Value::as_i64){
    if let Some(raw)=state.history.get_meta(&format!("video_{id}_metadata")).ok().flatten(){
     if let Ok(meta)=serde_json::from_str::<Value>(&raw){
