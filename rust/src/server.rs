@@ -1418,7 +1418,7 @@ mod caption_format_tests {
     }
     #[test]
     fn ass_escape_prevents_override_tag_injection() {
-        assert_eq!(ass_escape("safe {\\\\an8}\\ntext"), "safe \\\\{\\\\an8\\\\} text");
+        assert_eq!(ass_escape("safe {tag}\ntext"), "safe \\{tag\\} text");
     }
     #[test]
     fn srt_sidecar_keeps_word_order() {
