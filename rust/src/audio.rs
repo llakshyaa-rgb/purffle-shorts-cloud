@@ -116,7 +116,6 @@ engine,text,voice,language,rate,out,cache=sys.argv[1:]
 os.environ.setdefault("HF_HOME",cache+"/huggingface")
 os.environ.setdefault("TORCH_HOME",cache+"/torch")
 from kokoro import KPipeline
-engine,text,voice,language,rate,out=sys.argv[1:]
 codes={"en":"a","es":"e","fr":"f","hi":"h","it":"i","pt":"p","ja":"j","zh":"z"}
 lang=language.split("-")[0].lower()
 code=codes.get(lang,"a")
