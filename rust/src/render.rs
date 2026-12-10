@@ -258,7 +258,9 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let label=if kind=="number_badge"||kind=="badge"{
     format!("drawbox=x={x}:y={y}:w=w*0.20:h=h*0.09:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.018:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else if kind=="chat"{
-    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.13:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
+    let header=if item.secondary.trim().is_empty(){"MESSAGE"}else{item.secondary.trim()};
+    let header=wrap_overlay_text(header,32);
+    format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.205:color=0x0b1020@0.94:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.84:h=h*0.052:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.012:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.025:y={y}+h*0.067:w=w*0.79:h=h*0.112:color=0x202a3b@0.98:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.045:y={y}+h*0.086:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&header),request.height/48,esc_filter(&text),size)
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else{
@@ -267,7 +269,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    f.push(format!("[{last}]{label}[vextra{index}]"));last=format!("vextra{index}");
    let secondary_raw=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
    let secondary=wrap_overlay_text(secondary_raw,46);
-   if !secondary.trim().is_empty()&&!matches!(kind.as_str(),"emoji"|"number_badge"|"badge"){
+   if !secondary.trim().is_empty()&&!matches!(kind.as_str(),"emoji"|"number_badge"|"badge"|"chat"){
     let second_y=if kind=="chat"{"h*0.74"}else if kind=="reddit"||kind=="post_card"{"h*0.25"}else{"h*0.76"};
     f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor={accent}:boxborderw=18:x=w*0.08:y={second_y}:enable='between(t\\,{start:.3}\\,{end:.3})'[vextra{index}b]",esc_filter(&secondary),request.height/42));
     last=format!("vextra{index}b");
