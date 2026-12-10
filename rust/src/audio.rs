@@ -67,7 +67,7 @@ impl SpeechEngine {
         }
         let aligned_words = match engine.as_str() {
             "openai" => { self.openai(&req.text, &voice, &path).await?; None },
-            "elevenlabs" => self.elevenlabs(&req.text,&voice,&path).await?,
+            "elevenlabs" => self.elevenlabs(&req.text,&language,&voice,&path).await?,
             "system" => { self.system_tts(&req.text, &path).await?; None },
             "silent" => { self.silence(&req.text, &path).await?; None },
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
@@ -195,7 +195,7 @@ asyncio.run(main())"#;
         save_response(response, path).await
     }
 
-    async fn elevenlabs(&self,text:&str,voice:&str,path:&Path)->Result<Option<Vec<Word>>>{
+    async fn elevenlabs(&self,text:&str,language:&str,voice:&str,path:&Path)->Result<Option<Vec<Word>>>{
         let key=std::env::var("ELEVENLABS_API_KEY").or_else(|_|std::env::var("XI_API_KEY"))
             .context("ELEVENLABS_API_KEY or XI_API_KEY is required")?;
         let voice=if voice.is_empty(){"21m00Tcm4TlvDq8ikWAM"}else{voice};
@@ -218,11 +218,14 @@ asyncio.run(main())"#;
                 let starts=v.get("character_start_times_seconds")?.as_array()?;
                 let ends=v.get("character_end_times_seconds")?.as_array()?;
                 let mut out=Vec::new();let mut current=String::new();let mut start=0.0;let mut end=0.0;
+                let no_space=crate::timing::NO_SPACE_LANGS.contains(&language.split('-').next().unwrap_or("en"));
                 for (index,ch) in chars.iter().enumerate(){
                     let token=ch.as_str().unwrap_or("");
                     let from=starts.get(index).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                     let to=ends.get(index).and_then(serde_json::Value::as_f64).unwrap_or(from);
-                    if token.chars().all(char::is_whitespace){
+                    if no_space{
+                        if !token.chars().all(char::is_whitespace){out.push(Word{text:token.to_owned(),start:from,end:to,speaker:"A".into()});}
+                    }else if token.chars().all(char::is_whitespace){
                         if !current.is_empty(){out.push(Word{text:std::mem::take(&mut current),start,end,speaker:"A".into()});}
                     }else{
                         if current.is_empty(){start=from;}
