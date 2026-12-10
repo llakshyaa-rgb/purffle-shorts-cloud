@@ -1023,10 +1023,36 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
    let manifest_path=path.with_extension("json");
    let manifest=tokio::fs::read(&manifest_path).await.ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or_else(||json!({}));
    let prompt=manifest.get("prompt").and_then(Value::as_str).unwrap_or(&id);
-   if !q.is_empty()&&!prompt.to_lowercase().contains(&q){continue;}
+   let searchable=format!("{} {} {} {}",manifest.get("query").and_then(Value::as_str).unwrap_or(""),prompt,
+    manifest.get("character").and_then(Value::as_str).unwrap_or(""),manifest.get("style_key").and_then(Value::as_str).unwrap_or(""));
+   if !q.is_empty()&&!searchable.to_lowercase().contains(&q){continue;}
    let meta=entry.metadata().await.ok();
    items.push(json!({"id":format!("{id}.{ext}"),"path":path.display().to_string(),"visual_type":"generated","query":prompt,
     "prompt":prompt,"model":manifest.get("model").cloned().unwrap_or(Value::Null),"uses":usage.get(&path.display().to_string()).copied().unwrap_or(0),"width":manifest.get("width").cloned().unwrap_or(Value::Null),"height":manifest.get("height").cloned().unwrap_or(Value::Null),"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
+  }
+ }
+ // Reuse the Python reference implementation's deterministic Pillow character library.
+ // It is optional: the Rust cache remains usable when Python/Pillow is unavailable.
+ let character_root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+ let (cw,ch)=crate::config::parse_resolution(state.config.string("RESOLUTION").unwrap_or("1080x1920"));
+ let py=r#"import json,sys
+from pathlib import Path
+from purffle_shorts.asset_library import ensure_character_collection,list_assets
+root=Path(sys.argv[1]); w=int(sys.argv[2]); h=int(sys.argv[3])
+ensure_character_collection(root,w,h)
+rows=list_assets(root,300)
+canonical={"purffle_narrator","purffle_detective","purffle_scientist","purffle_explorer","purffle_mystery"}
+print(json.dumps([{**r,"path":str(root/r["file"]),"url":"/character-assets/"+r["file"],"canonical":r.get("style_key") in canonical} for r in rows],ensure_ascii=False))
+"#;
+ for python in ["python3","python"]{
+  if let Ok(output)=tokio::process::Command::new(python).arg("-c").arg(py).arg(&character_root).arg(cw.to_string()).arg(ch.to_string()).output().await{
+   if output.status.success(){
+    if let Ok(mut rows)=serde_json::from_slice::<Vec<Value>>(&output.stdout){
+     for row in rows.iter_mut(){row["visual_type"]=json!(row.get("visual_type").and_then(Value::as_str).unwrap_or("illustration"));}
+     items.extend(rows);
+    }
+   }
+   break;
   }
  }
  let kind=filter.kind.unwrap_or_default().to_lowercase();
@@ -1034,7 +1060,8 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
   if kind.is_empty(){return true;}
   let ty=v.get("visual_type").and_then(Value::as_str).unwrap_or("").to_lowercase();
   let prompt=v.get("prompt").and_then(Value::as_str).unwrap_or("").to_lowercase();
-  if kind=="character"{prompt.contains("character")||prompt.contains("person")||prompt.contains("mascot")}
+  if kind=="character"{v.get("canonical").and_then(Value::as_bool).unwrap_or(false)
+    ||["purffle_narrator","purffle_detective","purffle_scientist","purffle_explorer","purffle_mystery"].contains(&v.get("style_key").and_then(Value::as_str).unwrap_or(""))}
   else if kind=="diagram"{prompt.contains("diagram")||prompt.contains("chart")||prompt.contains("flow")}
   else if kind=="illustration"{prompt.contains("illustration")||prompt.contains("illustrated")||prompt.contains("art")}
   else{ty==kind}
@@ -1235,6 +1262,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let history_path=Path::new(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db");
     let history=History::open(&history_path)?;
     let asset_dir=config.cache_dir.join("visuals");
+    let character_asset_dir=Path::new(config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
     let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
     let jobs=JobRegistry::with_history(config.worker_limit,history.clone());
     let state=AppState{config,generation,speech,media,history,jobs};
@@ -1288,6 +1316,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/render",post(render))
         .nest_service("/static", ServeDir::new("rust/web"))
         .nest_service("/assets", ServeDir::new(asset_dir))
+        .nest_service("/character-assets", ServeDir::new(character_asset_dir))
         .nest_service("/files", ServeDir::new(output_dir))
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
