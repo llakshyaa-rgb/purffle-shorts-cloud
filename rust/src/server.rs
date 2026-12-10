@@ -445,7 +445,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    let title=raw.lines().find(|l|!l.trim().is_empty()).unwrap_or("").trim_start_matches('#').trim().chars().take(90).collect::<String>();(title,raw)
   };
   if content.trim().chars().count()<40{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Source document needs at least 40 characters of readable text"}))));}
-  topic=format!("Create a video based on this user-provided document. Preserve its facts and do not invent claims. Document title: {}\n\nDocument content: {}",if title.is_empty(){path.file_stem().and_then(|v|v.to_str()).unwrap_or("Source document")}else{&title},content.chars().take(12000).collect::<String>());
+  topic=format!("Create a video based on this user-provided document. Preserve its facts and do not invent claims. Document title: {}\n\nDocument content: {}",if title.is_empty(){path.file_stem().and_then(|v|v.to_str()).unwrap_or("Source document")}else{title.as_str()},content.chars().take(12000).collect::<String>());
  }
  if topic.is_empty()&&!url.is_empty(){topic=fetch_article_prompt(url).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source URL: {e:#}")}))))?;}
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a topic, prompt, URL, or readable source file"}))));}
