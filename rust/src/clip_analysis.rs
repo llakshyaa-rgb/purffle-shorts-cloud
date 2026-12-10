@@ -176,9 +176,9 @@ print(json.dumps(samples))
    if output.status.success(){
     if let Ok(rows)=serde_json::from_slice::<Vec<Vec<f64>>>(&output.stdout){
      centres=rows.into_iter().filter_map(|r|if r.len()>=2&&r[0].is_finite()&&r[1].is_finite(){Some((r[0].clamp(0.0,duration),r[1].clamp(0.0,1.0)))}else{None}).collect();
+     if !centres.is_empty(){break;}
     }
    }
-   break;
   }
  }
  if centres.is_empty(){return Ok(None);}
@@ -203,7 +203,7 @@ print(json.dumps(samples))
   if let Some((_,xs))=segments.last_mut(){
    let mut sorted=xs.clone();sorted.sort_by(f64::total_cmp);
    let med=sorted[sorted.len()/2];
-   if (x-med).abs()<=0.12{xs.push(*x);continue;}
+   if (x-med).abs()<=sw as f64*0.12{xs.push(*x);continue;}
   }
   segments.push((*t,vec![*x]));
  }
@@ -220,7 +220,7 @@ print(json.dumps(samples))
   (if i==0{0.0}else{(*t-0.25).max(0.0)},median)
  }).collect::<Vec<_>>();
  if plan.is_empty(){return Ok(None);}
- let left=|centre:f64|((centre*sw as f64-crop_w/2.0).clamp(0.0,max_x)/2.0).floor()*2.0;
+ let left=|centre:f64|((centre-crop_w/2.0).clamp(0.0,max_x)/2.0).floor()*2.0;
  let mut expr=format!("{:.0}",left(plan.last().unwrap().1));
  for pair in plan.windows(2).rev(){
   expr=format!("if(lt(t\\,{:.2})\\,{:.0}\\,{expr})",pair[1].0,left(pair[0].1));
