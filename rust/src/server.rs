@@ -813,8 +813,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    for source in &mut visual_sources{*source=match source.to_ascii_lowercase().as_str(){"openai-images"|"dalle"|"gpt-image"|"ai"=>"openai",other=>other}.to_owned();}
    let visual_mode=body.get("visual_mode").and_then(Value::as_str).unwrap_or("match");
    let priorities:&[&str]=match visual_mode{
-    "ai"=>&["pollinations","openai","vivago","cloudflare","pexels","pixabay","commons","local"],
-    "local"=>&["local","pexels","pixabay","commons","pollinations","openai","vivago","cloudflare"],
+    "ai"=>&["pollinations","openai","cloudflare","pexels","pixabay","commons","local"],
+    "local"=>&["local","pexels","pixabay","commons","pollinations","openai","cloudflare"],
     "mixed"=>&["pexels","pixabay","commons","pollinations","openai","vivago","cloudflare","local"],
     _=>&["pexels","pixabay","commons","local","pollinations","openai","vivago","cloudflare"]
    };
