@@ -18,14 +18,36 @@ impl IdeaLease{
  fn complete(&mut self,video_id:i64){if let Some(id)=self.id{let _=self.history.link_idea(id,video_id);}self.settled=true;}
 }
 impl Drop for IdeaLease{fn drop(&mut self){if !self.settled{if let Some(id)=self.id{let _=self.history.release_idea(id);}}}}
+fn is_public_route(path: &str) -> bool {
+    path == "/" || path == "/health" || path == "/oauth/youtube/callback"
+        || path == "/static" || path.starts_with("/static/")
+}
+
 async fn require_studio_token(request: Request<Body>, next: Next)->Result<Response,(StatusCode,Json<Value>)>{
+    let path=request.uri().path();
+    // The browser must be able to load the Studio shell and its static assets
+    // before app.js can read the injected token and attach it to API requests.
+    if is_public_route(path) { return Ok(next.run(request).await); }
     let expected=std::env::var("STUDIO_TOKEN").unwrap_or_default();
-    if request.uri().path()=="/oauth/youtube/callback" { return Ok(next.run(request).await); }
     if !expected.is_empty() {
         let supplied=request.headers().get("X-Studio-Token").and_then(|v|v.to_str().ok()).unwrap_or("");
         if supplied != expected { return Err((StatusCode::FORBIDDEN,Json(json!({"error":"bad token"})))); }
     }
     Ok(next.run(request).await)
+}
+
+#[cfg(test)]
+mod auth_middleware_tests {
+    use super::*;
+    #[test]
+    fn studio_shell_and_oauth_callback_are_public_but_api_is_not() {
+        for path in ["/", "/health", "/static/app.js", "/static/fonts/a.woff2", "/oauth/youtube/callback"] {
+            assert!(is_public_route(path), "{path} should be reachable before API auth");
+        }
+        for path in ["/api/info", "/api/videos", "/files/output.mp4", "/assets/image.jpg"] {
+            assert!(!is_public_route(path), "{path} must remain protected");
+        }
+    }
 }
 async fn studio_index()->axum::response::Html<String>{
     let html=include_str!("../web/index.html").replace("__TOKEN__", &std::env::var("STUDIO_TOKEN").unwrap_or_default()).replace("__VERSION__", VERSION);

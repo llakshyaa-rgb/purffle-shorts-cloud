@@ -3,6 +3,14 @@
 The Rust Studio runs as a separate engine and does not replace the Python app on main.
 
 
+## Session 6 integration checks
+
+- The Studio HTML shell, static assets, health endpoint and OAuth callback remain reachable before the browser can attach its API token. All API, output-file and asset routes remain token-protected when `STUDIO_TOKEN` is configured.
+- Public configuration serialization redacts secret-like setting names generically, including provider-specific secrets added in future configuration versions.
+- Unit tests cover both security boundaries.
+
+Run `cargo test` and `cargo clippy --all-targets --all-features -- -D warnings` from `rust/` before a release build. Android/Termux and provider smoke tests remain release gates; they are not represented as passed here.
+
 ## Rust CLI
 
 Run commands from the repository's `rust/` directory (or the directory containing the compiled binary):

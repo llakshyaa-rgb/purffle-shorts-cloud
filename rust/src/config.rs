@@ -132,10 +132,14 @@ impl EngineConfig {
     }
     /// Safe settings for UI/doctor output. API keys and OAuth tokens are omitted.
     pub fn public_settings(&self) -> Map<String, Value> {
-        let secret = ["LLM_API_KEY","OPENAI_API_KEY","PEXELS_API_KEY","PIXABAY_API_KEY",
-            "ELEVENLABS_API_KEY","POLLINATIONS_API_KEY","CLOUDFLARE_API_TOKEN",
-            "INSTAGRAM_ACCESS_TOKEN","UPLOAD_POST_API_KEY","YOUTUBE_API_KEY"];
-        self.settings.iter().filter(|(k,_)| !secret.contains(&k.as_str()))
+        fn is_secret_key(key: &str) -> bool {
+            let key = key.to_ascii_uppercase();
+            key.contains("API_KEY") || key.contains("ACCESS_TOKEN")
+                || key.ends_with("_TOKEN") || key.contains("SECRET")
+                || key.contains("PASSWORD") || key.contains("CREDENTIAL")
+                || key.contains("AUTHORIZATION") || key == "STUDIO_TOKEN"
+        }
+        self.settings.iter().filter(|(k,_)| !is_secret_key(k))
             .map(|(k,v)|(k.clone(),v.clone())).collect()
     }
 }
@@ -239,5 +243,15 @@ mod tests {
     #[test] fn resolution_is_even(){assert_eq!(parse_resolution("1081x1921"),(1080,1920));}
     #[test] fn list_parser_accepts_semicolons(){assert_eq!(parse_value("NICHES","one; two,three"),json!(["one","two","three"]));}
     #[test] fn boolean_parser_is_case_insensitive(){assert_eq!(parse_value("UPLOAD","YES"),json!(true));}
-    #[test] fn secrets_are_not_exposed(){let mut c=EngineConfig{worker_limit:1,http_timeout_secs:90,cache_dir:PathBuf::new(),cloudflare_account_id:None,cloudflare_api_token:None,cloudflare_image_model:"auto".into(),bind_limit:256,settings:defaults()};c.settings.insert("OPENAI_API_KEY".into(),json!("secret"));assert!(!c.public_settings().contains_key("OPENAI_API_KEY"));}
+    #[test] fn secrets_are_not_exposed(){
+        let mut c=EngineConfig{worker_limit:1,http_timeout_secs:90,cache_dir:PathBuf::new(),cloudflare_account_id:None,cloudflare_api_token:None,cloudflare_image_model:"auto".into(),bind_limit:256,settings:defaults()};
+        for key in ["OPENAI_API_KEY","GOOGLE_CLIENT_SECRET","INSTAGRAM_ACCESS_TOKEN","CUSTOM_PASSWORD","STUDIO_TOKEN","UPLOAD_POST_API_KEY"] {
+            c.settings.insert(key.into(),json!("never expose"));
+        }
+        let public=c.public_settings();
+        for key in ["OPENAI_API_KEY","GOOGLE_CLIENT_SECRET","INSTAGRAM_ACCESS_TOKEN","CUSTOM_PASSWORD","STUDIO_TOKEN","UPLOAD_POST_API_KEY"] {
+            assert!(!public.contains_key(key), "{key} leaked into public settings");
+        }
+        assert!(public.contains_key("LANGUAGE"));
+    }
 }
