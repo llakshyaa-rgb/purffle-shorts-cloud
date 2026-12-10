@@ -231,7 +231,7 @@ print(json.dumps(samples))
 
 
 #[derive(Clone,Debug)]
-pub struct VisualFeature{pub time:f64,pub luminance:f64,pub contrast:f64,pub edge:f64,pub colour:f64,pub change:f64}
+pub struct VisualFeature{pub time:f64,pub luminance:f64,pub contrast:f64,pub edge:f64,pub colour:f64,pub change:f64,pub face_signal:f64,pub eye_signal:f64,pub animation_texture:f64,pub scene_cut:bool}
 #[derive(Clone,Debug)]
 pub struct VisualMoment{pub start:f64,pub end:f64,pub score:u8,pub reason:String}
 
@@ -264,8 +264,69 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
   let edge=(edges as f64/(2.0*width as f64*height as f64*255.0*0.22)).min(1.0);
   let spread=hist.iter().filter(|v|**v as f64>total*0.002).count() as f64/96.0;
   let change=previous.as_ref().map(|old|gray.iter().zip(old).map(|(a,b)|a.abs_diff(*b) as f64).sum::<f64>()/total/64.0).unwrap_or(0.0).min(1.0);
-  result.push(VisualFeature{time:(index as f64*every).min(duration),luminance:mean/255.0,contrast:(std/96.0).min(1.0),edge,colour:spread.min(1.0),change});
+  result.push(VisualFeature{time:(index as f64*every).min(duration),luminance:mean/255.0,contrast:(std/96.0).min(1.0),edge,colour:spread.min(1.0),change,face_signal:0.0,eye_signal:0.0,animation_texture:0.0,scene_cut:change>=0.42});
   previous=Some(gray);
+ }
+ Ok(result)
+}
+
+/// Optional local CV/OCR enrichment. Missing OpenCV/Tesseract leaves the pixel-only analysis intact.
+pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,features:&mut [VisualFeature],every:f64,max_samples:usize)->Result<Value>{
+ let mut result=json!({"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"scene_changes":0});
+ if features.is_empty()||duration<=0.0{return Ok(result);}
+ for frame in features.iter_mut(){frame.scene_cut=frame.change>=0.42;}
+ result["scene_changes"]=json!(features.iter().filter(|f|f.scene_cut).count());
+ let folder=work.join("native-context");tokio::fs::create_dir_all(&folder).await?;
+ let interval=every.max(duration/max_samples.max(1) as f64);let pattern=folder.join("context-%04d.jpg");
+ let extracted=Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
+  .args(["-vf",&format!("fps={:.6},scale=320:180:flags=area",1.0/interval),"-frames:v",&max_samples.to_string(),"-q:v","7"])
+  .arg(&pattern).output().await?;
+ if !extracted.status.success(){return Ok(result);}
+ let py=r#"import cv2,json,os,sys,subprocess,glob
+folder,interval,duration=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
+out={"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"face_track_spans":[]}
+try:
+ face=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
+ eye=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_eye_tree_eyeglasses.xml")
+ if face.empty(): face=None
+ if eye.empty(): eye=None
+except Exception: face=eye=None
+tracks=[]
+for index,path in enumerate(sorted(glob.glob(os.path.join(folder,"context-*.jpg")))):
+ frame=cv2.imread(path)
+ if frame is None: continue
+ gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+ faces=face.detectMultiScale(gray,scaleFactor=1.12,minNeighbors=4,minSize=(22,22)) if face is not None else []
+ if len(faces):
+  out["face_frames"]+=1
+  for x,y,w,h in faces[:5]:
+   centre=((x+w/2)/max(1,frame.shape[1]),(y+h/2)/max(1,frame.shape[0]))
+   match=next((t for t in tracks if index*interval-t["last"]<=5.0 and ((t["centre"][0]-centre[0])**2+(t["centre"][1]-centre[1])**2)**0.5<0.22),None)
+   if match is None: tracks.append({"first":index*interval,"last":index*interval,"centre":centre,"hits":1})
+   else: match["last"]=index*interval;match["centre"]=centre;match["hits"]+=1
+   if eye is not None and len(eye.detectMultiScale(gray[y:y+h,x:x+w],scaleFactor=1.1,minNeighbors=3,minSize=(5,5)))>=1: out["eye_frames"]+=1
+ if cv2.Canny(gray,80,160).mean()/255.0>0.16 and cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)[:,:,1].mean()/255.0>0.42: out["animation_like_frames"]+=1
+ if index%3==0:
+  try:
+   p=subprocess.run(["tesseract",path,"stdout","--psm","11"],capture_output=True,text=True,timeout=4,check=False)
+   detected=" ".join(p.stdout.split())
+   if len(detected)>=4 and detected not in out["texts"]: out["texts"].append(detected[:160]);out["ocr_frames"]+=1
+   if len(out["texts"])>=20: break
+  except (OSError,subprocess.TimeoutExpired): pass
+out["face_tracks"]=sum(1 for t in tracks if t["hits"]>=2)
+out["face_track_spans"]=[{"start":round(t["first"],2),"end":round(t["last"],2),"observations":t["hits"]} for t in tracks if t["hits"]>=2][:30]
+print(json.dumps(out))
+"#;
+ for python in ["python3","python"]{
+  let run=Command::new(python).arg("-c").arg(py).arg(&folder).arg(format!("{interval:.6}")).arg(format!("{duration:.3}")).output().await;
+  if let Ok(output)=run{if output.status.success(){if let Ok(value)=serde_json::from_slice::<Value>(&output.stdout){
+   let n=features.len() as f64;
+   let face=value["face_frames"].as_f64().unwrap_or(0.0)/n;
+   let eye=value["eye_frames"].as_f64().unwrap_or(0.0)/n;
+   let animation=value["animation_like_frames"].as_f64().unwrap_or(0.0)/n;
+   for f in features.iter_mut(){f.face_signal=face.min(1.0);f.eye_signal=eye.min(1.0);f.animation_texture=animation.min(1.0);}
+   result=value;break;
+  }}}
  }
  Ok(result)
 }
@@ -285,8 +346,12 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
   let detail=inside.iter().map(|f|f.edge).sum::<f64>()/inside.len() as f64;
   let contrast=inside.iter().map(|f|f.contrast).sum::<f64>()/inside.len() as f64;
   let colour=inside.iter().map(|f|f.colour).sum::<f64>()/inside.len() as f64;
-  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.25*(motion*2.2).min(1.0)+0.16*detail+0.10*contrast+0.07*colour)).round().clamp(0.0,100.0) as u8;
-  if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes; motion {motion:.2}, detail {detail:.2}, contrast {contrast:.2}, colour spread {colour:.2}")});}
+  let faces=inside.iter().map(|f|f.face_signal).sum::<f64>()/inside.len() as f64;
+  let eyes=inside.iter().map(|f|f.eye_signal).sum::<f64>()/inside.len() as f64;
+  let animation=inside.iter().map(|f|f.animation_texture).sum::<f64>()/inside.len() as f64;
+  let cuts=inside.iter().filter(|f|f.scene_cut).count();
+  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.25*(motion*2.2).min(1.0)+0.16*detail+0.10*contrast+0.07*colour+0.06*faces+0.02*eyes+0.04*animation)).round().clamp(0.0,100.0) as u8;
+  if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes, {cuts} scene cuts; motion {motion:.2}, detail {detail:.2}, face signal {faces:.2}, animation texture {animation:.2}")});}
  }
  candidates.sort_by(|a,b|b.score.cmp(&a.score));let mut selected:Vec<VisualMoment>=Vec::new();
  for item in candidates{if selected.iter().any(|v|item.start<v.end&&item.end>v.start){continue;}selected.push(item);if selected.len()>=count{break;}}
