@@ -267,6 +267,15 @@ fn is_mature_record(row:&Value)->bool{
  row.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)
   ||row.get("mature_tone").and_then(Value::as_i64).unwrap_or(0)!=0
 }
+fn notify_event(config:&EngineConfig,event:&str,data:Value){
+ let Some(webhook)=config.string("NOTIFY_WEBHOOK").filter(|v|!v.trim().is_empty()).map(str::to_owned)else{return;};
+ let event=event.to_owned();
+ tokio::spawn(async move{
+  if let Ok(client)=reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).build(){
+   if crate::notify::send(&client,&webhook,&event,data).await.is_err(){tracing::warn!("Purffle notification webhook failed for event {event}");}
+  }
+ });
+}
 fn is_private_only_record(row:&Value)->bool{
  is_mature_record(row)||row.get("approval_status").and_then(Value::as_str)==Some("private-only")
   ||row.get("source").and_then(Value::as_str)==Some("offline_demo")
@@ -276,6 +285,7 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
  if is_private_only_record(&row){return Err("This video is marked private-only; publishing and cross-posting are disabled.".into());}
  let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
  let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
+ notify_event(&config,"queued",json!({"title":row["title"],"detail":format!("Video #{video_id} is queued for publishing")}));
  tokio::spawn(async move{
   let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job,"Cancelled".into());return;},p=jobs.acquire()=>p};
   let Some(_permit)=permit else{jobs.fail(job,"Job queue is shutting down".into());return;};
@@ -306,10 +316,14 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
   let youtube_ok=youtube_id.is_some();
   if youtube_ok||crosspost_ok{
    if !youtube_ok{let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("crossposted"))]));}
+   let published_url=youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")).unwrap_or_default();
+   notify_event(&config,if row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"},
+    json!({"title":row["title"],"url":published_url,"detail":format!("Video #{video_id} finished publishing")}));
    jobs.finish(job,json!({"video_id":video_id,"youtube_id":youtube_id.clone(),"url":youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")),"youtube_error":yt_result.err(),"crosspost":networks}));
   }else{
    let message=yt_result.err().unwrap_or_else(||"No publishing destination succeeded. Check PUBLISH_TO and platform credentials.".into());
    let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("failed"))]));
+   notify_event(&config,"failed",json!({"title":row["title"],"detail":format!("Publishing video #{video_id} failed")}));
    jobs.fail(job,message);
   }
  });
@@ -744,6 +758,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
           let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
+          notify_event(&config,"rendered",json!({"title":project.script.title,"detail":format!("Video #{video_id} rendered successfully")}));
           let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(upload_state.clone(),video_id).ok()}else{None};
           let mut translation_jobs=Vec::new();
           if let Some(languages)=body.get("also_languages").and_then(Value::as_array){
@@ -758,7 +773,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
          Err(e)=>jobs.fail(id,format!("Video rendered but history save failed: {e:#}"))
         }
        },
-       Err(e)=>jobs.fail(id,format!("Render failed: {e:#}"))
+       Err(e)=>{notify_event(&config,"failed",json!({"title":topic,"detail":"Video rendering failed"}));jobs.fail(id,format!("Render failed: {e:#}"));}
       }
     },
     Err(e)=>jobs.fail(id,format!("{e:#}"))
