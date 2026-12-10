@@ -1093,6 +1093,7 @@ async function openVideo(id) {
         ${sc ? `<button class="btn sm" type="button" id="d-edit">${I.pen}Edit & re-render</button>` : ""}
         <button class="btn sm danger" type="button" id="d-del">${I.trash}Delete</button>
       </div>
+      ${v.video && sc && (m.visuals || []).length ? '<section class="card"><p class="eyebrow">Localization</p><p class="muted">Create a separate video in another language. Purffle translates every scene and overlay, generates new narration/dialogue, and reuses this video\'s visual sequence.</p><div class="field"><label for="d-translate-lang">Target language code</label><input id="d-translate-lang" maxlength="32" placeholder="e.g. es, hi, ja, de"></div><div class="actions"><button class="btn sm" type="button" id="d-translate">Create translated video</button></div></section>' : ""}
       ${v.score != null ? `<div class="score"><div class="ring" data-p="${v.score}"><b>${v.score}</b></div><div class="grow"><b>Script quality score</b>${rubricHtml(m.rubric)}${review.length ? `<ul>${review.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div></div>` : ""}
       <dl class="kv">
         <dt>Length</dt><dd>${fmtSec(v.duration)}</dd>
@@ -1112,6 +1113,18 @@ async function openVideo(id) {
   document.body.style.overflow = "hidden";
   const up = $("#d-up");
   if (up) up.onclick = async () => { up.disabled = true; try { await post("/api/upload/" + id); toast("Upload queued — follow it in Queue.", "info"); tick(); } catch (e) { up.disabled = false; toast(esc(e.message), "bad"); } };
+  const translate = $("#d-translate");
+  if (translate) translate.onclick = async () => {
+    const language = ($("#d-translate-lang")?.value || "").trim();
+    if (!language) return toast("Enter a target language code first.", "bad");
+    translate.disabled = true; translate.textContent = "Starting…";
+    try {
+      const result = await post("/api/videos/" + id + "/translate", { language });
+      if (result.job) { S.seen.set(result.job, "queued"); tick(); toast("Translation queued. Follow its progress in Queue.", "info"); }
+      else toast("Translation job started.", "info");
+      translate.textContent = "Translation queued";
+    } catch (e) { translate.disabled = false; translate.textContent = "Create translated video"; toast(esc(e.message), "bad"); }
+  };
   const approval = $("#d-approval");
   if (approval) approval.onclick = async () => {
     approval.disabled = true;
