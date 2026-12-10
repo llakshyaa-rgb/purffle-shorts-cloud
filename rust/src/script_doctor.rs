@@ -4,8 +4,7 @@ use serde_json::{json,Value};
 use std::collections::HashSet;
 
 const RUBRIC:&[(&str,f64)]=&[
- ("hook",1.4),("curiosity",1.2),("pacing",1.2),("specificity",1.1),
- ("clarity",1.1),("visuals",1.0),("payoff",1.3),("accuracy",1.2),("voice",0.5),
+ ("hook",0.30),("curiosity",0.15),("pacing",0.15),("specificity",0.15),("payoff",0.15),("accuracy",0.10),
 ];
 fn words(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()&&c!='\'').filter(|v|v.chars().count()>2).map(str::to_owned).collect()}
 fn overlap(a:&HashSet<String>,b:&HashSet<String>)->f64{if a.is_empty()||b.is_empty(){return 1.0;}a.intersection(b).count() as f64/a.len().min(b.len()) as f64}
@@ -59,16 +58,14 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
 
 /// Weighted 0–100 score; absent dimensions count as average, matching Python's rubric semantics.
 pub fn rubric_score(rubric:&Value)->Option<u8>{
- let object=rubric.as_object()?;if object.is_empty(){return None;}
- let mut total=0.0;let mut seen=0;
+ let object=rubric.as_object()?;let mut total=0.0;
  for (key,weight) in RUBRIC{
-  let value=object.get(*key).and_then(Value::as_f64).map(|v|v.clamp(0.0,10.0)).unwrap_or(5.0);
-  if object.get(*key).and_then(Value::as_f64).is_some(){seen+=1;}
+  let value=object.get(*key)?.as_f64()?.clamp(0.0,10.0);
   total+=*weight*value;
  }
- if seen==0{return None;}let sum=RUBRIC.iter().map(|(_,w)|*w).sum::<f64>();
- Some((total/sum*10.0).round().clamp(0.0,100.0) as u8)
+ Some((total*10.0).round().clamp(0.0,100.0) as u8)
 }
+
 pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
  let checks=lint(script,target_seconds);
  if !checks.is_empty(){script.extra.insert("script_lint".into(),json!(checks));}
@@ -76,6 +73,6 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 }
 #[cfg(test)]mod tests{
  use super::*;
- #[test]fn rubric_uses_average_for_missing_dimensions(){let value=json!({"hook":10.0});assert!(rubric_score(&value).unwrap()>50);}
+ #[test]fn rubric_uses_python_weighted_six_dimension_score(){let value=json!({"hook":10.0,"curiosity":10.0,"pacing":10.0,"specificity":10.0,"payoff":10.0,"accuracy":10.0});assert_eq!(rubric_score(&value),Some(100));}
  #[test]fn lint_is_advisory_and_finds_repeated_visuals(){let mut s=ScriptDocument::default();s.title="Why birds migrate".into();s.style="facts".into();s.language="en".into();s.scenes=vec![crate::story::Scene{narration:"Birds travel across continents each season.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()},crate::story::Scene{narration:"They follow changing weather and food.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()}];assert!(lint(&s,40).iter().any(|v|v.contains("same visual search")));}
 }
