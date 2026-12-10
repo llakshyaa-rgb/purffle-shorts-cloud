@@ -313,3 +313,15 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
 pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{
  let (_,path)=paths(config);if path.exists(){let t=load_token(config).await?;let _=Client::new().post("https://oauth2.googleapis.com/revoke").form(&[("token",t.refresh_token.unwrap_or(t.access_token))]).send().await;fs::remove_file(path).await?;}Ok(())
 }
+
+#[cfg(test)]
+mod schedule_tests{
+ use super::*;
+ #[test]fn schedule_slots_are_future_rfc3339_and_skip_taken_slots(){
+  let first=next_slot_in(chrono_tz::UTC,&[(23,59)],&[]).unwrap();
+  let parsed=chrono::DateTime::parse_from_rfc3339(&first).unwrap();
+  assert!(parsed.with_timezone(&Utc)>=Utc::now()+chrono::Duration::minutes(14));
+  let second=next_slot_in(chrono_tz::UTC,&[(23,59)],&[first]).unwrap();
+  assert_ne!(first,second);
+ }
+}
