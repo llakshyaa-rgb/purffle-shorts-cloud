@@ -17,20 +17,24 @@ fn ranks(values:&[f64])->Vec<f64>{
  }out
 }
 fn spearman(x:&[f64],y:&[f64])->Option<f64>{
- if x.len()!=y.len()||x.len()<3{return None;}let a=ranks(x);let b=ranks(y);let n=a.len() as f64;
+ if x.len()!=y.len()||x.len()<5{return None;}let a=ranks(x);let b=ranks(y);let n=a.len() as f64;
  let ma=a.iter().sum::<f64>()/n;let mb=b.iter().sum::<f64>()/n;
  let cov=a.iter().zip(&b).map(|(x,y)|(x-ma)*(y-mb)).sum::<f64>();
  let sx=a.iter().map(|v|(v-ma).powi(2)).sum::<f64>().sqrt();let sy=b.iter().map(|v|(v-mb).powi(2)).sum::<f64>().sqrt();
  if sx==0.0||sy==0.0{None}else{Some((cov/(sx*sy)*1000.0).round()/1000.0)}
 }
 fn local_hour(row:&Value,timezone:&str)->Option<u32>{
- let raw=row.get("publish_at").or_else(||row.get("uploaded_at"))?.as_str()?;
+ let raw=row.get("uploaded_at").or_else(||row.get("publish_at"))?.as_str()?;
  let dt=chrono::DateTime::parse_from_rfc3339(raw).ok()?;
  if !timezone.is_empty(){if let Ok(tz)=timezone.parse::<chrono_tz::Tz>(){return Some(dt.with_timezone(&tz).hour());}}
  Some(dt.with_timezone(&chrono::Local).hour())
 }
 use chrono::Timelike;
 
+fn is_mature(row:&Value,now:chrono::DateTime<chrono::Utc>)->bool{
+ row.get("uploaded_at").and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
+  .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)
+}
 fn creative(row:&Value,history:&History)->Value{
  let id=row.get("id").and_then(Value::as_i64).unwrap_or(0);
  let script=history.get_meta(&format!("video_{id}_script")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(Value::Null);
@@ -48,12 +52,14 @@ fn creative(row:&Value,history:&History)->Value{
 pub fn refresh(history:&History,timezone:&str)->Value{
  let rows=history.recent(1000).unwrap_or_default();
  let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
- let scored=uploaded.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
- let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ let now=chrono::Utc::now();
+ let mature=uploaded.iter().filter(|r|is_mature(r,now)).collect::<Vec<_>>();
+ let scored=mature.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
+ let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let score_views=spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>());
  let score_retention=spearman(&retention.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&retention.iter().map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>());
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
- for r in &uploaded{
+ for r in &mature{
   styles.entry(if text(r,"style").is_empty(){"other".into()}else{text(r,"style")}).or_default().push(r);
   let topic=text(r,"topic");if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(r);}
   if let Some(h)=local_hour(r,timezone){hours.entry(h).or_default().push(num(r,"views"));}
@@ -72,7 +78,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  topic_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));topic_rows.truncate(8);
  let mut hour_rows=hours.into_iter().filter(|(_,v)|v.len()>=2).map(|(hour,views)|json!({"hour":hour,"videos":views.len(),"median_views":median(views).unwrap_or(0.0)})).collect::<Vec<_>>();
  hour_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));hour_rows.truncate(5);
- let ranked=uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ let ranked=mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let mut best=ranked.clone();best.sort_by(|a,b|crate::analytics::score(b).total_cmp(&crate::analytics::score(a)));best.truncate(5);
  let mut low=ranked;low.sort_by(|a,b|crate::analytics::score(a).total_cmp(&crate::analytics::score(b)));low.truncate(3);
  let examples=|items:Vec<&Value>|items.into_iter().map(|r|json!({"id":r["id"],"title":r["title"],"topic":r["topic"],"style":r["style"],"views":r["views"],"likes":r["likes"],"comments":r["comments"],"average_view_percentage":r["average_view_percentage"],"creative":creative(r,history)})).collect::<Vec<_>>();
@@ -81,8 +87,9 @@ pub fn refresh(history:&History,timezone:&str)->Value{
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
   score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict);
  let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
-  "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
-  "videos_with_retention":uploaded.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
+  "mature_videos":mature.len(),
+  "videos_with_stats":mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
+  "videos_with_retention":mature.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
   "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"notes":notes});
  let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
