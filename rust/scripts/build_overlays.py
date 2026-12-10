@@ -93,7 +93,7 @@ def main() -> int:
                 if kind=="hook":
                     path,y=hook_png(settings,ui_font,str(item.get("text") or ""),out/f"hook_{i:02d}.png",y_ratio=0.15,max_lines=3)
                 elif kind=="callout":
-                    path,y=cta_png(settings,ui_font,str(item.get("text") or ""),out/f"cta_{i:02d}.png",y_ratio=0.18)
+                    path,y=cta_png(settings,ui_font,str(item.get("text") or ""),out/f"cta_{i:02d}.png",y_ratio=0.10 if payload.get("chat_timeline") else 0.18)
                 else:
                     path,y=watermark_png(settings,ui_font,str(item.get("text") or ""),out/f"watermark_{i:02d}.png")
                 x=(width-Image.open(path).width)//2
