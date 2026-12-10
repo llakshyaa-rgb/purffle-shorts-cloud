@@ -402,13 +402,13 @@ mod supplied_script_tests{
 }
 
 fn clean_article_html(input:&str)->String{
- let without_blocks=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|noscript)[^>]*>.*?</\\1>").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
+ let without_blocks=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|noscript)[^>]*>.*?</\1>").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
  let title=regex::Regex::new(r"(?is)<title[^>]*>(.*?)</title>").ok().and_then(|r|r.captures(&without_blocks).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).unwrap_or_default();
  let text=regex::Regex::new(r"(?s)<[^>]+>").map(|r|r.replace_all(&without_blocks," ").into_owned()).unwrap_or(without_blocks);
  let text=text.replace("&nbsp;"," ").replace("&amp;","&").replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").replace("&#39;","'");
- let body=regex::Regex::new(r"\\s+").map(|r|r.replace_all(&text," ").trim().to_owned()).unwrap_or(text);
+ let body=regex::Regex::new(r"\s+").map(|r|r.replace_all(&text," ").trim().to_owned()).unwrap_or(text);
  let body=body.chars().take(12000).collect::<String>();
- if title.trim().is_empty(){body}else{format!("Article title: {}\\n\\nArticle content: {}",title.trim(),body)}
+ if title.trim().is_empty(){body}else{format!("Article title: {}\n\nArticle content: {}",title.trim(),body)}
 }
 
 async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
@@ -428,7 +428,7 @@ async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
  let html=String::from_utf8_lossy(&bytes);
  let text=clean_article_html(&html);
  anyhow::ensure!(text.split_whitespace().count()>=20,"could not extract enough readable article text from this URL");
- Ok(format!("Create a video based on this source page. Use its factual content, do not invent claims, and make the result engaging.\\nSource URL: {url}\\n\\n{text}"))
+ Ok(format!("Create a video based on this source page. Use its factual content, do not invent claims, and make the result engaging.\nSource URL: {url}\n\n{text}"))
 }
 
 async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
@@ -437,7 +437,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  if topic.is_empty()&&!url.is_empty(){topic=fetch_article_prompt(url).await.map_err(|e|(StatusCode::BAD_REQUEST,Json(json!({"error":format!("Could not read source URL: {e:#}")}))))?;}
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a topic, prompt, or readable article URL"}))));}
  if let Some(brief)=body.get("creative_brief").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
-  topic.push_str("\\n\\nCreator's creative direction (follow this while preserving factual accuracy): ");
+  topic.push_str("\n\nCreator's creative direction (follow this while preserving factual accuracy): ");
   topic.push_str(&brief.chars().take(1200).collect::<String>());
  }
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
