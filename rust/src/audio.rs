@@ -34,6 +34,17 @@ pub struct SpeechEngine {
     client: Client,
 }
 
+fn default_second_edge_voice(language:&str)->&'static str{
+ match language.split('-').next().unwrap_or("en"){
+  "en"=>"en-US-AvaMultilingualNeural","es"=>"es-MX-DaliaNeural","fr"=>"fr-FR-DeniseNeural","de"=>"de-DE-KatjaNeural",
+  "it"=>"it-IT-ElsaNeural","pt"=>"pt-BR-FranciscaNeural","hi"=>"hi-IN-SwaraNeural","ta"=>"ta-IN-PallaviNeural",
+  "te"=>"te-IN-ShrutiNeural","bn"=>"bn-IN-TanishaaNeural","mr"=>"mr-IN-AarohiNeural","ur"=>"ur-PK-UzmaNeural",
+  "ar"=>"ar-SA-ZariyahNeural","ru"=>"ru-RU-SvetlanaNeural","ja"=>"ja-JP-NanamiNeural","ko"=>"ko-KR-SunHiNeural",
+  "zh"=>"zh-CN-XiaoxiaoNeural","id"=>"id-ID-GadisNeural","tr"=>"tr-TR-EmelNeural","nl"=>"nl-NL-ColetteNeural",
+  "pl"=>"pl-PL-ZofiaNeural","vi"=>"vi-VN-HoaiMyNeural","th"=>"th-TH-PremwadeeNeural","fil"=>"fil-PH-BlessicaNeural",
+  "uk"=>"uk-UA-PolinaNeural","sv"=>"sv-SE-SofieNeural",_=>"en-US-AvaMultilingualNeural"
+ }
+}
 impl SpeechEngine {
     pub fn new(config: EngineConfig) -> Result<Self> {
         let client = Client::builder().connect_timeout(Duration::from_secs(12))
@@ -108,8 +119,9 @@ impl SpeechEngine {
         let primary=if req.engine.trim().is_empty(){self.config.string("TTS_ENGINE").unwrap_or("edge").to_owned()}else{req.engine.clone()};
         let mut attempts=vec![req.clone()];
         if primary=="edge"{
-            if let Some(voice)=alternate_voice.filter(|v|!v.trim().is_empty()&&*v!=req.voice){
-                let mut alternate=req.clone();alternate.engine="edge".into();alternate.voice=voice.to_owned();attempts.push(alternate);
+            let alternate=alternate_voice.filter(|v|!v.trim().is_empty()).unwrap_or_else(||default_second_edge_voice(&req.language));
+            if alternate!=req.voice{
+                let mut alternate_request=req.clone();alternate_request.engine="edge".into();alternate_request.voice=alternate.to_owned();attempts.push(alternate_request);
             }
         }else{
             let mut edge=req.clone();edge.engine="edge".into();edge.voice.clear();attempts.push(edge);
