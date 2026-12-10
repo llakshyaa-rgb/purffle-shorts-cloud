@@ -2,6 +2,23 @@
 
 The Rust Studio runs as a separate engine and does not replace the Python app on main.
 
+
+## Rust CLI
+
+Run commands from the repository's `rust/` directory (or the directory containing the compiled binary):
+
+```sh
+cargo run --release -- version
+cargo run --release -- doctor
+cargo run --release -- doctor --json
+cargo run --release -- config
+cargo run --release -- history --limit 20
+cargo run --release -- ideas --status pending
+cargo run --release -- serve --host 127.0.0.1 --port 8766
+```
+
+The CLI reads the same environment and `.env` settings as Studio. `config` and `doctor` never print API keys or OAuth tokens. `history` and `ideas` use the same SQLite database as Studio (`DATA_DIR/history.db`, default `.purffle_assets/history.db`). The CLI is additive: the existing Python `purffle-shorts` entry point and `main` branch remain unchanged.
+
 ## YouTube connection
 
 1. In Google Cloud, enable YouTube Data API v3 and YouTube Analytics API.
