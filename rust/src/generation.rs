@@ -119,6 +119,9 @@ impl GenerationEngine {
                 Err(error) => tracing::warn!("Script Doctor unavailable; keeping original draft: {error:#}"),
             }
         }
+        if script.style.trim().is_empty(){script.style=style.to_owned();}
+        if script.language.trim().is_empty(){script.language=language.to_owned();}
+        if script.topic.trim().is_empty(){script.topic=request.prompt.chars().take(500).collect();}
         let localize=self.config.list("LOCALIZE_METADATA");
         if !localize.is_empty(){
             let prompt=format!("Translate only this YouTube title and description into these language codes: {}. Return ONLY JSON {{\"items\":[{{\"language\":\"code\",\"title\":\"translated title\",\"description\":\"translated description\"}}]}}. Preserve names, numbers and factual meaning. Input: {{\"title\":{},\"description\":{}}}",
