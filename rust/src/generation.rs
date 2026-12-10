@@ -25,6 +25,7 @@ pub struct GenerateRequest {
     #[serde(default)] pub target_seconds: Option<u32>,
     #[serde(default)] pub generate_visuals: bool,
     #[serde(default)] pub avoid_media_ids: Vec<String>,
+    #[serde(default)] pub offline_demo: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -66,10 +67,10 @@ impl GenerationEngine {
         let language = if request.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en") } else { &request.language };
         let style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
         let style_guidance = style_guidance(style);
-        if self.config.boolean("OFFLINE") {
+        if self.config.boolean("OFFLINE") || request.offline_demo {
             let script = offline_demo(&request.prompt, style, language, seconds)?;
-            let mut project = self.prepare_project(script, false).await?;
-            project.warnings.push("Offline demo mode: generated a clearly-labelled structural demo script without external AI, image, or media requests. It contains no researched factual claims.".into());
+            let mut project = self.prepare_project_with_options(script,request.generate_visuals,&[],true).await?;
+            project.warnings.push("Offline demo mode: generated a clearly-labelled structural demo script and local procedural visuals without external AI, image, or media requests. It contains no researched factual claims.".into());
             return Ok(project);
         }
         let provider = resolve_provider(&self.config)?;
@@ -152,11 +153,15 @@ impl GenerationEngine {
                 Err(error)=>tracing::warn!("Optional metadata localization skipped: {error:#}")
             }
         }
-        self.prepare_project(script, request.generate_visuals).await
+        self.prepare_project_with_options(script, request.generate_visuals, &request.avoid_media_ids, false).await
     }
 
     /// Prepare an already-authored script without rewriting its content.
-    pub async fn prepare_project(&self, script:ScriptDocument, generate_visuals:bool)->Result<GeneratedProject>{
+    pub async fn prepare_project(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
+        self.prepare_project_with_options(script,generate_visuals,&[],false).await
+    }
+
+    async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],offline:bool)->Result<GeneratedProject>{
         script.validate()?;
         let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
         tokio::fs::create_dir_all(&script_dir).await?;
@@ -172,10 +177,13 @@ impl GenerationEngine {
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
                 if prompt.trim().is_empty(){continue;}
+                let visual=if offline {
+                    self.generate_offline_visual(prompt,index+1).await
+                } else {
                 let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
                 let prefer_stock=self.config.cloudflare_image_model=="auto" && decision.complexity==image_router::VisualComplexity::Standard;
                 let visual=if prefer_stock {
-                    match self.generate_stock_visual(&scene.search_query,prompt,index+1,&request.avoid_media_ids,&mut used_media_in_job).await {
+                    match self.generate_stock_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&mut used_media_in_job).await {
                         Ok(asset)=>Ok(asset),
                         Err(stock_error)=>self.generate_image(prompt,index+1).await
                             .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
@@ -186,6 +194,7 @@ impl GenerationEngine {
                         Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1,&request.avoid_media_ids,&mut used_media_in_job).await
                             .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
                     }
+                }
                 };
                 match visual {
                     Ok(asset)=>visuals.push(asset),
@@ -196,6 +205,35 @@ impl GenerationEngine {
         Ok(GeneratedProject{script,script_path:script_path.display().to_string(),visuals,warnings})
     }
 
+
+
+    async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("offline-demo");
+        tokio::fs::create_dir_all(&directory).await?;
+        let key=ContentCache::key(&[prompt.as_bytes()]);
+        let path=directory.join(format!("scene-{scene}-{}.ppm",&key[..12]));
+        if tokio::fs::metadata(&path).await.is_err(){
+            let width=360usize;let height=640usize;
+            let seed=key.as_bytes();
+            let base=[u8::from_str_radix(&key[0..2],16).unwrap_or(35),u8::from_str_radix(&key[2..4],16).unwrap_or(65),u8::from_str_radix(&key[4..6],16).unwrap_or(100)];
+            let accent=[u8::from_str_radix(&key[6..8],16).unwrap_or(80),u8::from_str_radix(&key[8..10],16).unwrap_or(130),u8::from_str_radix(&key[10..12],16).unwrap_or(180)];
+            let mut bytes=format!("P6\n{width} {height}\n255\n").into_bytes();
+            for y in 0..height{
+                for x in 0..width{
+                    let nx=x as f64/width as f64;let ny=y as f64/height as f64;
+                    let dx=nx-(0.35+(seed[0] as f64/255.0)*0.3);let dy=ny-(0.32+(seed[1] as f64/255.0)*0.35);
+                    let glow=(1.0-(dx*dx*2.2+dy*dy*1.3).sqrt()).clamp(0.0,1.0);
+                    let stripe=if ((nx*7.0+ny*3.0+seed[2] as f64/255.0).sin()>0.94){0.10}else{0.0};
+                    for channel in 0..3{
+                        let v=base[channel] as f64*(0.38+0.42*ny)+accent[channel] as f64*(0.30*glow+stripe);
+                        bytes.push(v.clamp(0.0,255.0) as u8);
+                    }
+                }
+            }
+            tokio::fs::write(&path,bytes).await?;
+        }
+        Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+    }
 
     async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize, avoid:&[String], used_in_job:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let query=if search_query.trim().is_empty(){prompt}else{search_query};

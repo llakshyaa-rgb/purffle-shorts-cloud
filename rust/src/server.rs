@@ -591,7 +591,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let avoid_media_ids=history.used_media().unwrap_or_default().into_iter().collect::<Vec<_>>();
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make",avoid_media_ids};
+   let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false);
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make",avoid_media_ids,offline_demo};
    let supplied=supplied_script(&body);
    let work=async{
     if let Some(value)=supplied{
@@ -618,7 +619,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         } else {
          let narration=project.script.narration_text();
          let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
-         let engine_name=body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned();
+         let engine_name=if body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false){"silent".to_owned()}else{body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned()};
          let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
          speech.synthesize(audio_request,&audio_dir).await
         }
@@ -726,7 +727,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
   let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
-  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new()};
+  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new(),offline_demo:false};
   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
   match generated{
    Ok(project)=>{
