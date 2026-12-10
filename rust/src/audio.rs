@@ -231,16 +231,21 @@ asyncio.run(main())"#;
         Ok(())
     }
 
-    pub async fn synthesize_script(&self, script: &ScriptDocument, out_dir: &Path) -> Result<SpeechResult> {
+    pub async fn synthesize_script(&self,script:&ScriptDocument,out_dir:&Path)->Result<SpeechResult>{
+        self.synthesize_script_with_options(script,out_dir,None,None,None).await
+    }
+
+    pub async fn synthesize_script_with_options(&self,script:&ScriptDocument,out_dir:&Path,engine_override:Option<&str>,voice_a_override:Option<&str>,voice_b_override:Option<&str>)->Result<SpeechResult>{
         let mut paths=Vec::new();
         let mut words=Vec::new();
         let mut cursor=0.0;
-        let voice_a=self.config.string("TTS_VOICE").unwrap_or("").to_owned();
-        let voice_b=self.config.string("TTS_VOICE_B").unwrap_or("").to_owned();
+        let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
+        let voice_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or("")).to_owned();
+        let engine=engine_override.unwrap_or("").to_owned();
         let mut line_index=0usize;
         for scene in &script.scenes {
             if !scene.narration.trim().is_empty() {
-                let part=self.synthesize(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:String::new(),filename:format!("line-{line_index:04}")},out_dir).await?;
+                let part=self.synthesize(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir).await?;
                 for mut word in part.words{word.start+=cursor;word.end+=cursor;words.push(word);}
                 cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
             }
@@ -257,7 +262,7 @@ asyncio.run(main())"#;
         let output=out_dir.join("narration.mp3");
         concat_audio(&paths,&output).await?;
         let duration=probe_duration(&output).await.unwrap_or(cursor);
-        Ok(SpeechResult{audio_path:output.display().to_string(),engine:self.config.string("TTS_ENGINE").unwrap_or("edge").into(),
+        Ok(SpeechResult{audio_path:output.display().to_string(),engine:if engine.is_empty(){self.config.string("TTS_ENGINE").unwrap_or("edge").into()}else{engine},
             voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words})
     }
 }
