@@ -25,9 +25,9 @@ This branch is an isolated Rust implementation. The Python application on `main`
 These are the remaining differences identified by the source comparison; they are not claims that the Rust engine has been runtime-validated.
 
 - Exact Pillow overlay parity is still incomplete. Rust now renders timed chat conversations with source speaker turns and scene-aligned message timing, rolling history, typing indicators and per-message pop-in; Twemoji PNGs are cached and composited. The exact Pillow rounded geometry, font metrics, bubble wrapping/scroll layout, and PNG-state animation are not pixel-identical. Reddit/creator panels and other Pillow-only treatments also need a full visual comparison.
-- Non-Edge word alignment now supports OpenAI Whisper word timestamps, faster-whisper, and a configured local whisper_timestamped fallback. ALIGN=auto follows Python's CPU/GPU policy; explicit faster-whisper can use the selected model and its normal model cache. Kokoro and Coqui model downloads are cached under the Rust engine model directory. These paths still require the corresponding optional Python packages and model runtimes to be installed.
-- Face framing now uses OpenCV YuNet with a cached on-demand model, then MediaPipe, then Haar; samples are taken at roughly 0.5-second intervals and crop framing uses median smoothing and shot-aware switches. It remains dependent on Python/OpenCV availability and has not been compared frame-for-frame with Python's crop output.
-- CLI parity is improved: make and run now expose the shared generation/publishing overrides; run supports batch size, dynamically applied worker count and delay. The clip subcommand still exposes fewer shared options than Python's common CLI, and repeatable multi-niche arguments need a final audit.
+- Non-Edge word alignment now supports OpenAI Whisper word timestamps, faster-whisper on CPU or CUDA, and a configured local whisper_timestamped fallback. Audio is decoded to 16 kHz mono float samples through FFmpeg to avoid PyAV decoder-version incompatibilities; model downloads are directed to the Rust engine model cache. Kokoro and Coqui model downloads are also cached there. These paths still require the corresponding optional Python packages and model runtimes to be installed.
+- Face framing now uses OpenCV YuNet with a cached on-demand model, then MediaPipe, then Haar; samples are taken at roughly 0.5-second intervals, pixel-coordinate crop tracking is median-smoothed, and shot changes use a frame-relative threshold. It remains dependent on Python/OpenCV availability and has not been compared frame-for-frame with Python's crop output.
+- CLI parity is improved: make and run expose the shared generation/publishing overrides; run supports batch size, dynamically applied worker count and delay; make, run and plan accept repeatable `--niche` values and apply them as the channel's topic pool. Clip retains the source CLI's count, crop, prompt, jump-cut, zoom and duration controls.
 - Provider routing now has two-attempt transient retries, 90-second cooldowns, configured/automatic fallback routing, Cloudflare Gemma/GLM no-thinking parameters, and the dedicated Cloudflare GPT-OSS Responses endpoint. Remaining differences include Python's full schema-mode downgrade/compact recovery behaviour and some provider-specific request nuances.
 - Rust retains stage-timing ETA estimates and SEO autocomplete. Python's writer prompt asks models not to invent factual claims, statistics or citations; Python main does not provide a separate external fact-check/citation-verification service, so that is not an omitted Python feature.
 
@@ -35,11 +35,11 @@ These are the remaining differences identified by the source comparison; they ar
 
 - Chat overlays retain per-message speaker identity and scene-aligned timing, with rolling history, typing indicators and per-message pop-in animation.
 - Twemoji sprites are fetched from the pinned 17.0.2 release, PNG-validated, cached and composited as timed FFmpeg overlays.
-- Non-Edge word alignment supports OpenAI Whisper word timestamps, faster-whisper, and a configured local whisper_timestamped fallback; automatic mode follows CPU/GPU selection.
+- Non-Edge word alignment supports OpenAI Whisper word timestamps, faster-whisper on CPU/CUDA with FFmpeg-decoded PCM, and a configured local whisper_timestamped fallback; models use the Rust cache directory.
 - Kokoro and Coqui runtimes place their Hugging Face, Torch and Coqui model caches under the Rust engine model directory.
-- Face tracking prefers cached OpenCV YuNet, then MediaPipe, then Haar, with half-second sampling, median smoothing and shot-aware crop changes.
+- Face tracking prefers cached OpenCV YuNet, then MediaPipe, then Haar, with half-second sampling, median smoothing, frame-relative shot thresholds and corrected pixel-space crop coordinates.
 - Provider routing includes transient retries, 90-second cooldowns, automatic/configured fallback, Cloudflare GPT-OSS Responses support, and disabled thinking parameters for Gemma/GLM.
-- CLI supports make no-upload and clip-edit overrides, plus run batch/worker/delay controls.
+- CLI supports make no-upload and clip-edit overrides, run batch/worker/delay controls, and repeatable niche pools for make, run and plan.
 - Script response parsing extracts JSON from surrounding prose and repairs trailing commas.
 - Caption font families are selected by language and cached on demand; FFmpeg/libass receives the font directory with a system-font fallback.
 
