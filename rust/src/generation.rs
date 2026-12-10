@@ -88,7 +88,7 @@ impl GenerationEngine {
              Visual prompts must describe a concrete filmable image, avoid text in image, and maintain a consistent recurring character when relevant. \
              Allocate durations that add up close to the target. Never return markdown fences."
         );
-        let seo_keywords=if self.config.boolean("SEO_ENRICH"){crate::topic::youtube_keywords(&request.prompt,&self.config).await}else{Vec::new()};
+        let seo_keywords=if self.config.boolean("SEO_KEYWORDS"){crate::topic::youtube_keywords(&request.prompt,&self.config).await}else{Vec::new()};
         let user_prompt=if seo_keywords.is_empty(){request.prompt.trim().to_owned()}else{
             format!("{}\n\n{}",request.prompt.trim(),crate::seo::keyword_block(&seo_keywords))
         };
