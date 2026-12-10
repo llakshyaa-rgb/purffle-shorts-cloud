@@ -340,10 +340,23 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
             return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, is_image:true, media_key:String::new(), prompt: prompt.to_owned() });
         }
         let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
-        let response = self.http.post(url)
-            .bearer_auth(token)
-            .json(&json!({"prompt":prompt,"width":width,"height":height}))
-            .send().await.context("Cloudflare image request failed")?;
+        // Match the Workers AI endpoint contracts: FLUX.1 Schnell accepts JSON prompt/steps only;
+        // FLUX.2 Klein and Dev require multipart/form-data even for text-only prompts.
+        let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
+        let image_width=(((width as f64*scale/64.0).round() as u32)*64).max(512).min(1920);
+        let image_height=(((height as f64*scale/64.0).round() as u32)*64).max(512).min(1920);
+        let request=if model.ends_with("flux-1-schnell"){
+            self.http.post(url).bearer_auth(token)
+                .json(&json!({"prompt":prompt.chars().take(2048).collect::<String>(),"steps":4}))
+        }else{
+            let mut form=reqwest::multipart::Form::new()
+                .text("prompt",prompt.chars().take(2048).collect::<String>())
+                .text("width",image_width.to_string())
+                .text("height",image_height.to_string());
+            if model.ends_with("flux-2-dev"){form=form.text("steps","25");}
+            self.http.post(url).bearer_auth(token).multipart(form)
+        };
+        let response=request.send().await.context("Cloudflare image request failed")?;
         let status = response.status();
         let bytes = response.bytes().await?;
         anyhow::ensure!(status.is_success(), "Cloudflare image HTTP {status}: {}", String::from_utf8_lossy(&bytes).chars().take(500).collect::<String>());
