@@ -324,11 +324,13 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
       let bubble_w=((widest*font_size as f64*0.55+2.0*pad_x as f64).ceil() as u32).clamp((pad_x*2).max(12),max_bubble.max(12));
       let bubble_h=line_count*line_h+(font_size as f64*0.9) as u32;
       let bx=if incoming{panel_x+pad}else{panel_x+panel_w-pad-bubble_w};
-      let mut row_expr=top.to_string();
+      let initial_row=mi.min(3);
+      let mut row_expr=(top+initial_row as u32*row_step).to_string();
       for age in (1..=3).rev(){
         if mi+age<messages.len(){
           let threshold=message_at(mi+age);
-          let row_y=top+(4-age) as u32*row_step;
+          let row=initial_row.min(3usize.saturating_sub(age));
+          let row_y=top+row as u32*row_step;
           row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row_y}\\,{row_expr})");
         }
       }
