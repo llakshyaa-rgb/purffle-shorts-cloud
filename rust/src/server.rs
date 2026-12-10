@@ -706,9 +706,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
   }
   if topic.is_empty(){
    let mut topic_config=(*state.config).clone();
-   if let Some(niche)=body.get("niche").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
-    topic_config.settings.insert("NICHES".into(),json!([niche.trim()]));
-   }
+   let requested_niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+   let requested_niches=if requested_niches.is_empty(){body.get("niche").and_then(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).map(|v|vec![v.to_owned()]).unwrap_or_default()}else{requested_niches};
+   if !requested_niches.is_empty(){topic_config.settings.insert("NICHES".into(),json!(requested_niches));}
    let pick=crate::topic::pick_from(&topic_config,&state.history,body.get("source").and_then(Value::as_str)).await;
    topic=pick.subject;
    body["_topic_source"]=json!(pick.source);
@@ -963,7 +963,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
 
 async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(3,30) as usize;
- let niche=body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+ let niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).collect::<Vec<_>>()).unwrap_or_default();
+ let niche=if niches.is_empty(){body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned()}else{niches.join(", ")};
  let (id,token)=state.jobs.create_with_input("plan",&format!("Plan {count} ideas"),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
  tokio::spawn(async move{
