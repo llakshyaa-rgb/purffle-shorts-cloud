@@ -109,6 +109,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   let response=req.send().await?;let status=response.status();let state:Value=response.json().await.unwrap_or_else(|_|json!({}));
   anyhow::ensure!(status.is_success(),"Could not read Studio job {job}: HTTP {status}");
   let job_status=state["status"].as_str().unwrap_or("");
+  if !is_terminal_job(job_status){continue;}
   match job_status{
    "done"|"completed"|"succeeded"=>return Ok(state.get("result").cloned().unwrap_or(state)),
    "failed"|"cancelled"|"interrupted"=>anyhow::bail!("Studio job {job} {}: {}",state["status"],state["message"].as_str().or(state["error"].as_str()).unwrap_or("no error detail")),
