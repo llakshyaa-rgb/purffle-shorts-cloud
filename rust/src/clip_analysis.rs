@@ -229,6 +229,70 @@ print(json.dumps(samples))
  Ok(Some(format!("crop=w={crop_w:.0}:h={crop_h:.0}:x='{expr}':y=0,scale={out_w}:{out_h}:flags=lanczos,setsar=1")))
 }
 
+
+#[derive(Clone,Debug)]
+pub struct VisualFeature{pub time:f64,pub luminance:f64,pub contrast:f64,pub edge:f64,pub colour:f64,pub change:f64}
+#[derive(Clone,Debug)]
+pub struct VisualMoment{pub start:f64,pub end:f64,pub score:u8,pub reason:String}
+
+/// Decode a small RGB storyboard and calculate model-free pixel signals, matching Python's
+/// native_visual_features path (scene change, motion, luminance, contrast, edges and colour spread).
+pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_every:f64,max_samples:usize,token:&CancellationToken)->Result<Vec<VisualFeature>>{
+ if duration<=0.0||max_samples<2{return Ok(Vec::new());}
+ tokio::fs::create_dir_all(work).await?;
+ let every=sample_every.max(duration/max_samples as f64);
+ let frames=(duration/every).ceil().clamp(1.0,max_samples as f64) as usize;
+ let width=96usize;let height=54usize;let frame_bytes=width*height*3;
+ let mut command=Command::new("ffmpeg");
+ command.args(["-hide_banner","-loglevel","error","-i"]).arg(source)
+  .args(["-vf",&format!("fps={:.8},scale={width}:{height}:flags=area,format=rgb24",1.0/every),"-frames:v",&frames.to_string(),"-f","rawvideo","pipe:1"]);
+ command.kill_on_drop(true);
+ let output=tokio::select!{_=token.cancelled()=>return Ok(Vec::new()),r=command.output()=>r?};
+ if !output.status.success(){anyhow::bail!("FFmpeg native visual scan failed: {}",String::from_utf8_lossy(&output.stderr));}
+ let mut result=Vec::new();let mut previous:Option<Vec<u8>>=None;
+ for (index,frame) in output.stdout.chunks_exact(frame_bytes).enumerate(){
+  if token.is_cancelled(){return Ok(Vec::new());}
+  let mut gray=Vec::with_capacity(width*height);let mut hist=[0usize;768];let mut sum=0.0;let mut sum_sq=0.0;
+  for px in frame.chunks_exact(3){
+   let r=px[0] as f64;let g=px[1] as f64;let b=px[2] as f64;
+   let y=(0.299*r+0.587*g+0.114*b).round().clamp(0.0,255.0) as u8;gray.push(y);
+   sum+=y as f64;sum_sq+=(y as f64).powi(2);
+   hist[(px[0] as usize/8).min(255)]+=1;hist[256+(px[1] as usize/8).min(255)]+=1;hist[512+(px[2] as usize/8).min(255)]+=1;
+  }
+  let total=gray.len() as f64;let mean=sum/total;let std=(sum_sq/total-mean*mean).max(0.0).sqrt();
+  let mut edges=0u64;for y in 0..height{for x in 0..width{let i=y*width+x;if x+1<width{edges+=gray[i].abs_diff(gray[i+1]) as u64;}if y+1<height{edges+=gray[i].abs_diff(gray[i+width]) as u64;}}}
+  let edge=(edges as f64/(2.0*width as f64*height as f64*255.0*0.22)).min(1.0);
+  let spread=hist.iter().filter(|v|**v as f64>total*0.002).count() as f64/96.0;
+  let change=previous.as_ref().map(|old|gray.iter().zip(old).map(|(a,b)|a.abs_diff(*b) as f64).sum::<f64>()/total/64.0).unwrap_or(0.0).min(1.0);
+  result.push(VisualFeature{time:(index as f64*every).min(duration),luminance:mean/255.0,contrast:(std/96.0).min(1.0),edge,colour:spread.min(1.0),change});
+  previous=Some(gray);
+ }
+ Ok(result)
+}
+
+/// Score non-overlapping windows using measurable motion, cut density, detail, contrast and colour.
+pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:usize,min_seconds:f64,max_seconds:f64)->Vec<VisualMoment>{
+ if features.len()<2||duration<=0.0||count==0{return Vec::new();}
+ let mut span=max_seconds.min(duration);if span<min_seconds.min(1.0){return Vec::new();}
+ span=span.max(min_seconds.min(duration)).min(span.max(min_seconds).min(32.0_f64.max(min_seconds)));
+ let step=5.0_f64.max(span*0.45);let mut starts=Vec::new();let mut cursor=0.0;
+ while cursor+span<=duration+0.01&&starts.len()<240{starts.push(cursor);cursor+=step;}
+ if starts.is_empty(){starts.push(((duration-span)/2.0).max(0.0));}
+ let mut candidates=Vec::new();
+ for start in starts{let end=(start+span).min(duration);let inside=features.iter().filter(|f|f.time>=start&&f.time<=end).collect::<Vec<_>>();if inside.len()<2{continue;}
+  let changes=inside.iter().skip(1).map(|f|f.change).collect::<Vec<_>>();
+  let events=changes.iter().filter(|v|**v>=0.34).count();let motion=changes.iter().sum::<f64>()/changes.len().max(1) as f64;
+  let detail=inside.iter().map(|f|f.edge).sum::<f64>()/inside.len() as f64;
+  let contrast=inside.iter().map(|f|f.contrast).sum::<f64>()/inside.len() as f64;
+  let colour=inside.iter().map(|f|f.colour).sum::<f64>()/inside.len() as f64;
+  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.25*(motion*2.2).min(1.0)+0.16*detail+0.10*contrast+0.07*colour)).round().clamp(0.0,100.0) as u8;
+  if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes; motion {motion:.2}, detail {detail:.2}, contrast {contrast:.2}, colour spread {colour:.2}")});}
+ }
+ candidates.sort_by(|a,b|b.score.cmp(&a.score));let mut selected:Vec<VisualMoment>=Vec::new();
+ for item in candidates{if selected.iter().any(|v|item.start<v.end&&item.end>v.start){continue;}selected.push(item);if selected.len()>=count{break;}}
+ selected
+}
+
 #[cfg(test)]mod tests{
  use super::*;
  #[test]fn parses_srt_timestamps_and_text(){let s=parse_srt("1\n00:00:01,200 --> 00:00:03,500\nHello there.\n\n2\n00:00:04,000 --> 00:00:05,000\nGoodbye.");assert_eq!(s.len(),2);assert!((s[0].start-1.2).abs()<0.001);assert_eq!(s[1].text,"Goodbye.");}
