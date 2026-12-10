@@ -49,7 +49,7 @@ def main() -> int:
                     from dataclasses import replace
                     style=replace(style,font="sans")
                 caption_font,_=resolve_font(settings,style.font)
-                renderer=PillowCaptions(settings,style,caption_font,emphasis=set(payload.get("caption_emphasis_words",[])))
+                renderer=PillowCaptions(settings,style,caption_font,emphasis=(set(payload.get("caption_emphasis_words",[])) if settings.caption_emphasis else None))
                 playlist=renderer.build(chunks,total,out/"captions")
                 assets["captions"]={"path":str(playlist.resolve()),"concat":True,"x":0,"y":renderer.band_y}
 
