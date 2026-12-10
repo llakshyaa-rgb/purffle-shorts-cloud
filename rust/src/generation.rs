@@ -24,6 +24,7 @@ pub struct GenerateRequest {
     #[serde(default)] pub language: String,
     #[serde(default)] pub target_seconds: Option<u32>,
     #[serde(default)] pub generate_visuals: bool,
+    #[serde(default)] pub avoid_media_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -41,6 +42,7 @@ pub struct VisualAsset {
     pub path: String,
     pub cached: bool,
     #[serde(default)] pub is_image: bool,
+    #[serde(default)] pub media_key: String,
     pub prompt: String,
 }
 
@@ -165,6 +167,7 @@ impl GenerationEngine {
         let mut warnings=Vec::new();
         let shot_plan=crate::director::direct(&script);
         if generate_visuals{
+            let mut used_media_in_job=std::collections::HashSet::<String>::new();
             for(index,scene)in script.scenes.iter().enumerate(){
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
@@ -172,7 +175,7 @@ impl GenerationEngine {
                 let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
                 let prefer_stock=self.config.cloudflare_image_model=="auto" && decision.complexity==image_router::VisualComplexity::Standard;
                 let visual=if prefer_stock {
-                    match self.generate_stock_visual(&scene.search_query,prompt,index+1).await {
+                    match self.generate_stock_visual(&scene.search_query,prompt,index+1,&request.avoid_media_ids,&mut used_media_in_job).await {
                         Ok(asset)=>Ok(asset),
                         Err(stock_error)=>self.generate_image(prompt,index+1).await
                             .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
@@ -180,7 +183,7 @@ impl GenerationEngine {
                 } else {
                     match self.generate_image(prompt,index+1).await {
                         Ok(asset)=>Ok(asset),
-                        Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1).await
+                        Err(image_error)=>self.generate_stock_visual(&scene.search_query,prompt,index+1,&request.avoid_media_ids,&mut used_media_in_job).await
                             .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
                     }
                 };
@@ -194,20 +197,26 @@ impl GenerationEngine {
     }
 
 
-    async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize)->Result<VisualAsset>{
+    async fn generate_stock_visual(&self, search_query:&str, prompt:&str, scene:usize, avoid:&[String], used_in_job:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let query=if search_query.trim().is_empty(){prompt}else{search_query};
         anyhow::ensure!(!query.trim().is_empty(),"scene has no stock-media search query");
         let results=self.media.search(MediaSearch{query:query.trim().to_owned(),kind:"video".into(),orientation:"portrait".into(),limit:12}).await?;
-        let selected=results.into_iter().min_by_key(|item|match item.source.as_str(){"pexels"=>0,"pixabay"=>1,"commons"=>2,_=>3})
+        let selected=results.iter().filter(|item|{
+            let key=format!("{}:{}",item.source,item.id);
+            !avoid.contains(&key)&&!used_in_job.contains(&key)
+        }).min_by_key(|item|match item.source.as_str(){"pexels"=>0,"pixabay"=>1,"commons"=>2,_=>3}).cloned()
+            .or_else(||results.iter().min_by_key(|item|match item.source.as_str(){"pexels"=>0,"pixabay"=>1,"commons"=>2,_=>3}).cloned())
             .context("no matching stock footage found from Pexels, Pixabay or Wikimedia Commons")?;
+        let media_key=format!("{}:{}",selected.source,selected.id);
+        used_in_job.insert(media_key.clone());
         let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
         let path=self.media.download(&selected.url,&directory).await?;
         let is_image=!path.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("mp4"));
         let model=format!("stock:{}",selected.source);
         let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"query":query,"source":selected.source,
-            "attribution":selected.attribution,"width":selected.width,"height":selected.height,"is_image":is_image});
+            "media_key":media_key,"attribution":selected.attribution,"width":selected.width,"height":selected.height,"is_image":is_image});
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-        Ok(VisualAsset{scene,model,path:path.display().to_string(),cached:false,is_image,prompt:prompt.to_owned()})
+        Ok(VisualAsset{scene,model,path:path.display().to_string(),cached:false,is_image,media_key,prompt:prompt.to_owned()})
     }
 
     async fn generate_image(&self, prompt: &str, scene: usize) -> Result<VisualAsset> {
@@ -221,7 +230,7 @@ impl GenerationEngine {
         if let Some(path) = self.cache.get(&key, "png").await? {
             let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
             let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-            return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, is_image:true, prompt: prompt.to_owned() });
+            return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, is_image:true, media_key:String::new(), prompt: prompt.to_owned() });
         }
         let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
         let response = self.http.post(url)
@@ -235,7 +244,7 @@ impl GenerationEngine {
         let path = self.cache.put_bytes(&key, "png", &image_bytes).await?;
         let manifest=json!({"scene":scene,"model":model,"prompt":prompt});
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-        Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: false, is_image:true, prompt: prompt.to_owned() })
+        Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: false, is_image:true, media_key:String::new(), prompt: prompt.to_owned() })
     }
 }
 

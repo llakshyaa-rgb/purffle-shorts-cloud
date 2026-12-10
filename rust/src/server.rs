@@ -578,7 +578,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
+   let avoid_media_ids=history.used_media().unwrap_or_default().into_iter().collect::<Vec<_>>();
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make",avoid_media_ids};
    let supplied=supplied_script(&body);
    let work=async{
     if let Some(value)=supplied{
@@ -679,6 +680,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         match history.add_video(&fields){
          Ok(video_id)=>{
           let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&project.script).unwrap_or_else(|_|"null".into())));
+          let media_keys=project.visuals.iter().filter_map(|v|if v.media_key.is_empty(){None}else{Some(v.media_key.clone())}).collect::<Vec<_>>();
+          let _=history.mark_media(&media_keys);
           let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
@@ -711,7 +714,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
   let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
-  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false};
+  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new()};
   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
   match generated{
    Ok(project)=>{
