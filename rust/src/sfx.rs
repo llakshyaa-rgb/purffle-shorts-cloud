@@ -46,7 +46,12 @@ pub async fn track(events:&[(f64,String)],total:f64,dest:&Path,volume:f64,seed:u
  let mut bytes=Vec::with_capacity(44+pcm.len()*2);bytes.extend_from_slice(b"RIFF");bytes.extend_from_slice(&((36+pcm.len()*2) as u32).to_le_bytes());bytes.extend_from_slice(b"WAVEfmt ");bytes.extend_from_slice(&16u32.to_le_bytes());bytes.extend_from_slice(&1u16.to_le_bytes());bytes.extend_from_slice(&1u16.to_le_bytes());bytes.extend_from_slice(&RATE.to_le_bytes());bytes.extend_from_slice(&(RATE*2).to_le_bytes());bytes.extend_from_slice(&2u16.to_le_bytes());bytes.extend_from_slice(&16u16.to_le_bytes());bytes.extend_from_slice(b"data");bytes.extend_from_slice(&((pcm.len()*2) as u32).to_le_bytes());for v in pcm{bytes.extend_from_slice(&v.to_le_bytes());}
  if let Some(parent)=dest.parent(){fs::create_dir_all(parent).await?;}fs::write(dest,bytes).await?;Ok(Some(dest.display().to_string()))
 }
-pub async fn build(scene_starts:&[f64],total:f64,dest:&Path,enabled:bool,volume:f64)->Result<Option<String>>{
- if !enabled{return Ok(None);}let events=events_for(scene_starts,&[],true,1.2);track(&events,total,dest,volume,scene_starts.len() as u64+17).await
+pub async fn build(scene_starts:&[f64],total:f64,dest:&Path,enabled:bool,volume:f64,chat_timeline:bool)->Result<Option<String>>{
+ if !enabled{return Ok(None);}
+ // Chat scenes are individual message beats: land a pop on every message instead of
+ // stacking scene-transition whooshes over the conversation.
+ let messages=if chat_timeline{scene_starts}else{&[]};
+ let events=events_for(scene_starts,messages,true,1.2);
+ track(&events,total,dest,volume,scene_starts.len() as u64+17).await
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn sound_palette_is_complete(){for kind in ["whoosh","pop","hit","click","sparkle","boing","bass_drop","glitch","riser","record_scratch"]{let mut seed=7;let samples=synth(kind,0.1,&mut seed);assert!(!samples.is_empty());assert!(samples.iter().all(|v|v.is_finite()&&v.abs()<=PEAK+1e-9));}}#[test]fn event_planner_respects_gap_and_message_mode(){let scene=events_for(&[0.0,0.2,1.4,3.0],&[],true,1.2);assert_eq!(scene.len(),3);let chat=events_for(&[0.0,1.0],&[0.3,0.8],true,1.2);assert_eq!(chat.len(),3);assert_eq!(chat[1].1,"pop");}}
