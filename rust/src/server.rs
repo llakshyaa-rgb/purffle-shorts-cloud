@@ -1140,7 +1140,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
   let semantic_used=semantic.is_some();
   let mut chosen_starts=semantic.unwrap_or_default();
-  let native_moments=if !semantic_used{crate::clip_analysis::rank_native_visual_moments(&native_features,duration,actual,min_seconds,max_seconds)}else{Vec::new()};
+  let native_moments=if !semantic_used{crate::clip_analysis::rank_native_visual_moments(&native_features,duration,actual,min_seconds,clip_len)}else{Vec::new()};
   let native_used=!native_moments.is_empty();
   if native_used{chosen_starts.extend(native_moments.iter().map(|v|v.start));}
   if !semantic_used&&!native_used{
