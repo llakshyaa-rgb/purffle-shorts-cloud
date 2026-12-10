@@ -22,21 +22,21 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Python `pipeline.py` owns the complete topic → script → review → voice → footage → captions → render → checks → publishing → localization flow. Rust spreads this over generation/server modules, but there is no proven parity for all stage ordering, retry rules, script repair, media reuse, mature-video gates, or metadata side effects.
 - Python `planner.py`, `script.py`, and `creative_director.py` have broader planning, script normalization/validation, format-specific writing, translation/localization, runtime fitting, cast and style rules. Rust has corresponding generation/story/director code, but no function-level equivalence audit has been completed.
 - Python `doctor.py` diagnostics and its complete configuration checks are not yet demonstrated equivalent to Rust's doctor endpoint.
-- Python `learning.py` is now partially ported. The snapshot/calibration work is present, but the full refresh lifecycle (public-stat sync, Analytics API retention sync, channel growth/YPP metrics, creative metadata inspection, and the exact Python prompt-note contract) still needs a full comparison.
+- Rust learning snapshots are refreshed alongside YouTube public-stat and Analytics average-view sync; channel/YPP metrics are available through the growth endpoint. Exact growth-metric persistence, refresh lifecycle and error/fallback parity still need comparison.
 
 ### Clipper — major gap
 - Python `clipper.py` (1,037 lines) includes native visual-frame feature extraction, native visual moment ranking, visual-context enrichment, prompt-based selection, transcript-aware ranking, scene snapping, filler-word handling, silence keep-ranges, synchronized retiming, zoom/crop planning and clip-batch orchestration.
-- Rust `clip_analysis.rs` now also provides native RGB frame sampling and pixel-activity ranking. Still missing: multimodal vision storyboard selection, local OpenCV face/eye/OCR context enrichment for candidate ranking, transcript sentence snapping, richer candidate metadata, filler-aware retiming, piecewise zoom planning, and the full clip batch orchestration/sidecars.
+- Rust `clip_analysis.rs` now provides native RGB frame sampling, pixel-activity ranking, and optional local OpenCV face/eye, animation-texture and Tesseract OCR enrichment. Still missing: multimodal vision storyboard selection, transcript sentence snapping, filler-aware retiming, piecewise zoom planning, richer candidate metadata and the full Python clip batch orchestration/sidecars.
 
 ### Media and visual asset system — major gap
 - Python `media.py` (1,370 lines) includes Pexels/Pixabay/Commons search, source-specific ranking and relevance checks, adaptive search queries, media reuse/avoidance, local assets, OpenAI/Pollinations/Cloudflare image generation, image prompt construction, character rendering, and a multi-scene visual orchestration layer.
-- Rust `media.rs` remains a compact stock-search/download adapter. `image_router.rs` selects a model/complexity route.
-- Rust generation now has stock, Cloudflare FLUX, OpenAI, Pollinations and local Pillow asset paths, plus source priority and cache fallbacks. Remaining: exact provider-specific request/response parity (including reference-image/edit support), Python's relevance scoring and adaptive query construction, full visual diversity/reuse rules, and multi-scene orchestration details.
+- Rust `media.rs` remains a compact stock-search/download adapter. It now has persistent 24-hour positive/15-minute negative search caching and Python-like source priority. `image_router.rs` selects a model/complexity route.
+- Rust generation now has stock, Cloudflare FLUX, OpenAI, Pollinations and local Pillow asset paths, plus strict scene/shot subject relevance gating and source/rank/orientation/duration/resolution scoring. Remaining: exact provider-specific request/response parity (including reference-image/edit support), adaptive query expansion, full visual diversity/reuse rules, and multi-scene orchestration details.
 - Python `asset_library.py` and `visual_library.py` do not have dedicated Rust modules. Character-asset bridging exists, but the broader asset-library indexing, metadata, deduplication, persistence and visual-library behaviours are not demonstrated equivalent.
 
 ### Analytics, learning and channel growth
 - Python `analytics.py` includes public-stat synchronization, Analytics API average-view metrics, evidence-backed insights, Thompson-sampling format selection, Spearman calibration, timezone-aware publish-hour analysis, creative evidence extraction, and channel/YPP growth metrics.
-- The new Rust learning module adds mature-video-only calibration, style/topic/hour medians, saved script hook/ending evidence, manual notes and higher/lower performer examples. Its evidence summary is now fed into script-generation prompts. Still missing: Thompson-sampling style choice, richer creative recommendations, and a closer match to Python's top-10 mature-video selection and ranking rules. Rust already has YouTube Analytics average-view sync and channel metric calls; exact error/fallback and YPP threshold parity still need review.
+- The new Rust learning module adds mature-video-only calibration, style/topic/hour medians, saved script hook/ending and visual-query/prompt evidence, manual notes and higher/lower performer examples. Its evidence summary is fed into script-generation prompts. Rust mirrors Python Auto Creator's weighted random style pool and recent-format avoidance (Python's current pipeline does not use Thompson sampling for this choice). Remaining: richer creative recommendations and closer matching of Python's top-10 mature-video selection/ranking rules. Rust already has YouTube Analytics average-view sync and channel metric calls; exact error/fallback and YPP threshold parity still need review.
 - Rust's existing `analytics.rs` report remains materially smaller than Python's full analytics module.
 
 ### SEO and topic discovery
@@ -46,7 +46,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 ### Audio and captions
 - Rust has multiple TTS adapters, caching, second-speaker defaults and word alignment, but the full Python `tts.py` lifecycle is not proven equivalent: voice selection/rate normalization, streaming paths, provider-specific retries, speaker fallback, line segmentation, exact pauses, and local model caching/lifecycle need further work.
-- Rust captions are currently ASS/libass based. Python `PillowCaptions` provides custom per-word Pillow drawing, font fitting, parallel emphasis, automatic style/font selection, emoji handling and state animation. That exact renderer is still missing.
+- Rust now bridges aligned word timing to Python's original `PillowCaptions` implementation, including automatic style/font selection, fitting, emphasis, active-word sizing, pop states, speaker colour and glow/box treatment; FFmpeg overlays the timed PNG concat stream. ASS remains fallback when Pillow/RAQM is unavailable. Standalone Rust-native captions and pixel comparison remain outstanding.
 - Pillow overlay parity is partial: chat and several panel assets call Python builders when available, but the helper is not a self-contained Rust-native replacement and pixel parity is unverified.
 
 ### Publishing, notifications and operations
@@ -96,3 +96,14 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Scene-level `emphasis` and `emoji` fields from Python scripts are no longer silently relegated to unused extra JSON: emphasis is consumed by ASS karaoke highlighting and emoji is preferred over inferred emoji in both primary and translated renders.
 
 - Script Doctor's advisory checks now include format-specific scene count, chat message length, dialogue turn alternation, fantasy no-narration and Reddit opening-length checks. These are warnings only and do not reject the job.
+
+
+## Additional parity work completed after the initial audit
+
+- Auto Creator now mirrors Python's weighted `AUTO_STYLES` pool, source-specific news/story choices and avoidance of the two most recent formats.
+- Procedural sound effects now match the ten-effect Python palette; chat-format videos receive message-timed pops instead of scene-transition effects.
+- Pillow caption states are generated from Rust word alignment and composited as a transparent FFmpeg concat input; ASS remains the graceful fallback.
+- TTS now has per-line fallback to Edge and an alternate Edge voice, with system/silent fallback in offline mode.
+- Clip analysis now includes optional OpenCV face/eye detection, animation-texture signals and bounded Tesseract OCR; these signals influence native visual-moment ranking.
+- Stock search results now use persistent positive/negative TTL caching and strict shot-specific relevance scoring to reject incidental keyword matches.
+- YouTube question discovery now uses diversified query starts and subject-stem relevance filters; autocomplete uses locale and region.
