@@ -286,8 +286,13 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
  let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
  let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  let mut upload_config=(*config).clone();
+ let mut upload_row=row.clone();
  if let Some(privacy)=row.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)){upload_config.settings.insert("PRIVACY".into(),json!(privacy));upload_config.settings.insert("YT_PRIVACY".into(),json!(privacy));}
  if let Some(platforms)=row.get("publish_to").and_then(Value::as_array){let selected=platforms.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();if !selected.is_empty(){upload_config.settings.insert("PUBLISH_TO".into(),json!(selected));}}
+ if let Some(times)=row.get("publish_times").and_then(Value::as_array){let slots=times.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();if !slots.is_empty(){upload_config.settings.insert("PUBLISH_TIMES".into(),json!(slots));}}
+ if upload_row.get("publish_at").and_then(Value::as_str).unwrap_or("").is_empty(){
+  if let Some(slot)=youtube::next_publish_slot(&upload_config,&history){upload_row["publish_at"]=json!(slot);let _=history.update_video(video_id,&serde_json::Map::from_iter([("publish_at".into(),json!(slot))]));}
+ }
  notify_event(&config,"queued",json!({"title":row["title"],"detail":format!("Video #{video_id} is queued for publishing")}));
  tokio::spawn(async move{
   let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job,"Cancelled".into());return;},p=jobs.acquire()=>p};
@@ -298,14 +303,14 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
   let already=row["youtube_id"].as_str().filter(|v|!v.is_empty()).map(str::to_owned);
   let yt_requested=targets.iter().any(|p|p=="youtube");
   let yt_result:Result<Option<String>,String>=if yt_requested&&already.is_none(){
-   youtube::upload(&upload_config,&row,&history,|pct,msg|jobs.update(job,"running",pct.max(5),"uploading",msg)).await
+   youtube::upload(&upload_config,&upload_row,&history,|pct,msg|jobs.update(job,"running",pct.max(5),"uploading",msg)).await
     .map(Some).map_err(|e|format!("{e:#}"))
   }else{Ok(None)};
   let youtube_id=yt_result.as_ref().ok().and_then(|v|v.clone()).or(already.clone());
-  let networks=crosspost::publish(&upload_config,&row).await;
+  let networks=crosspost::publish(&upload_config,&upload_row).await;
   if let Some(ytid)=youtube_id.as_ref(){
    let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
-   fields.insert("status".into(),json!(if row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
+   fields.insert("status".into(),json!(if upload_row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
    let _=history.update_video(video_id,&fields);
   }
   if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
@@ -778,6 +783,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         fields.insert("privacy".into(),json!(privacy));
         let publish_to=body.get("publish_to").and_then(Value::as_array).map(|v|v.clone()).unwrap_or_else(||json!(config.list("PUBLISH_TO")));
         fields.insert("publish_to".into(),publish_to);
+        let publish_times=body.get("publish_times").and_then(Value::as_array).cloned().unwrap_or_else(||json!(config.list("PUBLISH_TIMES")));
+        fields.insert("publish_times".into(),publish_times);
         let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||config.boolean("MATURE_TONE");
         let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE");
         fields.insert("mature_tone".into(),json!(mature));

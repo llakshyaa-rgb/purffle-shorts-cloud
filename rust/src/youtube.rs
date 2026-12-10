@@ -55,6 +55,40 @@ fn nonce()->String{
 }
 use sha2::Digest;
 
+
+fn next_slot_in<Tz:chrono::TimeZone>(tz:Tz,slots:&[(u32,u32)],taken:&[String])->Option<String>
+where Tz::Offset:std::fmt::Display {
+ let now=Utc::now();
+ let local_now=now.with_timezone(&tz);
+ for offset in 0..60{
+  let day=local_now.date_naive()+chrono::Duration::days(offset);
+  for (hour,minute) in slots{
+   let time=chrono::NaiveTime::from_hms_opt(*hour,*minute,0)?;
+   let local=tz.from_local_datetime(&day.and_time(time)).single();
+   let Some(local)=local else{continue;};
+   let candidate=local.with_timezone(&Utc);
+   if candidate<now+chrono::Duration::minutes(15){continue;}
+   let occupied=taken.iter().filter(|v|!v.trim().is_empty()).any(|value|{
+    chrono::DateTime::parse_from_rfc3339(value).ok().is_some_and(|dt|dt.with_timezone(&tz)==local)
+   });
+   if !occupied{return Some(candidate.to_rfc3339_opts(chrono::SecondsFormat::Secs,true));}
+  }
+ }
+ None
+}
+pub fn next_publish_slot(config:&crate::config::EngineConfig,history:&crate::history::History)->Option<String>{
+ let mut slots=config.list("PUBLISH_TIMES").into_iter().filter_map(|value|{
+  let (h,m)=value.split_once(':')?;let hour=h.parse::<u32>().ok()?;let minute=m.parse::<u32>().ok()?;
+  if hour<=23&&minute<=59{Some((hour,minute))}else{None}
+ }).collect::<Vec<_>>();
+ slots.sort();slots.dedup();if slots.is_empty(){return None;}
+ let taken=history.recent(1000).unwrap_or_default().into_iter().filter_map(|row|row.get("publish_at").and_then(Value::as_str).map(str::to_owned)).collect::<Vec<_>>();
+ if let Some(zone)=config.string("TIMEZONE").filter(|v|!v.trim().is_empty()).and_then(|v|v.parse::<chrono_tz::Tz>().ok()){
+  next_slot_in(zone,&slots,&taken)
+ }else{
+  next_slot_in(chrono::Local,&slots,&taken)
+ }
+}
 pub fn begin_auth(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<String>{
  let client=client_details(config)?;let state=nonce();
  history.set_meta("youtube_oauth_state",Some(&state))?;
@@ -117,11 +151,12 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
   _=>Vec::new()
  };
  let tags=tags.into_iter().filter_map(|v|v.as_str().map(str::to_owned)).collect::<Vec<_>>();
- let scheduled=row.get("publish_at").and_then(Value::as_str).filter(|s|!s.is_empty());
- let privacy=if scheduled.is_some(){"private"}else{config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private")};
+ let scheduled=row.get("publish_at").and_then(Value::as_str).filter(|s|!s.is_empty()).map(str::to_owned)
+  .or_else(||next_publish_slot(config,history));
+ let privacy=if scheduled.is_some(){"private"}else{row.get("privacy").and_then(Value::as_str).or_else(||config.string("PRIVACY")).or_else(||config.string("YT_PRIVACY")).unwrap_or("private")};
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":config.boolean("MADE_FOR_KIDS"),"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
- if let Some(at)=scheduled{status["publishAt"]=json!(at);}
+ if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
  let localizations=row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
   .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).and_then(|script|script.get("localizations").cloned())
   .and_then(|items|items.as_array().cloned()).map(|items|{
