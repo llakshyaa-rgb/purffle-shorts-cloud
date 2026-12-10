@@ -66,7 +66,7 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Corrected Cloudflare image API request formats for FLUX.1 Schnell and FLUX.2 Klein/Dev.
 - See `rust/PARITY_AUDIT.md` for the wider module-by-module gaps found by comparing Python and Rust source surfaces.
 
-- Script Doctor now receives concrete automatic lint findings, can consume weighted rubric subscores, and records the checks in script metadata. Full Python review loops, dedicated payoff enforcement and runtime fitting remain open.
+- Script Doctor now receives concrete automatic lint findings, uses the exact six-dimension Python rubric, independently grades the draft and candidate rewrite, and checks candidate spoken length against a tolerant runtime window. Score-only mode does not rewrite. Configurable multi-round review, dedicated payoff enforcement and measured-TTS runtime fitting remain open.
 
 - Script data normalization now has a focused Rust compatibility layer for common Python-produced JSON shapes and missing visual fields; see `rust/PARITY_AUDIT.md` for the remaining format-specific cases.
 
