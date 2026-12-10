@@ -1,24 +1,35 @@
 # Rust migration status
 
-This branch is an isolated Rust rewrite. The Python implementation on `main` remains the source of truth and must not be deleted, bypassed, or replaced until parity is demonstrated subsystem by subsystem.
+This branch is an isolated Rust implementation. The Python application on `main` remains intact and is still the complete reference implementation; this branch must not be treated as full feature parity or replace Python until the remaining compatibility items are closed and runtime-tested.
 
-## Rust implementation available
+## Implemented in Rust
 
-- Async Tokio/Axum engine, bounded job concurrency, persistent SQLite history and restart recovery.
-- Environment-backed configuration with legacy aliases, secret-safe configuration output and Cloudflare image routing.
-- LLM provider registry for OpenAI, Anthropic, Gemini, Cloudflare Workers AI, Groq, APInex, DeepSeek, Mistral, Together, xAI, Ollama, LM Studio and OpenAI-compatible endpoints.
-- Script generation, narration, timing, scene planning, visual routing, FFmpeg rendering, effects, transitions, captions, music and procedural SFX.
-- Studio editing, jobs, ideas, asset browsing, learning notes, approvals, scheduling and clipper workflow.
-- YouTube OAuth, resumable upload, scheduled publishing, captions, analytics and cross-post adapters.
-- Clipper scene-based extraction, optional transcript-aware semantic ranking and synchronized silence removal.
-- CLI commands: `serve`, `doctor`, `config`, `history`, `ideas`, and `version`.
-- Runtime diagnostics for FFmpeg, FFprobe, yt-dlp, Whisper CLI, LLM configuration, history storage and Cloudflare credentials.
-- No GitHub Actions workflows are used. The Python app and its existing entry point on `main` remain untouched.
+- Async Tokio/Axum Studio, persistent SQLite history, bounded jobs, cancellation and restart recovery.
+- Provider adapters for OpenAI, Anthropic, Gemini, Cloudflare Workers AI, Groq, APInex, DeepSeek, Mistral, Together, xAI, Ollama, LM Studio and OpenAI-compatible APIs.
+- Format-aware generation prompts, optional non-blocking Script Doctor, editable script persistence and visual direction.
+- Auto visual routing: stock footage for standard scenes, Cloudflare image generation for complex/graphic scenes, and fallback between routes.
+- FFmpeg video rendering, effects, transitions, music, captions, procedural SFX and timed callouts.
+- Edge TTS, OpenAI TTS, ElevenLabs, system TTS and silent timing tracks; dialogue speaker turns use separate voice synthesis.
+- Pexels, Pixabay and Wikimedia media discovery/download; scene-change clip extraction, optional transcript/LLM semantic ranking and synchronized silence removal.
+- Studio video editing, ideas, learning notes, approvals, scheduling, assets, jobs and diagnostics.
+- YouTube OAuth, resumable upload, captions, scheduled publishing, analytics and independent cross-post adapters.
+- MCP stdio bridge with make, draft, clip, plan, list and upload tools.
+- CLI commands for serve, make, draft, clip, plan, run, upload, auth, stats, providers, voices, doctor, config, history, ideas, MCP and version.
+- No GitHub Actions workflows added. Python `main` remains untouched.
 
-## Known compatibility boundaries
+## Remaining Python parity gaps
 
-The Rust CLI is intentionally additive and does not replace the Python `purffle-shorts` command. Python-only import APIs and MCP stdio tools are not exposed by the Rust binary. Some optional Python integrations and provider-specific behavior may still differ. Face-follow clip framing remains a center-crop fallback; transcript ranking requires an SRT or local Whisper CLI/model plus a configured LLM. Cross-post networks depend on their own provider credentials and account/plan access.
+These are not claimed as implemented:
+
+- Full Python topic-source system: Google Trends, YouTube search suggestions, Reddit, Wikipedia On This Day, RSS feeds, topic files and source weighting.
+- Full multi-language translation/variant pipeline and localized metadata.
+- Complete chat-message, Reddit post-card, emoji-pop, creator-panel and other specialized overlay renderers.
+- Accurate word-level forced alignment, voice cache, full Edge voice catalog and Kokoro/Coqui local TTS adapters.
+- Full face tracking and visual-semantic clip ranking from sampled frames; Rust face mode still falls back to center crop.
+- Full fantasy/character asset library and canonical character collection/reuse controls.
+- Offline demo generation, complete Python CLI flags and all Python import/MCP API surfaces.
+- Complete Python pipeline features such as learned stage timing, adaptive media reuse, all review/SEO/source enrichment and every rendering recovery path.
 
 ## Release gate
 
-Do not make the Rust binary the default command, remove Python, or change the existing Python Studio until the full feature matrix is implemented and checked with local Rust tests, end-to-end tests, Android/Termux builds, and real provider/render smoke tests. Performance claims require benchmarks against the current Python version on the same device and workload. This environment does not have a Rust toolchain, so a cargo build/test result is not claimed.
+Do not make the Rust binary the default command, remove Python, or change the Python Studio until each remaining item is ported or explicitly accepted as out of scope, and local Rust tests, end-to-end tests, Android/Termux builds, and real provider/render/publishing smoke tests pass. Performance claims require same-device benchmarks. This development environment has no Rust toolchain, so no `cargo check`, `cargo test`, or runtime success is claimed.

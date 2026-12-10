@@ -69,6 +69,9 @@ cargo run --release -- serve --host 127.0.0.1 --port 8766
 
 The CLI reads the same environment and `.env` settings as Studio. `config` and `doctor` never print API keys or OAuth tokens. `history` and `ideas` use the same SQLite database as Studio (`DATA_DIR/history.db`, default `.purffle_assets/history.db`). The CLI is additive: the existing Python `purffle-shorts` entry point and `main` branch remain unchanged.
 
+
+The Rust CLI now includes the main operational commands (make, draft, clip, plan, run, upload, auth, stats, providers and voices) in addition to the local diagnostics/history commands. Commands that perform generation or publishing call the running Studio service; they do not create a second engine or a separate OAuth token store.
+
 ## YouTube connection
 
 1. In Google Cloud, enable YouTube Data API v3 and YouTube Analytics API.
