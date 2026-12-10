@@ -1237,9 +1237,18 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
   let semantic_used=semantic.is_some();
   let mut chosen_starts=semantic.unwrap_or_default();
-  let native_moments=if !semantic_used{crate::clip_analysis::rank_native_visual_moments(&native_features,duration,actual,min_seconds,clip_len)}else{Vec::new()};
-  let native_used=!native_moments.is_empty();
-  if native_used{chosen_starts.extend(native_moments.iter().map(|v|v.start));}
+  let native_moments=crate::clip_analysis::rank_native_visual_moments(&native_features,duration,actual,min_seconds,clip_len);
+  let mut native_used=false;
+  if !semantic_used{
+   if !native_moments.is_empty(){chosen_starts.extend(native_moments.iter().map(|v|v.start));native_used=true;}
+  }else if chosen_starts.len()<actual{
+   for moment in &native_moments{
+    if chosen_starts.len()>=actual{break;}
+    if chosen_starts.iter().all(|old|(*old-moment.start).abs()>=clip_len*0.65){
+     chosen_starts.push(moment.start);native_used=true;
+    }
+   }
+  }
   if !semantic_used&&!native_used{
    for index in 0..actual{
     let base=(duration-clip_len).max(0.0)*index as f64/(actual.saturating_sub(1).max(1) as f64);
@@ -1339,7 +1348,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);jobs.fail(id,format!("Could not copy clip into library: {e}"));return;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
-     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),"source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private}});
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),"source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
@@ -1349,7 +1358,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
    }
   }
-  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked_with_silence_scan"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"native_frames_scanned":native_features.len(),"native_context":native_context,"framing":if crop=="face"{if face_tracked>0{"face_tracking_local_opencv"}else{"center_crop_fallback"}}else{crop},"face_tracked_clips":face_tracked,"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else if crop=="face"{"disabled_for_face_tracking_to_keep_tracking_time_aligned"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Face framing follows anonymous local face-centre tracks when OpenCV is installed; otherwise it uses a centre crop. Silence removal is disabled in face mode so the tracking timeline remains synchronized. No upload was attempted."}));
+  jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill_and_silence_scan"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked_with_silence_scan"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"native_frames_scanned":native_features.len(),"native_context":native_context,"framing":if crop=="face"{if face_tracked>0{"face_tracking_local_opencv"}else{"center_crop_fallback"}}else{crop},"face_tracked_clips":face_tracked,"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else if crop=="face"{"disabled_for_face_tracking_to_keep_tracking_time_aligned"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Face framing follows anonymous local face-centre tracks when OpenCV is installed; otherwise it uses a centre crop. Silence removal is disabled in face mode so the tracking timeline remains synchronized. No upload was attempted."}));
  });
  Ok(Json(json!({"job":id})))
 }
