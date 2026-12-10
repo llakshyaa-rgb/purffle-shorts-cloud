@@ -14,6 +14,22 @@ const TOOLS:&str=r#"[
  {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}
 ]"#;
 
+fn tool_definitions()->Value{serde_json::from_str(TOOLS).unwrap_or_else(|_|json!([]))}
+fn is_terminal_job(status:&str)->bool{matches!(status,"done"|"completed"|"succeeded"|"failed"|"cancelled"|"interrupted")}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]fn tool_catalog_is_valid_and_has_all_core_mcp_actions(){
+  let tools=tool_definitions();
+  let names=tools.as_array().unwrap().iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>();
+  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video"]{assert!(names.contains(&required));}
+ }
+ #[test]fn recognizes_the_rust_jobs_done_state(){
+  assert!(is_terminal_job("done"));assert!(is_terminal_job("failed"));assert!(!is_terminal_job("running"));
+ }
+}
+
 pub async fn serve(base_url:String,token:String)->Result<()> {
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
  let stdin=tokio::io::stdin();let mut lines=BufReader::new(stdin).lines();
@@ -39,7 +55,7 @@ async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
  match method{
   "initialize"=>Some(ok(json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"purffle-shorts-rust","version":crate::VERSION},"instructions":"Generate, draft, clip and manage Purffle videos. Publishing is only performed through upload_video when explicitly requested."}))),
   "ping"=>Some(ok(json!({}))),
-  "tools/list"=>Some(ok(json!({"tools":serde_json::from_str::<Value>(TOOLS).unwrap_or_else(|_|json!([]))}))),
+  "tools/list"=>Some(ok(json!({"tools":tool_definitions()}))),
   "tools/call"=>{
    let params=&msg["params"];let name=params["name"].as_str().unwrap_or("");let args=params.get("arguments").cloned().unwrap_or_else(||json!({}));
    match call_tool(client,base,token,name,args).await{
@@ -79,7 +95,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   if !token.is_empty(){req=req.header("X-Studio-Token",token);}
   let response=req.send().await?;let status=response.status();let state:Value=response.json().await.unwrap_or_else(|_|json!({}));
   anyhow::ensure!(status.is_success(),"Could not read Studio job {job}: HTTP {status}");
-  match state["status"].as_str().unwrap_or(""){
+  let job_status=state["status"].as_str().unwrap_or("");\n  match job_status{
    "done"|"completed"|"succeeded"=>return Ok(state.get("result").cloned().unwrap_or(state)),
    "failed"|"cancelled"|"interrupted"=>anyhow::bail!("Studio job {job} {}: {}",state["status"],state["message"].as_str().or(state["error"].as_str()).unwrap_or("no error detail")),
    _=>{}

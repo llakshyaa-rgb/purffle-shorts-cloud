@@ -383,6 +383,24 @@ fn captions_srt(words:&[crate::timing::Word])->String{
  }
  out
 }
+
+fn supplied_script(body:&Value)->Option<Value>{
+ body.get("script").filter(|value|!value.is_null()).cloned()
+}
+
+#[cfg(test)]
+mod supplied_script_tests{
+ use super::*;
+ #[test]fn absent_or_null_script_means_generate_a_new_script(){
+  assert!(supplied_script(&json!({"topic":"cats"})).is_none());
+  assert!(supplied_script(&json!({"topic":"cats","script":null})).is_none());
+ }
+ #[test]fn provided_script_is_preserved(){
+  let script=json!({"title":"Edited","scenes":[{"narration":"Hello"}]});
+  assert_eq!(supplied_script(&json!({"script":script.clone()})),Some(script));
+ }
+}
+
 async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let topic=body.get("topic").or_else(||body.get("prompt")).and_then(Value::as_str).or_else(||body.pointer("/script/title").and_then(Value::as_str)).or_else(||body.pointer("/script/topic").and_then(Value::as_str)).unwrap_or("").trim().to_owned();
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"topic or prompt is required"}))));}
@@ -402,7 +420,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
-   let supplied=body.get("script").filter(|value|!value.is_null()).cloned();
+   let supplied=supplied_script(&body);
    let work=async{
     if let Some(value)=supplied{
      let script:ScriptDocument=serde_json::from_value(value).map_err(|e|anyhow::anyhow!("Edited script is invalid: {e}"))?;
