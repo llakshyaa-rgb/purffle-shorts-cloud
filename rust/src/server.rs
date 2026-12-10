@@ -799,6 +799,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
           let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
+          if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
           notify_event(&config,"rendered",json!({"title":project.script.title,"detail":format!("Video #{video_id} rendered successfully")}));
           let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(upload_state.clone(),video_id).ok()}else{None};
           let mut translation_jobs=Vec::new();
@@ -1126,7 +1127,7 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  body["style"]=json!(style);
  match enqueue_make(State(state.clone()),Json(body)).await{
-  Ok(response)=>{if !pick.key.is_empty(){let _=state.history.mark_topic_used(&pick.key);}Ok(response)},
+  Ok(response)=>Ok(response),
   Err(error)=>Err(error)
  }
 }
