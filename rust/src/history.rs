@@ -189,6 +189,21 @@ fn row_json(row:&rusqlite::Row<'_>)->rusqlite::Result<Value>{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn persists_per_video_privacy_destinations_and_publish_slots(){
+  let p=std::env::temp_dir().join(format!("purffle-publish-fields-{}.db",std::process::id()));
+  let history=History::open(&p).unwrap();
+  let mut fields=Map::new();
+  fields.insert("status".into(),json!("rendered"));
+  fields.insert("privacy".into(),json!("unlisted"));
+  fields.insert("publish_to".into(),json!(["youtube","instagram"]));
+  fields.insert("publish_times".into(),json!(["09:00","18:30"]));
+  let id=history.add_video(&fields).unwrap();
+  let row=history.get_video(id).unwrap().unwrap();
+  assert_eq!(row["privacy"],"unlisted");
+  assert_eq!(row["publish_to"],r#"["youtube","instagram"]"#);
+  assert_eq!(row["publish_times"],r#"["09:00","18:30"]"#);
+  drop(history);let _=std::fs::remove_file(&p);let _=std::fs::remove_file(p.with_extension("db-wal"));let _=std::fs::remove_file(p.with_extension("db-shm"));
+ }
  #[test]fn opens_and_persists_full_history_schema(){
   let p=std::env::temp_dir().join(format!("purffle-history-{}.db",std::process::id()));
   let h=History::open(&p).unwrap();let id=h.add_idea("test idea","story","notes").unwrap();
