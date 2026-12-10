@@ -107,8 +107,14 @@ impl SpeechEngine {
         let wav=path.with_extension("wav");
         let model=self.config.string("TTS_MODEL").unwrap_or("");
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
+        let model_cache=self.config.cache_dir.join("models");
+        fs::create_dir_all(&model_cache).await?;
+        let cache_path=model_cache.display().to_string();
         let script=if engine=="kokoro" {
-            r#"import sys,numpy as np,wave
+            r#"import sys,os,numpy as np,wave
+engine,text,voice,language,rate,out,cache=sys.argv[1:]
+os.environ.setdefault("HF_HOME",cache+"/huggingface")
+os.environ.setdefault("TORCH_HOME",cache+"/torch")
 from kokoro import KPipeline
 engine,text,voice,language,rate,out=sys.argv[1:]
 codes={"en":"a","es":"e","fr":"f","hi":"h","it":"i","pt":"p","ja":"j","zh":"z"}
@@ -125,9 +131,11 @@ with wave.open(out,"wb") as f:
  f.setnchannels(1);f.setsampwidth(2);f.setframerate(24000);f.writeframes(pcm.tobytes())
 "#
         } else {
-            r#"import sys
+            r#"import sys,os
+engine,text,voice,language,rate,model,out,cache=sys.argv[1:]
+os.environ.setdefault("TTS_HOME",cache+"/coqui")
+os.environ.setdefault("TORCH_HOME",cache+"/torch")
 from TTS.api import TTS
-engine,text,voice,language,rate,model,out=sys.argv[1:]
 model=model or ("tts_models/en/ljspeech/vits" if language.startswith("en") else "tts_models/multilingual/multi-dataset/xtts_v2")
 tts=TTS(model_name=model)
 kwargs={"text":text,"file_path":out}
@@ -136,7 +144,7 @@ tts.tts_to_file(**kwargs)
 "#
         };
         let wav_path=wav.display().to_string();
-        let args:Vec<String>=if engine=="kokoro"{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),wav_path]}else{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),model.to_owned(),wav_path]};
+        let args:Vec<String>=if engine=="kokoro"{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),wav_path,cache_path]}else{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),model.to_owned(),wav_path,cache_path]};
         let mut last_error=String::new();
         for executable in ["python3","python"] {
             match Command::new(executable).arg("-c").arg(script).args(&args).output().await {
