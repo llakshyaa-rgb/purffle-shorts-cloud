@@ -61,8 +61,18 @@ impl GenerationEngine {
         let seconds = request.target_seconds.unwrap_or_else(|| self.config.number("TARGET_SECONDS").unwrap_or(40.0) as u32).clamp(15, 900);
         let language = if request.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en") } else { &request.language };
         let style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
+        let style_guidance = style_guidance(style);
         let system = format!(
-            "You are Purffle's senior short-form and long-form video writer, story editor, and visual director.              Create a complete production-ready video script in {language}, style {style}, target duration {seconds} seconds.              Output ONLY valid JSON with keys title, topic, style, language, description, hashtags (array), tags (array), scenes (array).              Every scene must have narration, dialogue, speaker, search_query, visual_prompt, duration.              Create a strong opening hook, escalating story beats, varied visual direction, natural transitions, and a satisfying payoff.              Visual prompts must describe a concrete filmable image, avoid text in image, and maintain a consistent recurring character when relevant.              Allocate durations that add up close to the target. Never return markdown fences."
+            "You are Purffle's senior short-form and long-form video writer, story editor, and visual director. \
+             Create a complete production-ready video script in {language}, style {style}, target duration {seconds} seconds. \
+             FORMAT RULES: {style_guidance} \
+             Output ONLY valid JSON with keys title, topic, style, language, description, hashtags (array), tags (array), scenes (array). \
+             Every scene must have narration, dialogue, speaker, search_query, visual_prompt, duration. \
+             For dialogue, fantasy and chat formats, preserve distinct speaker turns in dialogue/speaker fields and do not flatten all characters into one narrator. \
+             For factual formats, never invent statistics, studies, quotations or sources; qualify uncertain claims. For news, avoid presenting stale information as current. \
+             Create a strong opening hook, escalating story beats, varied visual direction, natural transitions, and a satisfying payoff. \
+             Visual prompts must describe a concrete filmable image, avoid text in image, and maintain a consistent recurring character when relevant. \
+             Allocate durations that add up close to the target. Never return markdown fences."
         );
         let messages = [
             ChatMessage { role: "system".into(), content: system },
@@ -70,7 +80,42 @@ impl GenerationEngine {
         ];
         let raw = self.llm.complete(&provider, &messages, self.config.number("LLM_TEMPERATURE").unwrap_or(0.85) as f32, 6000).await?;
         let cleaned = strip_fence(&raw);
-        let script = ScriptDocument::from_json(&cleaned).context("AI script was not valid Purffle scene JSON")?;
+        let mut script = ScriptDocument::from_json(&cleaned).context("AI script was not valid Purffle scene JSON")?;
+
+        // Script Doctor is deliberately non-blocking: a provider/review failure never
+        // turns a usable first draft into a failed generation job.
+        let review_mode = self.config.string("SCRIPT_REVIEW").unwrap_or("rewrite").to_ascii_lowercase();
+        if review_mode != "off" {
+            let review_system = "You are Script Doctor. Evaluate the supplied video script on hook, curiosity, pacing, specificity, payoff and factual accuracy. Return ONLY JSON: {draft_score:0-100, feedback:[short strings], rewrite_score:0-100, rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. The rewrite must preserve the requested format and language, fix only real weaknesses, keep the target duration, and never invent facts. If no meaningful improvement is possible, set rewrite to null. Scores must reflect the actual supplied and rewritten scripts.";
+            let review_messages = [
+                ChatMessage { role: "system".into(), content: review_system.into() },
+                ChatMessage { role: "user".into(), content: format!(
+                    "Requested format: {style}. Target duration: {seconds} seconds. Evaluate this script:\n{}",
+                    serde_json::to_string(&script)?
+                ) },
+            ];
+            match self.llm.complete(&provider, &review_messages, 0.25, 6500).await {
+                Ok(review_raw) => {
+                    let review_clean = strip_fence(&review_raw);
+                    if let Ok(review) = serde_json::from_str::<Value>(&review_clean) {
+                        let draft_score = review["draft_score"].as_u64().unwrap_or(0).min(100);
+                        let rewrite_score = review["rewrite_score"].as_u64().unwrap_or(0).min(100);
+                        if review_mode == "rewrite" && rewrite_score >= draft_score && !review["rewrite"].is_null() {
+                            if let Ok(candidate) = serde_json::from_value::<ScriptDocument>(review["rewrite"].clone()) {
+                                if candidate.validate().is_ok() && candidate.scenes.len() <= 1000 {
+                                    script = candidate;
+                                }
+                            }
+                        }
+                        script.extra.insert("script_doctor".into(), json!({
+                            "draft_score":draft_score,"rewrite_score":rewrite_score,
+                            "feedback":review["feedback"],"rewrite_kept":review_mode=="rewrite" && rewrite_score>=draft_score && !review["rewrite"].is_null()
+                        }));
+                    }
+                }
+                Err(error) => tracing::warn!("Script Doctor unavailable; keeping original draft: {error:#}"),
+            }
+        }
         self.prepare_project(script, request.generate_visuals).await
     }
 
@@ -128,6 +173,31 @@ impl GenerationEngine {
     }
 }
 
+
+fn style_guidance(style: &str) -> &'static str {
+    match style.to_ascii_lowercase().as_str() {
+        "fantasy" => "Original cinematic fantasy mini-movie told through character dialogue only: no narrator or voice-over; small recurring cast, distinct voices, visible actions, emotional arc, magical stakes and satisfying payoff. Entirely original world and characters; do not imitate franchises.",
+        "gaming" => "Game-native content about the exact named game and mode: gameplay, challenge, mechanics, strategy or lore. Separate canon from theory; do not substitute generic real-world facts.",
+        "facts" => "A focused collection of genuinely surprising, defensible facts about one subject. Do not force unrelated trivia.",
+        "story" => "A tight true story with a curiosity hook, rising tension, concrete details and satisfying payoff. Do not fabricate real-world events.",
+        "listicle" => "A themed top-three countdown with distinct entries, escalating interest and a strong final entry.",
+        "myth" => "Investigate one common belief and explain what reliable evidence actually supports; avoid false balance.",
+        "quiz" => "Open with a clear intriguing question, leave a beat for the viewer to think, then reveal and explain the answer.",
+        "motivational" => "A grounded micro-story about effort, a difficult choice or comeback; end with a memorable but non-generic takeaway.",
+        "news" => "A neutral, time-aware explanation of a current story: what happened, why it matters and what is known next. Never invent recency.",
+        "explainer" => "Explain one interesting idea with a vivid analogy, concrete example and clear progression.",
+        "dialogue" => "A natural back-and-forth between two distinct people. Preserve speaker turns; do not collapse it into narration.",
+        "chat" => "A believable real-time text-message story between A and B, with natural short messages, escalating stakes and a satisfying ending.",
+        "reddit" => "A first-person community-style story with a specific dilemma, escalating events and a satisfying update; clearly label fiction when invented.",
+        "mystery" => "A compelling mystery with concrete clues, plausible explanations and a fair reveal; distinguish documented cases from fiction.",
+        "comedy" => "An original relatable setup with escalating complications, specific character behavior and a natural punchline.",
+        "whatif" => "A clearly labelled hypothetical explored step by step with internally consistent consequences and a surprising payoff.",
+        "adventure" => "An original adventure with a protagonist, goal, obstacles, consequential choices, vivid action and complete payoff.",
+        "longform" => "A fully developed horizontal long-form video at the requested runtime, with substantial chapters, examples, progression and conclusion; never pad or repeat.",
+        _ => "Hybrid/default: choose the single strongest editorial approach for this topic. Use one consistent narrator. Facts are optional and must not be forced. Do not turn the default format into character dialogue, a chat story or a fantasy film unless explicitly selected."
+    }
+}
+
 fn strip_fence(input: &str) -> String {
     let trimmed = input.trim();
     let body = trimmed.strip_prefix("```json").or_else(|| trimmed.strip_prefix("```")).unwrap_or(trimmed);
@@ -154,7 +224,7 @@ mod tests {
     #[test] fn removes_json_fences() {
         assert_eq!(strip_fence("```json\n{\"x\":1}\n```"), "{\"x\":1}");
     }
-    #[test] fn detects_raw_png() {
+    #[test] fn style_modes_are_distinct() {\n        assert!(style_guidance("fantasy").contains("no narrator"));\n        assert!(style_guidance("gaming").contains("exact named game"));\n        assert!(style_guidance("auto").contains("one consistent narrator"));\n    }\n    #[test] fn detects_raw_png() {
         assert!(decode_cloudflare_image(b"\x89PNG\r\n\x1a\n").is_ok());
     }
 }
