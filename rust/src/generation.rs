@@ -434,6 +434,20 @@ fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
  if evidence.is_empty(){return 0.5;}
  subject.intersection(&evidence).count() as f64/subject.len() as f64
 }
+fn directed_stock_query(prompt:&str)->String{
+ let mut clean=prompt.trim().to_owned();
+ for marker in ["DIAGRAM / EXPLANATORY GRAPHIC:","ORIGINAL DRAWN ILLUSTRATION:","SYMBOLIC VISUAL METAPHOR:","REAL-WORLD DOCUMENTARY FOOTAGE:","REALISTIC EDITORIAL PHOTOGRAPH:","FANTASY CINEMATIC FOOTAGE:","GAMEPLAY NATIVE FOOTAGE:"]{
+  if clean.to_ascii_uppercase().starts_with(marker){clean=clean[marker.len()..].trim().to_owned();break;}
+ }
+ if let Some(i)=clean.to_ascii_uppercase().find("REUSABLE CHARACTER:"){clean.truncate(i);}
+ if clean.to_ascii_uppercase().starts_with("OPENING HOOK FRAME:"){
+  if let Some(i)=clean.find(". "){clean=clean[i+2..].to_owned();}
+ }
+ let stop=["cinematic","documentary","style","real","world","realistic","editorial","photograph","portrait","vertical","framing","no","text","letters","watermark","clear","specific","visible","action","lighting","composition","illustration","footage","photography","high","detail","detailed","dramatic","shot","showing","camera","angle"];
+ let words=clean.split(|c:char|!c.is_alphanumeric()&&c!='-'&&c!='\'')
+  .filter(|w|w.chars().count()>1&&!stop.contains(&w.to_ascii_lowercase().as_str())).take(9).collect::<Vec<_>>();
+ if words.len()>=2{words.join(" ")}else{String::new()}
+}
 fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,prompt:&str)->bool{
  let tags=stock_terms(&format!("{} {}",item.title,item.attribution));
  if tags.is_empty(){return false;}
@@ -460,9 +474,9 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             "commons"|"wikimedia"=>Some("commons".to_owned()),_=>None
         }).collect::<Vec<_>>();
         let mut queries=Vec::new();
-        for value in [search_query,prompt]{
-            let clean=value.split_whitespace().filter(|w|w.chars().count()>2)
-                .take(if value==search_query{7}else{5}).collect::<Vec<_>>().join(" ");
+        let directed=directed_stock_query(prompt);
+        for (value,limit) in [(directed.as_str(),9usize),(search_query,7usize),(prompt,5usize)]{
+            let clean=value.split_whitespace().filter(|w|w.chars().count()>2).take(limit).collect::<Vec<_>>().join(" ");
             if !clean.is_empty()&&!queries.iter().any(|q:&String|q.eq_ignore_ascii_case(&clean)){queries.push(clean);}
         }
         if queries.is_empty(){anyhow::bail!("no usable search phrase for stock footage");}
@@ -473,7 +487,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
                 for (rank,item) in results.into_iter().enumerate(){
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
-                    if !strong_stock_match(&item,search_query,prompt,prompt){continue;}
+                    if !strong_stock_match(&item,search_query,&directed,prompt){continue;}
                     let relevance=stock_relevance(&item,search_query);
                     let ratio=if item.width>0&&item.height>0{item.width as f64/item.height as f64}else{0.0};
                     let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
