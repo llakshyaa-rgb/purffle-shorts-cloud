@@ -81,3 +81,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Creator learning now includes saved visual search queries and image prompts alongside hooks, endings, style/topic/hour medians and score calibration.
 - Chat video sound design places a pop at each message beat rather than using scene-transition effects.
 - The expanded module-by-module source comparison and remaining parity gaps are maintained in `rust/PARITY_AUDIT.md`.
+
+- Cross-posting now removes #shorts case-insensitively, enforces per-network caption limits by Unicode character count, forwards Instagram cover offsets, converts scheduled relay timestamps to UTC, mirrors Python's immediate-post behaviour for direct Instagram Reels when a schedule is supplied, and preserves per-network relay failure outcomes with clearer HTTP hints.
