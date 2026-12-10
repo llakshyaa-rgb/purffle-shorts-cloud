@@ -1407,3 +1407,27 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     axum::serve(listener,app).await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod caption_format_tests {
+    use super::*;
+    #[test]
+    fn ass_timestamp_uses_centisecond_precision() {
+        assert_eq!(ass_timestamp(61.239), "0:01:01.24");
+        assert_eq!(ass_timestamp(-2.0), "0:00:00.00");
+    }
+    #[test]
+    fn ass_escape_prevents_override_tag_injection() {
+        assert_eq!(ass_escape("safe {\\\\an8}\\ntext"), "safe \\\\{\\\\an8\\\\} text");
+    }
+    #[test]
+    fn srt_sidecar_keeps_word_order() {
+        let words = vec![
+            crate::timing::Word::new("First", 0.0, 0.3),
+            crate::timing::Word::new("second.", 0.3, 0.8),
+        ];
+        let srt = captions_srt(&words, 2);
+        assert!(srt.contains("First second."));
+        assert!(srt.contains("00:00:00,000 --> 00:00:00,800"));
+    }
+}
