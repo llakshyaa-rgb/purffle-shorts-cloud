@@ -634,6 +634,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
   }
  }
  if topic.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"No topic was available. Add a niche or a topic to the queue."}))));}
+ if state.config.boolean("LEARN_FROM_STATS"){
+  let report=state.history.get_meta("learning_report").ok().flatten().unwrap_or_default();
+  let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
+  let learning=[report.trim(),notes.trim()].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("\n\n");
+  if !learning.is_empty(){topic.push_str("\n\nCreator learning snapshot (use as guidance, never invent performance claims): ");topic.push_str(&learning.chars().take(5000).collect::<String>());}
+ }
  if let Some(brief)=body.get("creative_brief").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic.push_str("\n\nCreator's creative direction (follow this while preserving factual accuracy): ");
   topic.push_str(&brief.chars().take(1200).collect::<String>());
