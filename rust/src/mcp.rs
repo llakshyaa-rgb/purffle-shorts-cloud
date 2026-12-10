@@ -98,6 +98,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "auth_status"=>("GET","/api/youtube/auth".to_owned(),Value::Null),
   "info"=>("GET","/api/info".to_owned(),Value::Null),
   "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
+  "list_videos"=>("GET","/api/videos".to_owned(),json!({})),
   "make_next"=>("POST","/api/make-next".to_owned(),json!({"upload":args["upload"]})),
   "job_status"=>("GET",format!("/api/jobs/{}",args["id"].as_i64().context("id is required")?),json!({})),
   "upload_video"=>("POST",format!("/api/upload/{}",args["id"].as_i64().context("id is required")?),json!({})),
