@@ -1249,22 +1249,24 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  if body.get("topic").and_then(Value::as_str).is_some_and(|v|!v.trim().is_empty()){
   return enqueue_make(State(state.clone()),Json(body)).await;
  }
- let idea=state.history.take_next_idea().map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
- if let Some(idea)=idea {
-  body["_idea_id"]=json!(idea.id);
-  body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
-  body["style"]=json!(if idea.style.is_empty(){"auto"}else{&idea.style});
-  return match enqueue_make(State(state.clone()),Json(body)).await{
-   Ok(v)=>Ok(v),
-   Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
-  };
+ let source_override=body.get("source").and_then(Value::as_str);
+ if source_override.is_none()||source_override==Some("queue"){
+  let idea=state.history.take_next_idea().map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+  if let Some(idea)=idea {
+   body["_idea_id"]=json!(idea.id);
+   body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
+   body["style"]=json!(if idea.style.is_empty(){state.config.string("STYLE").unwrap_or("auto")}else{&idea.style});
+   return match enqueue_make(State(state.clone()),Json(body)).await{
+    Ok(v)=>Ok(v),
+    Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
+   };
+  }
  }
  // Use Python's weighted, deduplicated topic source rotation when the idea queue is empty.
  let mut topic_config=(*state.config).clone();
  if let Some(niche)=body.get("niche").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic_config.settings.insert("NICHES".into(),json!([niche]));
  }
- let source_override=body.get("source").and_then(Value::as_str);
  let pick=crate::topic::pick_from(&topic_config,&state.history,source_override).await;
  body["topic"]=json!(pick.subject);
  body["_topic_source"]=json!(pick.source);
