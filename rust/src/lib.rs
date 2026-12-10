@@ -23,6 +23,7 @@ pub mod providers;
 pub mod render;
 pub mod seo;
 pub mod server;
+pub mod script_doctor;
 pub mod sfx;
 pub mod story;
 pub mod timing;
