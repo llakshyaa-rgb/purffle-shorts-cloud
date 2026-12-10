@@ -241,7 +241,7 @@ impl GenerationEngine {
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
         let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
         anyhow::ensure!(allow_stock||allow_cloudflare||allow_ai,
-            "No supported remote visual source is enabled. Select cloudflare, openai, pollinations, vivago, pexels, pixabay or commons.");
+            "No supported remote visual source is enabled. Select cloudflare, openai, pollinations, pexels, pixabay or commons.");
         // An empty source list retains automatic stock-vs-FLUX routing. An explicit list
         // is authoritative: attempt providers in the exact priority order chosen by Studio.
         if sources.is_empty(){
