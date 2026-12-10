@@ -59,7 +59,24 @@ fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"very
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
-fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
+fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\\'',"\\'").replace('%',"\\%").replace('\\n',"\\\\n")}
+fn wrap_overlay_text(input:&str,max_chars:usize)->String{
+ let limit=max_chars.max(8);let mut output=Vec::<String>::new();
+ for paragraph in input.lines(){
+  let mut line=String::new();
+  for word in paragraph.split_whitespace(){
+   if word.chars().count()>limit{
+    if !line.is_empty(){output.push(std::mem::take(&mut line));}
+    let chars=word.chars().collect::<Vec<_>>();
+    for chunk in chars.chunks(limit){output.push(chunk.iter().collect());}
+   }else if line.is_empty(){line.push_str(word);}
+   else if line.chars().count()+1+word.chars().count()<=limit{line.push(' ');line.push_str(word);}
+   else{output.push(std::mem::take(&mut line));line.push_str(word);}
+  }
+  if !line.is_empty(){output.push(line);}
+ }
+ output.join("\\\\n")
+}
 fn grade(name:&str)->&'static str{match name.to_ascii_lowercase().as_str(){
  "vivid"=>"eq=contrast=1.06:saturation=1.20",
  "cinematic"=>"eq=contrast=1.08:saturation=0.90:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=PI/5",
@@ -184,7 +201,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    f.push(format!("[{last}]subtitles='{}'[vcap]",esc_filter(p)));last="vcap".into();
  }
  if let Some(title)=request.title.as_ref().filter(|s|!s.trim().is_empty()){
-   f.push(format!("[{last}]{}[vtitle]",drawtext(title,"h*0.10",request.height/22)));last="vtitle".into();
+   f.push(format!("[{last}]{}[vtitle]",drawtext(&wrap_overlay_text(title,38),"h*0.10",request.height/22)));last="vtitle".into();
  }
  if let Some(wm)=request.watermark.as_ref().filter(|s|!s.trim().is_empty()){
    f.push(format!("[{last}]{}[vwm]",drawtext(wm,"h-th-40",request.height/36)));last="vwm".into();
@@ -228,9 +245,10 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     _=>{}
    }
    let alpha=format!("min(1\\,max(0\\,(t-{start:.3})/0.14))*min(1\\,max(0\\,({end:.3}-t)/0.12))");
-   let text=if item.text.trim().is_empty(){item.kind.as_str()}else{item.text.as_str()};
+   let raw_text=if item.text.trim().is_empty(){item.kind.as_str()}else{item.text.as_str()};
+   let text=wrap_overlay_text(raw_text,if matches!(kind.as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"){42}else{30});
    let label=if kind=="number_badge"||kind=="badge"{
-    format!("drawbox=x={x}:y={y}:w=w*0.20:h=h*0.09:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.018:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
+    format!("drawbox=x={x}:y={y}:w=w*0.20:h=h*0.09:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.018:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else if kind=="chat"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.13:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
@@ -239,10 +257,11 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{alpha}':box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text),if kind=="emoji"{format!("{size}*(0.55+0.45*{entrance})")}else{size.to_string()})
    };
    f.push(format!("[{last}]{label}[vextra{index}]"));last=format!("vextra{index}");
-   let secondary=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
+   let secondary_raw=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
+   let secondary=wrap_overlay_text(secondary_raw,46);
    if !secondary.trim().is_empty()&&!matches!(kind.as_str(),"emoji"|"number_badge"|"badge"){
     let second_y=if kind=="chat"{"h*0.74"}else if kind=="reddit"||kind=="post_card"{"h*0.25"}else{"h*0.76"};
-    f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor={accent}:boxborderw=18:x=w*0.08:y={second_y}:enable='between(t\\,{start:.3}\\,{end:.3})'[vextra{index}b]",esc_filter(secondary),request.height/42));
+    f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor={accent}:boxborderw=18:x=w*0.08:y={second_y}:enable='between(t\\,{start:.3}\\,{end:.3})'[vextra{index}b]",esc_filter(&secondary),request.height/42));
     last=format!("vextra{index}b");
    }
  }
@@ -299,6 +318,15 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes,background_path:background.as_ref().map(|p|p.display().to_string())})
 }
 
+#[cfg(test)]
+mod overlay_wrap_tests {
+ use super::*;
+ #[test] fn overlay_text_wraps_without_losing_words(){
+  let wrapped=wrap_overlay_text("A fairly long overlay message that should wrap cleanly",18);
+  assert!(wrapped.contains("\\\\n"));
+  assert_eq!(wrapped.replace("\\\\n"," ").split_whitespace().collect::<Vec<_>>().join(" "),"A fairly long overlay message that should wrap cleanly");
+ }
+}
 #[cfg(test)]
 mod tests {
  use super::*;
