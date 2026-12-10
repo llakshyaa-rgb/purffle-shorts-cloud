@@ -330,23 +330,43 @@ asyncio.run(main())"#;
 async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineConfig)->Option<Vec<Word>> {
     let mode=config.string("ALIGN").unwrap_or("auto").to_ascii_lowercase();
     if matches!(mode.as_str(),"none"|"off"|"false"|"0"){return None;}
+    if mode=="openai" {
+        let key=config.string("OPENAI_API_KEY").filter(|v|!v.trim().is_empty())?;
+        let bytes=fs::read(path).await.ok()?;
+        if bytes.len()>24*1024*1024{return None;}
+        let part=reqwest::multipart::Part::bytes(bytes).file_name("voice.mp3").mime_str("audio/mpeg").ok()?;
+        let form=reqwest::multipart::Form::new().text("model","whisper-1")
+            .text("response_format","verbose_json")
+            .text("language",language.split('-').next().unwrap_or(language).to_owned())
+            .text("timestamp_granularities[]","word").part("file",part);
+        let client=Client::builder().timeout(Duration::from_secs(180)).build().ok()?;
+        let response=client.post("https://api.openai.com/v1/audio/transcriptions")
+            .bearer_auth(key).multipart(form).send().await.ok()?;
+        if !response.status().is_success(){return None;}
+        let value=response.json::<serde_json::Value>().await.ok()?;
+        let words=value.get("words")?.as_array()?.iter().filter_map(|item|{
+            let word=item.get("word")?.as_str()?.trim();
+            let start=item.get("start")?.as_f64()?;
+            let end=item.get("end")?.as_f64()?;
+            if word.is_empty()||end<=start{None}else{Some(Word::new(word,start,end))}
+        }).collect::<Vec<_>>();
+        return if words.is_empty(){None}else{Some(words)};
+    }
     let configured=config.string("WHISPER_MODEL").unwrap_or("auto");
     let model=if configured=="auto"{"small"}else{configured};
     let local_model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty()).unwrap_or("");
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
-    // Match Python's alignment preference: faster-whisper with word timestamps first,
-    // then whisper_timestamped when a local OpenAI-Whisper model was explicitly supplied.
-    // faster-whisper manages its normal model cache and downloads the selected model
-    // on first use, just as the Python implementation does.
     let script=r#"import json,sys
-audio,model,language,prompt,local_model=sys.argv[1:]
+audio,model,language,prompt,local_model,mode=sys.argv[1:]
 language=language.split("-")[0] or None
 words=[]
 try:
  from faster_whisper import WhisperModel
  import ctranslate2
  cuda=ctranslate2.get_cuda_device_count()>0
- name=model
+ if mode=="auto" and not cuda:
+  print("[]"); raise SystemExit(0)
+ name=model if mode=="faster-whisper" else ("large-v3-turbo" if cuda and model=="small" else model)
  m=WhisperModel(name,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8")
  segments,_=m.transcribe(audio,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
  for seg in segments:
@@ -354,7 +374,9 @@ try:
    value=(item.word or "").strip()
    start=float(item.start); end=float(item.end)
    if value and end>start: words.append({"text":value,"start":start,"end":end,"speaker":"A"})
-except Exception as first_error:
+except SystemExit:
+ raise
+except Exception:
  if local_model:
   try:
    import whisper,whisper_timestamped
@@ -370,17 +392,17 @@ except Exception as first_error:
 print(json.dumps(words,ensure_ascii=False))
 "#;
     let run=async{
-        let mut last=None;
+        let mut missing=std::collections::HashSet::new();
         for executable in [python.as_str(),"python"]{
-            if last.as_deref()==Some(executable){continue;}
+            if !missing.insert(executable){continue;}
             match Command::new(executable).arg("-c").arg(script).arg(path).arg(model)
-                .arg(language).arg(text).arg(local_model).output().await{
+                .arg(language).arg(text).arg(local_model).arg(&mode).output().await{
                 Ok(output)=>{
                     if !output.status.success(){return None;}
                     let words=serde_json::from_slice::<Vec<Word>>(&output.stdout).ok()?;
                     return if words.is_empty(){None}else{Some(words)};
                 }
-                Err(_)=>last=Some(executable.to_owned()),
+                Err(_)=>continue,
             }
         }
         None
