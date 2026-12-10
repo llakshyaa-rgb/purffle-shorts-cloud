@@ -484,7 +484,7 @@ fn background_options(config:&EngineConfig)->Vec<Value>{
 }
 async fn provider_list(State(state):State<AppState>)->Json<Value>{
  let ready=providers::available_provider_names();
- let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"ready":ready.iter().any(|v|v.as_str()==p.name)||p.local})).collect::<Vec<_>>();
+ let presets=providers::PRESETS.iter().map(|p|json!({"name":p.name,"label":p.label,"ready":ready.contains(&p.name)||p.local})).collect::<Vec<_>>();
  let styles=json!({
   "auto":"Hybrid · choose the strongest editorial approach","fantasy":"Character Film · cinematic multi-character story",
   "facts":"Verified facts","gaming":"Game-native story or explainer","story":"True story","listicle":"Top-three countdown",
