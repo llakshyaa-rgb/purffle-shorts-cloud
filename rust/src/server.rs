@@ -851,7 +851,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
          let at=start+0.35;
          if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
           let emoji_image=cached_twemoji(&config,emoji).await;
-          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji.into(),secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),emoji_image});
+          overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji.into(),secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image});
          }
         }
         start+=scene.duration.unwrap_or(4.0);
