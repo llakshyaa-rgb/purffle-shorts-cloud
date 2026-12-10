@@ -22,6 +22,7 @@ pub struct RenderOverlay {
  #[serde(default)] pub position:String,
  #[serde(default)] pub accent:String,
  #[serde(default)] pub animation:String,
+ #[serde(default)] pub messages:Vec<String>,
 }
 #[derive(Clone,Debug,Deserialize)]
 pub struct RenderRequest {
@@ -344,8 +345,8 @@ mod tests {
  use super::*;
 
  #[test] fn overlay_schema_accepts_timed_chat_cards(){
-  let item:RenderOverlay=serde_json::from_value(serde_json::json!({"kind":"chat","text":"Hello","secondary":"Reply","start":2.0,"duration":3.0,"animation":"pop"})).unwrap();
-  assert_eq!(item.kind,"chat");assert_eq!(item.start,2.0);assert_eq!(item.animation,"pop");
+  let item:RenderOverlay=serde_json::from_value(serde_json::json!({"kind":"chat","text":"Hello","secondary":"Reply","start":2.0,"duration":3.0,"animation":"pop","messages":["Hello","Hi there"]})).unwrap();
+  assert_eq!(item.kind,"chat");assert_eq!(item.start,2.0);assert_eq!(item.animation,"pop");assert_eq!(item.messages.len(),2);
  }
  #[test] fn overlay_text_escapes_filter_delimiters(){
   let escaped=esc_filter("a,b:c");
