@@ -106,7 +106,7 @@ impl GenerationEngine {
             ChatMessage { role: "system".into(), content: system },
             ChatMessage { role: "user".into(), content: user_prompt },
         ];
-        let raw = self.llm.complete(&provider, &messages, self.config.number("LLM_TEMPERATURE").unwrap_or(0.85) as f32, 6000).await?;
+        let raw = self.llm.complete_with_fallback(&provider_config, &provider, &messages, self.config.number("LLM_TEMPERATURE").unwrap_or(0.85) as f32, 6000).await?;
         let cleaned = strip_fence(&raw);
         let mut script = ScriptDocument::from_json(&cleaned).context("AI script was not valid Purffle scene JSON")?;
 
@@ -122,7 +122,7 @@ impl GenerationEngine {
                     serde_json::to_string(&script)?
                 ) },
             ];
-            match self.llm.complete(&provider, &review_messages, 0.25, 6500).await {
+            match self.llm.complete_with_fallback(&provider_config, &provider, &review_messages, 0.25, 6500).await {
                 Ok(review_raw) => {
                     let review_clean = strip_fence(&review_raw);
                     if let Ok(review) = serde_json::from_str::<Value>(&review_clean) {
@@ -154,7 +154,7 @@ impl GenerationEngine {
                 localize.join(", "),serde_json::to_string(&script.title)?,serde_json::to_string(&script.description)?);
             let messages=[ChatMessage{role:"system".into(),content:"You are a native-level YouTube metadata localizer. Return valid JSON only.".into()},
                 ChatMessage{role:"user".into(),content:prompt}];
-            match self.llm.complete(&provider,&messages,0.25,1800).await{
+            match self.llm.complete_with_fallback(&provider_config,&provider,&messages,0.25,1800).await{
                 Ok(raw)=>{if let Ok(value)=serde_json::from_str::<Value>(&strip_fence(&raw)){
                     if let Some(items)=value["items"].as_array(){
                         let clean=items.iter().filter_map(|item|{
