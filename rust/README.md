@@ -37,9 +37,11 @@ purffle-engine run --count 3
 - Auto Creator topic discovery uses `TOPIC_SOURCES` weights and supports niche, `topics.txt`, Google Trends, Wikipedia On This Day, Reddit TIL, RSS feeds and YouTube search suggestions. Failed/empty sources fall back to a fresh niche.
 - `make --url URL` and `make --from-file PATH` can create a video from an article or local document; the same inputs are accepted by `draft`.
 - `LOCALIZE_METADATA=fr,es,...` optionally generates localized YouTube title/description metadata. Full translated video variants are not yet implemented.
-- `VOICE_CACHE=true` enables a persistent text/voice/model keyed narration cache. Kokoro and Coqui can use their Python packages if installed; Rust does not download model weights.
+- `VOICE_CACHE=true` enables a persistent text/voice/model keyed narration cache. Edge TTS uses exact word-boundary events when the `edge-tts` Python package is installed, and `/api/voices` exposes its full installed catalog; otherwise it falls back to CLI synthesis and estimated timings. Kokoro and Coqui can use their Python packages if installed; Rust does not download model weights.
+- `OFFLINE=true` enables a no-network, clearly labelled structural demo script. It intentionally contains placeholder narration, makes no researched factual claims, and is not publishing-eligible.
 - Dark & Mature Themes videos are private-only. They cannot be approved, scheduled, uploaded or cross-posted.
 - Sparse optional script `overlays` can request timed callout, chat, Reddit, creator-panel, number-badge and emoji treatments. They are FFmpeg primitives, not pixel-identical replicas of the Python Pillow overlays.
+- Fantasy generation now receives a deterministic per-topic film recipe (look, world, lighting, creature treatment, story engine and shot grammar) with strict cast/wardrobe/asset continuity rules.
 
 ## MCP server (Claude Desktop, Claude Code, Cursor)
 
