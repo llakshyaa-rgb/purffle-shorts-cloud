@@ -402,7 +402,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    jobs.update(id,"running",5,"writing_script","Writing the script");
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"};
-   let supplied=body.get("script").cloned();
+   let supplied=body.get("script").filter(|value|!value.is_null()).cloned();
    let work=async{
     if let Some(value)=supplied{
      let script:ScriptDocument=serde_json::from_value(value).map_err(|e|anyhow::anyhow!("Edited script is invalid: {e}"))?;

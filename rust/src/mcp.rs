@@ -69,7 +69,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
  else{req=req.json(&body);}
  let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
  anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
- if name=="list_videos"||name=="upload_video"{return Ok(data);}
+ if name=="list_videos"{return Ok(data);}
  let job=data["job"].as_u64().context("Studio did not return a job ID")?;
  let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(1800);
  loop{
@@ -80,8 +80,8 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   let response=req.send().await?;let status=response.status();let state:Value=response.json().await.unwrap_or_else(|_|json!({}));
   anyhow::ensure!(status.is_success(),"Could not read Studio job {job}: HTTP {status}");
   match state["status"].as_str().unwrap_or(""){
-   "completed"|"succeeded"=>return Ok(state.get("result").cloned().unwrap_or(state)),
-   "failed"|"cancelled"|"interrupted"=>anyhow::bail!("Studio job {job} {}: {}",state["status"],state["error"].as_str().unwrap_or("no error detail")),
+   "done"|"completed"|"succeeded"=>return Ok(state.get("result").cloned().unwrap_or(state)),
+   "failed"|"cancelled"|"interrupted"=>anyhow::bail!("Studio job {job} {}: {}",state["status"],state["message"].as_str().or(state["error"].as_str()).unwrap_or("no error detail")),
    _=>{}
   }
  }
