@@ -12,7 +12,6 @@ pub struct RenderScene {
     #[serde(default)] pub camera:String,
 }
 #[derive(Clone,Debug,Deserialize)]
-#[derive(Clone,Debug,Deserialize)]
 pub struct RenderOverlay {
  #[serde(default)] pub kind:String,
  #[serde(default)] pub text:String,
@@ -23,6 +22,7 @@ pub struct RenderOverlay {
  #[serde(default)] pub position:String,
  #[serde(default)] pub accent:String,
 }
+#[derive(Clone,Debug,Deserialize)]
 pub struct RenderRequest {
     pub scenes:Vec<RenderScene>, pub audio_path:String, pub output_path:String,
     #[serde(default="default_width")] pub width:u32,
@@ -52,7 +52,7 @@ pub struct RenderRequest {
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64}
-fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
+fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n'," ")}
 fn grade(name:&str)->&'static str{match name.to_ascii_lowercase().as_str(){
  "vivid"=>"eq=contrast=1.06:saturation=1.20",
  "cinematic"=>"eq=contrast=1.08:saturation=0.90:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=PI/5",
