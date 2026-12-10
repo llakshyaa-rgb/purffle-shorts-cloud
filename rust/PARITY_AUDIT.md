@@ -12,6 +12,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Ported the full ten-effect procedural SFX palette and event planner for hooks, scene transitions and chat messages.
 - Fixed Cloudflare image request formats for FLUX.1 Schnell versus FLUX.2 Klein/Dev.
 - Added non-blocking script lint checks and weighted rubric scoring, and included advisory findings in the Script Doctor prompt for generated and supplied scripts.
+- Added core Python-compatible script normalization: accepts string scenes and `image_prompt`, fills missing visual searches/prompts and durations, removes empty scenes, deduplicates tags/hashtags, and merges excess same-speaker scenes.
 
 ## Remaining parity gaps found
 
@@ -66,7 +67,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 ## Additional source surfaces reviewed
 
-- Python `script.py` is a 1,478-line script authoring/normalization/review/localization module; Rust `story.rs` is a compact data model and validator. Rust now has advisory lint checks and weighted rubric scoring, but script planning, scene-count constraints, format-specific normalization, morphology/repetition checks, dedicated story-payoff enforcement, full multi-round review/rewrite, runtime fitting, translation helpers and metadata localization are not yet proven equivalent.
+- Python `script.py` is a 1,478-line script authoring/normalization/review/localization module; Rust `story.rs` is a compact data model and validator. Rust now has advisory lint checks and weighted rubric scoring, but script planning, full style-specific normalization/cast handling, morphology/repetition checks, dedicated story-payoff enforcement, full multi-round review/rewrite, runtime fitting, translation helpers and metadata localization are not yet proven equivalent.
 - Python `creative_director.py` (601 lines) includes script mutation, editorial passes, animation-style selection, character bible and notes output. Rust `director.rs` currently supplies scene direction and a smaller set of deterministic helpers; those other passes are not fully ported.
 - Python `visual_library.py` (606 lines) has a dedicated generated-visual system for people, wardrobe, environments, illustration, symbols and diagrams. Rust generation can bridge to the Python asset library for local visuals, but no independent Rust visual-library implementation exists; behaviour depends on the optional Python package.
 - Python `narrator.py` creates mascot and callout assets; no direct Rust narrator module exists. Some overlay equivalents exist, but the full asset behaviour is not demonstrated.
@@ -81,3 +82,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 
 - Rust `script_doctor.rs` now flags concrete hook, visual-query, visual-prompt, title/opening, CTA-ending, duplicate-line and factual-number issues as advisory findings. The generation review prompt is explicitly told not to force a rewrite to satisfy false-positive checks. Weighted 0–100 rubric scoring is available when sub-scores are returned.
 - The advisory lint is also attached when an already-authored script enters visual preparation, not only when the LLM creates a new script.
+
+- Rust `story.rs` now maps Python's `image_prompt` field to the Rust visual prompt, accepts simple string scenes, drops empty scene entries, fills missing search/visual prompts and default durations, merges excess adjacent same-speaker scenes, and normalizes tag/hashtag lists. This is a core normalization subset, not a complete port of Python's format-specific cast and emphasis/emoji rules.
