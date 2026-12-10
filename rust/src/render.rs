@@ -119,7 +119,7 @@ async fn audio_duration(path:&str)->Result<f64>{
  anyhow::ensure!(duration.is_finite()&&duration>0.05,"narration audio has invalid duration");
  Ok(duration)
 }
-pub async fn render(request:RenderRequest)->Result<RenderResult>{
+pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(request.scenes.len()<=300,"render is limited to 300 shots per job");
  anyhow::ensure!(request.width>=144&&request.height>=144&&request.width<=3840&&request.height<=3840,"invalid render dimensions");
  anyhow::ensure!((1..=60).contains(&request.fps),"FPS must be between 1 and 60");
@@ -154,9 +154,15 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(total.is_finite()&&total>0.05&&total<=3600.0,"render duration exceeds 60 minutes");
  let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
  let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
+ if let Some(title)=request.title.take().filter(|v|!v.trim().is_empty()){
+  request.overlays.push(RenderOverlay{kind:"hook".into(),text:title,secondary:String::new(),body:String::new(),start:0.0,duration:(total*0.4).min(2.8),position:"top".into(),accent:String::new(),animation:"fade".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
+ }
+ if let Some(watermark)=request.watermark.take().filter(|v|!v.trim().is_empty()){
+  request.overlays.push(RenderOverlay{kind:"watermark".into(),text:watermark,secondary:String::new(),body:String::new(),start:0.0,duration:total,position:"bottom".into(),accent:String::new(),animation:"none".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
+ }
  #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
  let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
- if request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge")){
+ if request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge"|"hook"|"callout"|"watermark")){
   let asset_dir=std::env::current_dir()?.join(output.parent().unwrap_or_else(||Path::new(".")).join(format!(".purffle-overlays-{}",std::process::id())));
   let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":&request.overlays});
   let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
@@ -294,6 +300,9 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     "creator_panel"|"panel"=>("w*0.08","h*0.68",request.height/32),
     "number_badge"|"badge"=>("w*0.08","h*0.18",request.height/18),
     "emoji"=>("(w-text_w)/2","h*0.52",request.height/9),
+    "hook"=>("(w-text_w)/2","h*0.15",request.height/22),
+    "watermark"=>("(w-text_w)/2","h*0.94",request.height/48),
+    "callout"=>("(w-text_w)/2","h*0.18",request.height/20),
     _=>("(w-text_w)/2","h*0.70",request.height/28),
    };
    if kind!="chat"{match item.position.to_ascii_lowercase().as_str(){
