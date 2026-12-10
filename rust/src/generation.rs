@@ -71,8 +71,12 @@ impl GenerationEngine {
         let language = if request.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en") } else { &request.language };
         let style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
         let style_guidance = style_guidance(style);
+        let target_words=(seconds as f64*3.8).round() as usize;
+        let scene_cap=match style{"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
+        let target_scenes=match style{"longform"=>(seconds as f64/8.0).round() as usize,"chat"=>(seconds as f64/2.8).round() as usize,_=>(seconds as f64/3.5).round() as usize}.clamp(3,scene_cap);
         if self.config.boolean("OFFLINE") || request.offline_demo {
-            let script = offline_demo(&request.prompt, style, language, seconds)?;
+            let mut script = offline_demo(&request.prompt, style, language, seconds)?;
+            script.normalize(&request.prompt,style,language,seconds)?;
             let mut project = self.prepare_project_with_options(script,request.generate_visuals,&[],&request.visual_sources,true).await?;
             project.warnings.push("Offline demo mode: generated a clearly-labelled structural demo script and local procedural visuals without external AI, image, or media requests. It contains no researched factual claims.".into());
             return Ok(project);
@@ -240,7 +244,9 @@ impl GenerationEngine {
     }
 
     pub async fn prepare_project_with_options(&self,mut script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],visual_sources:&[String],offline:bool)->Result<GeneratedProject>{
-        let target=self.config.number("TARGET_SECONDS").unwrap_or(40.0).clamp(1.0,900.0) as u32;
+        let configured_target=self.config.number("TARGET_SECONDS").unwrap_or(40.0).clamp(1.0,900.0) as u32;
+        let supplied_total=script.scenes.iter().filter_map(|scene|scene.duration).sum::<f64>();
+        let target=if script.scenes.iter().all(|scene|scene.duration.is_some())&&supplied_total>0.0{supplied_total.round().clamp(1.0,900.0) as u32}else{configured_target};
         let subject=if script.topic.trim().is_empty(){script.title.clone()}else{script.topic.clone()};
         let style=if script.style.trim().is_empty(){self.config.string("SCRIPT_STYLE").unwrap_or("hybrid").to_owned()}else{script.style.clone()};
         let language=if script.language.trim().is_empty(){self.config.string("LANGUAGE").unwrap_or("en").to_owned()}else{script.language.clone()};
