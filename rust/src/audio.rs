@@ -68,7 +68,7 @@ impl SpeechEngine {
             "system" => self.system_tts(&req.text, &path).await?,
             "silent" => self.silence(&req.text, &path).await?,
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
-            "kokoro" | "coqui" => anyhow::bail!("{engine} requires its local model runtime; this Rust build does not download or bundle model weights."),
+            "kokoro" | "coqui" => self.python_tts(&engine,&req.text,&language,&voice,&path).await?,
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
         }
         if self.config.boolean("VOICE_CACHE") {
@@ -81,6 +81,56 @@ impl SpeechEngine {
         let tokens = tokenize(&req.text, &language);
         let words = estimate_timings(&tokens, duration, 0.02, 0.04);
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
+    }
+
+
+    async fn python_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
+        let wav=path.with_extension("wav");
+        let model=self.config.string("TTS_MODEL").unwrap_or("");
+        let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
+        let script=if engine=="kokoro" {
+            r#"import sys,numpy as np,wave
+from kokoro import KPipeline
+engine,text,voice,language,rate,out=sys.argv[1:]
+codes={"en":"a","es":"e","fr":"f","hi":"h","it":"i","pt":"p","ja":"j","zh":"z"}
+lang=language.split("-")[0].lower()
+code=codes.get(lang,"a")
+defaults={"en":"af_heart","es":"ef_dora","fr":"ff_siwis","hi":"hf_alpha","it":"if_sara","pt":"pf_dora"}
+voice=voice or defaults.get(lang,"af_heart")
+speed=1.0+float(rate.replace("%","").replace("+",""))/100.0
+pipe=KPipeline(lang_code=code)
+parts=[np.asarray(audio,dtype=np.float32) for _,_,audio in pipe(text,voice=voice,speed=speed)]
+if not parts: raise RuntimeError("Kokoro returned no audio")
+pcm=(np.clip(np.concatenate(parts),-1,1)*32767).astype("<i2")
+with wave.open(out,"wb") as f:
+ f.setnchannels(1);f.setsampwidth(2);f.setframerate(24000);f.writeframes(pcm.tobytes())
+"#
+        } else {
+            r#"import sys
+from TTS.api import TTS
+engine,text,voice,language,rate,model,out=sys.argv[1:]
+model=model or ("tts_models/en/ljspeech/vits" if language.startswith("en") else "tts_models/multilingual/multi-dataset/xtts_v2")
+tts=TTS(model_name=model)
+kwargs={"text":text,"file_path":out}
+if voice: kwargs["speaker"]=voice
+tts.tts_to_file(**kwargs)
+"#
+        };
+        let args=if engine=="kokoro"{vec![engine,text,voice,language,rate,&wav.display().to_string()]}else{vec![engine,text,voice,language,rate,model,&wav.display().to_string()]};
+        let mut last_error=String::new();
+        for executable in ["python3","python"] {
+            match Command::new(executable).arg("-c").arg(script).args(&args).output().await {
+                Ok(output) if output.status.success()=>{last_error.clear();break;},
+                Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(900).collect();break;},
+                Err(error)=>{last_error=format!("{executable}: {error}");}
+            }
+        }
+        anyhow::ensure!(fs::metadata(&wav).await.is_ok(),"Could not run {engine} local TTS through Python. Install its Python package and model runtime. Details: {last_error}");
+        let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
+            .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg is required to encode local model speech")?;
+        let _=fs::remove_file(wav).await;
+        anyhow::ensure!(status.success(),"{engine} audio could not be encoded to MP3");
+        Ok(())
     }
 
     async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
