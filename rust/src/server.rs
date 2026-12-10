@@ -259,9 +259,13 @@ fn is_mature_record(row:&Value)->bool{
  row.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)
   ||row.get("mature_tone").and_then(Value::as_i64).unwrap_or(0)!=0
 }
+fn is_private_only_record(row:&Value)->bool{
+ is_mature_record(row)||row.get("approval_status").and_then(Value::as_str)==Some("private-only")
+  ||row.get("source").and_then(Value::as_str)==Some("offline_demo")
+}
 fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
  let row=state.history.get_video(video_id).map_err(|e|e.to_string())?.ok_or_else(||"video not found".to_owned())?;
- if is_mature_record(&row){return Err("This video uses Dark & Mature Themes and is private-only; publishing and cross-posting are disabled.".into());}
+ if is_private_only_record(&row){return Err("This video is marked private-only; publishing and cross-posting are disabled.".into());}
  let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
  let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
@@ -688,8 +692,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
         let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||config.boolean("MATURE_TONE");
+        let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE");
         fields.insert("mature_tone".into(),json!(mature));
-        if mature{fields.insert("approval_status".into(),json!("private-only"));}
+        if offline_demo{fields.insert("source".into(),json!("offline_demo"));}
+        if mature||offline_demo{fields.insert("approval_status".into(),json!("private-only"));}
         fields.insert("folder".into(),json!(out_dir.display().to_string()));
         match history.add_video(&fields){
          Ok(video_id)=>{
@@ -750,7 +756,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
 async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let approved=body.get("approved").and_then(Value::as_bool).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"approved must be a boolean"}))))?;
  match state.history.get_video(id){
-  Ok(Some(row)) if is_mature_record(&row)=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Dark & Mature Themes videos are private-only and cannot be approved for publishing"})))),
+  Ok(Some(row)) if is_private_only_record(&row)=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"This video is private-only and cannot be approved for publishing"})))),
   Ok(Some(_))=>{},
   Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
@@ -767,7 +773,7 @@ async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum:
   Some(parsed.to_rfc3339())
  };
  match state.history.get_video(id){
-  Ok(Some(row)) if is_mature_record(&row) && publish_at.is_some()=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Dark & Mature Themes videos are private-only and cannot be scheduled"})))),
+  Ok(Some(row)) if is_private_only_record(&row) && publish_at.is_some()=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Private-only videos cannot be scheduled"})))),
   Ok(Some(_))=>{},
   Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
@@ -1195,6 +1201,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   match rendered{
    Ok(result)=>{
     let mature=is_mature_record(&source);
+    let private_only=is_private_only_record(&source);
     let mut fields=serde_json::Map::new();
     fields.insert("created_at".into(),json!(chrono::Utc::now().to_rfc3339()));
     fields.insert("subject".into(),source["subject"].clone());fields.insert("source".into(),json!("translated_variant"));
@@ -1204,7 +1211,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
     fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
     fields.insert("status".into(),json!("rendered"));fields.insert("parent_id".into(),json!(source_id));
-    fields.insert("mature_tone".into(),json!(mature));if mature{fields.insert("approval_status".into(),json!("private-only"));}
+    fields.insert("mature_tone".into(),json!(mature));if private_only{fields.insert("approval_status".into(),json!("private-only"));}
     match history.add_video(&fields){
      Ok(video_id)=>{
       let _=script.save_atomic(&folder.join("script.json"));
