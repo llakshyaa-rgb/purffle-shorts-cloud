@@ -231,7 +231,7 @@ print(json.dumps(samples))
 
 
 #[derive(Clone,Debug)]
-pub struct VisualFeature{pub time:f64,pub luminance:f64,pub contrast:f64,pub edge:f64,pub colour:f64,pub change:f64,pub face_signal:f64,pub eye_signal:f64,pub animation_texture:f64,pub scene_cut:bool}
+pub struct VisualFeature{pub time:f64,pub luminance:f64,pub contrast:f64,pub edge:f64,pub colour:f64,pub change:f64,pub face_signal:f64,pub eye_signal:f64,pub animation_texture:f64,pub ocr_signal:f64,pub scene_cut:bool}
 #[derive(Clone,Debug)]
 pub struct VisualMoment{pub start:f64,pub end:f64,pub score:u8,pub reason:String}
 
@@ -264,7 +264,7 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
   let edge=(edges as f64/(2.0*width as f64*height as f64*255.0*0.22)).min(1.0);
   let spread=hist.iter().filter(|v|**v as f64>total*3.0*0.002).count() as f64/96.0;
   let change=previous.as_ref().map(|old|gray.iter().zip(old).map(|(a,b)|a.abs_diff(*b) as f64).sum::<f64>()/total/64.0).unwrap_or(0.0).min(1.0);
-  result.push(VisualFeature{time:(index as f64*every).min(duration),luminance:mean/255.0,contrast:(std/96.0).min(1.0),edge,colour:spread.min(1.0),change,face_signal:0.0,eye_signal:0.0,animation_texture:0.0,scene_cut:change>=0.42});
+  result.push(VisualFeature{time:(index as f64*every).min(duration),luminance:mean/255.0,contrast:(std/96.0).min(1.0),edge,colour:spread.min(1.0),change,face_signal:0.0,eye_signal:0.0,animation_texture:0.0,ocr_signal:0.0,scene_cut:change>=0.42});
   previous=Some(gray);
  }
  Ok(result)
@@ -337,7 +337,8 @@ print(json.dumps(out))
      f.face_signal=if signal["face"].as_bool()==Some(true){1.0}else{0.0};
      f.eye_signal=if signal["eye"].as_bool()==Some(true){1.0}else{0.0};
      f.animation_texture=if signal["animation"].as_bool()==Some(true){1.0}else{0.0};
-    }else{f.face_signal=face.min(1.0);f.eye_signal=eye.min(1.0);f.animation_texture=animation.min(1.0);}
+     f.ocr_signal=if signal["ocr"].as_bool()==Some(true){1.0}else{0.0};
+    }else{f.face_signal=face.min(1.0);f.eye_signal=eye.min(1.0);f.animation_texture=animation.min(1.0);f.ocr_signal=0.0;}
    }
    result=value;break;
   }}}
@@ -363,9 +364,10 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
   let faces=inside.iter().map(|f|f.face_signal).sum::<f64>()/inside.len() as f64;
   let eyes=inside.iter().map(|f|f.eye_signal).sum::<f64>()/inside.len() as f64;
   let animation=inside.iter().map(|f|f.animation_texture).sum::<f64>()/inside.len() as f64;
+  let ocr=inside.iter().map(|f|f.ocr_signal).sum::<f64>()/inside.len() as f64;
   let cuts=inside.iter().filter(|f|f.scene_cut).count();
-  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.25*(motion*2.2).min(1.0)+0.16*detail+0.10*contrast+0.07*colour+0.06*faces+0.02*eyes+0.04*animation)).round().clamp(0.0,100.0) as u8;
-  if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes, {cuts} scene cuts; motion {motion:.2}, detail {detail:.2}, face signal {faces:.2}, animation texture {animation:.2}")});}
+  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.24*(motion*2.2).min(1.0)+0.15*detail+0.10*contrast+0.06*colour+0.06*faces+0.02*eyes+0.04*animation+0.03*ocr)).round().clamp(0.0,100.0) as u8;
+  if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes, {cuts} scene cuts; motion {motion:.2}, detail {detail:.2}, face signal {faces:.2}, animation texture {animation:.2}, OCR signal {ocr:.2}")});}
  }
  candidates.sort_by(|a,b|b.score.cmp(&a.score));let mut selected:Vec<VisualMoment>=Vec::new();
  for item in candidates{if selected.iter().any(|v|item.start<v.end&&item.end>v.start){continue;}selected.push(item);if selected.len()>=count{break;}}
