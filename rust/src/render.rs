@@ -11,7 +11,7 @@ pub struct RenderScene {
     #[serde(default)] pub effect:String,
     #[serde(default)] pub camera:String,
 }
-#[derive(Clone,Debug,Deserialize)]
+#[derive(Clone,Debug,Deserialize,Serialize)]
 pub struct RenderOverlay {
  #[serde(default)] pub kind:String,
  #[serde(default)] pub text:String,
@@ -36,6 +36,7 @@ pub struct RenderRequest {
     #[serde(default="default_crf")] pub crf:u32,
     #[serde(default)] pub subtitles:Option<String>,
     #[serde(default)] pub subtitle_fonts_dir:Option<String>,
+    #[serde(default="default_language")] pub language:String,
     #[serde(default)] pub music_path:Option<String>,
     #[serde(default)] pub music_volume:f32,
     #[serde(default)] pub sfx_path:Option<String>,
@@ -61,7 +62,7 @@ pub struct RenderRequest {
     #[serde(default="default_preset")] pub preset:String,
 }
 fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
-fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()}
+fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()} fn default_language()->String{"en".into()}
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
