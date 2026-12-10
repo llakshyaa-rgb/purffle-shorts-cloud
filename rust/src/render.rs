@@ -37,6 +37,16 @@ pub struct RenderRequest {
     #[serde(default)] pub subtitles:Option<String>,
     #[serde(default)] pub subtitle_fonts_dir:Option<String>,
     #[serde(default="default_language")] pub language:String,
+    #[serde(default)] pub caption_words:Vec<crate::timing::Word>,
+    #[serde(default)] pub caption_style:String,
+    #[serde(default)] pub caption_position:String,
+    #[serde(default)] pub caption_font:String,
+    #[serde(default)] pub caption_fontsize:u32,
+    #[serde(default="default_caption_words")] pub caption_max_words:usize,
+    #[serde(default="default_caption_uppercase")] pub caption_uppercase:bool,
+    #[serde(default="default_caption_emphasis")] pub caption_emphasis:bool,
+    #[serde(default)] pub caption_emphasis_words:Vec<String>,
+    #[serde(default)] pub script_style:String,
     #[serde(default)] pub music_path:Option<String>,
     #[serde(default)] pub music_volume:f32,
     #[serde(default)] pub sfx_path:Option<String>,
@@ -63,7 +73,7 @@ pub struct RenderRequest {
 }
 fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
 fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()} fn default_language()->String{"en".into()}
-fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
+fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true} fn default_caption_words()->usize{4} fn default_caption_uppercase()->bool{true} fn default_caption_emphasis()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n',"\\n")}
@@ -162,9 +172,15 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }
  #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
  let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
- if request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge"|"hook"|"callout"|"watermark")){
+ let mut caption_asset:Option<PillowAsset>=None;
+ if !request.caption_words.is_empty()||request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge"|"hook"|"callout"|"watermark")){
   let asset_dir=std::env::current_dir()?.join(output.parent().unwrap_or_else(||Path::new(".")).join(format!(".purffle-overlays-{}",std::process::id())));
-  let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":&request.overlays});
+  let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":&request.overlays,
+   "caption_words":&request.caption_words,"caption_style":request.caption_style,"caption_position":request.caption_position,
+   "caption_font":request.caption_font,"caption_fontsize":request.caption_fontsize,"caption_max_words":request.caption_max_words,
+   "caption_uppercase":request.caption_uppercase,"caption_emphasis":request.caption_emphasis,
+   "caption_emphasis_words":&request.caption_emphasis_words,"script_style":request.script_style,"fps":request.fps,
+   "chat_timeline":request.overlays.iter().any(|o|o.kind.eq_ignore_ascii_case("chat"))});
   let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
   let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
   if helper.is_file(){
@@ -173,8 +189,11 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
    if let Ok(output)=result{if output.status.success(){
     if let Ok(value)=serde_json::from_slice::<serde_json::Value>(&output.stdout){
      if let Some(map)=value.as_object(){for (key,entry) in map{
-      let parsed=(key.parse::<usize>(),entry.get("path").and_then(serde_json::Value::as_str),entry.get("concat").and_then(serde_json::Value::as_bool),entry.get("x").and_then(serde_json::Value::as_i64),entry.get("y").and_then(serde_json::Value::as_i64));
-      if let (Ok(index),Some(path),Some(concat),Some(x),Some(y))=parsed{if Path::new(path).is_file(){pillow_assets.insert(index,PillowAsset{path:path.into(),concat,x,y});}}
+      let parsed=(entry.get("path").and_then(serde_json::Value::as_str),entry.get("concat").and_then(serde_json::Value::as_bool),entry.get("x").and_then(serde_json::Value::as_i64),entry.get("y").and_then(serde_json::Value::as_i64));
+      if let (Some(path),Some(concat),Some(x),Some(y))=parsed{if Path::new(path).is_file(){
+       let asset=PillowAsset{path:path.into(),concat,x,y};
+       if key=="captions"{caption_asset=Some(asset);}else if let Ok(index)=key.parse::<usize>(){pillow_assets.insert(index,asset);}
+      }}
      }}
     }
    }}
@@ -194,6 +213,11 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
   else{cmd.args(["-loop","1","-t",&format!("{:.3}",total),"-i"]).arg(&asset.path);}
   pillow_inputs.push((*overlay_index,input_index));
  }
+ let caption_input=if let Some(asset)=caption_asset.as_ref(){
+  let input_index=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some())+usize::from(background_i.is_some())+pillow_inputs.len();
+  if asset.concat{cmd.args(["-f","concat","-safe","0","-i"]).arg(&asset.path);}else{cmd.args(["-loop","1","-t",&format!("{:.3}",total),"-i"]).arg(&asset.path);}
+  pillow_inputs.push((usize::MAX,input_index));Some((input_index,asset.y))
+ }else{None};
  for (overlay_index,item) in request.overlays.iter().enumerate(){
   if let Some(path)=item.emoji_image.as_ref().filter(|p|Path::new(p).is_file()){
    let input_index=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some())+usize::from(background_i.is_some())+pillow_inputs.len()+emoji_inputs.len();
@@ -245,7 +269,9 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
      f.push(format!("[{bg_i}:v]{bg_chain}[vbg]"));last="vbg".into();
    }
  }
- if let Some(p)=request.subtitles.as_ref().filter(|p|Path::new(p).is_file()){
+ if let Some((image_i,y))=caption_input{
+   f.push(format!("[{image_i}:v]format=yuva420p[vcaptionimg];[{last}][vcaptionimg]overlay=x=0:y={y}:eof_action=pass:format=yuv420[vcap]"));last="vcap".into();
+ }else if let Some(p)=request.subtitles.as_ref().filter(|p|Path::new(p).is_file()){
    let fonts=request.subtitle_fonts_dir.as_deref().filter(|v|Path::new(v).is_dir()).map(|v|format!(":fontsdir='{}'",esc_filter(v))).unwrap_or_default();
    f.push(format!("[{last}]subtitles='{}'{}[vcap]",esc_filter(p),fonts));last="vcap".into();
  }
