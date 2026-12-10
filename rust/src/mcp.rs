@@ -12,6 +12,7 @@ const TOOLS:&str=r#"[
  {"name":"plan_ideas","description":"Generate ideas and add them to the Studio idea queue.","inputSchema":{"type":"object","properties":{"count":{"type":"integer","minimum":3,"maximum":30},"niche":{"type":"string"}}}},
  {"name":"list_videos","description":"List recent videos from the Studio library.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100},"status":{"type":"string"},"q":{"type":"string"}}}},
  {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
+ {"name":"translate_video","description":"Create a translated video variant with localized narration/dialogue and reused source visuals.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"language":{"type":"string"}},"required":["id","language"]}},
  {"name":"make_next","description":"Run one Auto Creator cycle using queued ideas or configured topic sources.","inputSchema":{"type":"object","properties":{}}},
  {"name":"stats","description":"Refresh channel and video analytics.","inputSchema":{"type":"object","properties":{}}},
  {"name":"providers","description":"List configured model providers.","inputSchema":{"type":"object","properties":{}}},
@@ -29,7 +30,7 @@ mod tests{
  #[test]fn tool_catalog_is_valid_and_has_all_core_mcp_actions(){
   let tools=tool_definitions();
   let names=tools.as_array().unwrap().iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>();
-  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","make_next","stats","providers","voices","ideas","auth_status"]{assert!(names.contains(&required));}
+  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","translate_video","make_next","stats","providers","voices","ideas","auth_status"]{assert!(names.contains(&required));}
  }
  #[test]fn recognizes_the_rust_jobs_done_state(){
   assert!(is_terminal_job("done"));assert!(is_terminal_job("failed"));assert!(!is_terminal_job("running"));
@@ -94,6 +95,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
   "make_next"=>("POST","/api/make-next".to_owned(),json!({})),
   "upload_video"=>("POST",format!("/api/upload/{}",args["id"].as_i64().context("id is required")?),json!({})),
+  "translate_video"=>("POST",format!("/api/videos/{}/translate",args["id"].as_i64().context("id is required")?),json!({"language":args["language"]})),
   _=>anyhow::bail!("Unknown tool '{name}'")
  };
  let mut headers=HeaderMap::new();

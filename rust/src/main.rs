@@ -59,6 +59,8 @@ enum CommandKind {
     Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Option<String> },
     /// Upload a rendered video by history ID.
     Upload { id:i64 },
+    /// Create a translated video variant while reusing the original visuals.
+    Translate { id:i64, #[arg(long)] language:String },
     /// Run one or more autopilot cycles. No count means continue until interrupted.
     Run { #[arg(long)] count:Option<usize>, #[arg(long)] once:bool, #[arg(long,default_value_t=30)] delay:u64 },
     /// Refresh and show channel analytics.
@@ -167,6 +169,10 @@ async fn main() -> Result<()> {
         }
         CommandKind::Upload { id } => {
             let value=run_api("upload_video",json!({"id":id})).await?;
+            print_json(&value,false)?;
+        }
+        CommandKind::Translate { id, language } => {
+            let value=run_api("translate_video",json!({"id":id,"language":language})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Run { count, once, delay } => {
