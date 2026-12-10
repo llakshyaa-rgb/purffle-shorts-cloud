@@ -629,6 +629,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    body["_topic_source"]=json!(pick.source);
    if !pick.context.is_empty(){body["_topic_context"]=json!(pick.context);}
    if !pick.keywords.is_empty(){body["_topic_keywords"]=json!(pick.keywords);}
+ if !pick.key.is_empty(){body["_topic_key"]=json!(pick.key);}
    if !pick.key.is_empty(){body["_topic_key"]=json!(pick.key);}
   }
  }
