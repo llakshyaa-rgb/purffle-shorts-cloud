@@ -21,6 +21,7 @@ pub struct RenderOverlay {
  #[serde(default)] pub duration:f64,
  #[serde(default)] pub position:String,
  #[serde(default)] pub accent:String,
+ #[serde(default)] pub animation:String,
 }
 #[derive(Clone,Debug,Deserialize)]
 pub struct RenderRequest {
@@ -238,13 +239,20 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    }
    let mut x=x.to_owned();let mut y=y.to_owned();
    let entrance=format!("min(1\\,max(0\\,(t-{start:.3})/0.22))");
-   match kind.as_str(){
-    "chat"=>x=format!("({x})-w*0.92*(1-{entrance})"),
-    "reddit"|"post_card"=>y=format!("({y})-h*0.22*(1-{entrance})"),
-    "creator_panel"|"panel"=>x=format!("({x})+w*0.08*(1-{entrance})"),
+   let animation=match item.animation.to_ascii_lowercase().as_str(){
+    "none"|"fade"|"slide_left"|"slide_right"|"slide_up"|"slide_down"|"pop"|"bounce"=>item.animation.to_ascii_lowercase(),
+    _=>match kind.as_str(){"chat"|"creator_panel"|"panel"=>"slide_left".into(),"reddit"|"post_card"=>"slide_up".into(),"emoji"=>"pop".into(),_=>"fade".into()}
+   };
+   match animation.as_str(){
+    "slide_left"=>x=format!("({x})-w*0.92*(1-{entrance})"),
+    "slide_right"=>x=format!("({x})+w*0.92*(1-{entrance})"),
+    "slide_up"=>y=format!("({y})+h*0.22*(1-{entrance})"),
+    "slide_down"=>y=format!("({y})-h*0.22*(1-{entrance})"),
     _=>{}
    }
    let alpha=format!("min(1\\,max(0\\,(t-{start:.3})/0.14))*min(1\\,max(0\\,({end:.3}-t)/0.12))");
+   let animated_alpha=if animation=="none"{"1".to_owned()}else{alpha.clone()};
+   let animated_size=if animation=="pop"||animation=="bounce"{format!("{size}*(0.55+0.45*{entrance})")}else{size.to_string()};
    let raw_text=if item.text.trim().is_empty(){item.kind.as_str()}else{item.text.as_str()};
    let text=wrap_overlay_text(raw_text,if matches!(kind.as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"){42}else{30});
    let label=if kind=="number_badge"||kind=="badge"{
@@ -254,7 +262,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else{
-    format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{alpha}':box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text),if kind=="emoji"{format!("{size}*(0.55+0.45*{entrance})")}else{size.to_string()})
+    format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{animated_alpha}':box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text),animated_size)
    };
    f.push(format!("[{last}]{label}[vextra{index}]"));last=format!("vextra{index}");
    let secondary_raw=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
@@ -332,8 +340,8 @@ mod tests {
  use super::*;
 
  #[test] fn overlay_schema_accepts_timed_chat_cards(){
-  let item:RenderOverlay=serde_json::from_value(serde_json::json!({"kind":"chat","text":"Hello","secondary":"Reply","start":2.0,"duration":3.0})).unwrap();
-  assert_eq!(item.kind,"chat");assert_eq!(item.start,2.0);
+  let item:RenderOverlay=serde_json::from_value(serde_json::json!({"kind":"chat","text":"Hello","secondary":"Reply","start":2.0,"duration":3.0,"animation":"pop"})).unwrap();
+  assert_eq!(item.kind,"chat");assert_eq!(item.start,2.0);assert_eq!(item.animation,"pop");
  }
  #[test] fn overlay_text_escapes_filter_delimiters(){
   let escaped=esc_filter("a,b:c");
