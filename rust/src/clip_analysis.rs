@@ -284,7 +284,7 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
  if !extracted.status.success(){return Ok(result);}
  let py=r#"import cv2,json,os,sys,subprocess,glob
 folder,interval,duration=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
-out={"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"face_track_spans":[]}
+out={"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"face_track_spans":[],"frame_signals":[]}
 try:
  face=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
  eye=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_eye_tree_eyeglasses.xml")
@@ -297,21 +297,28 @@ for index,path in enumerate(sorted(glob.glob(os.path.join(folder,"context-*.jpg"
  if frame is None: continue
  gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
  faces=face.detectMultiScale(gray,scaleFactor=1.12,minNeighbors=4,minSize=(22,22)) if face is not None else []
- if len(faces):
+ has_face=len(faces)>0
+ has_eye=False
+ if has_face:
   out["face_frames"]+=1
   for x,y,w,h in faces[:5]:
    centre=((x+w/2)/max(1,frame.shape[1]),(y+h/2)/max(1,frame.shape[0]))
    match=next((t for t in tracks if index*interval-t["last"]<=5.0 and ((t["centre"][0]-centre[0])**2+(t["centre"][1]-centre[1])**2)**0.5<0.22),None)
    if match is None: tracks.append({"first":index*interval,"last":index*interval,"centre":centre,"hits":1})
    else: match["last"]=index*interval;match["centre"]=centre;match["hits"]+=1
-   if eye is not None and len(eye.detectMultiScale(gray[y:y+h,x:x+w],scaleFactor=1.1,minNeighbors=3,minSize=(5,5)))>=1: out["eye_frames"]+=1
- if cv2.Canny(gray,80,160).mean()/255.0>0.16 and cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)[:,:,1].mean()/255.0>0.42: out["animation_like_frames"]+=1
+   if eye is not None and len(eye.detectMultiScale(gray[y:y+h,x:x+w],scaleFactor=1.1,minNeighbors=3,minSize=(5,5)))>=1: has_eye=True;out["eye_frames"]+=1
+ animation_like=cv2.Canny(gray,80,160).mean()/255.0>0.16 and cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)[:,:,1].mean()/255.0>0.42
+ if animation_like: out["animation_like_frames"]+=1
+ has_ocr=False
  if index%3==0:
   try:
    p=subprocess.run(["tesseract",path,"stdout","--psm","11"],capture_output=True,text=True,timeout=4,check=False)
    detected=" ".join(p.stdout.split())
-   if len(detected)>=4 and detected not in out["texts"] and len(out["texts"])<20: out["texts"].append(detected[:160]);out["ocr_frames"]+=1
+   if len(detected)>=4:
+    has_ocr=True
+    if detected not in out["texts"] and len(out["texts"])<20: out["texts"].append(detected[:160]);out["ocr_frames"]+=1
   except (OSError,subprocess.TimeoutExpired): pass
+ out["frame_signals"].append({"time":round(index*interval,3),"face":has_face,"eye":has_eye,"animation":animation_like,"ocr":has_ocr})
 out["face_tracks"]=sum(1 for t in tracks if t["hits"]>=2)
 out["face_track_spans"]=[{"start":round(t["first"],2),"end":round(t["last"],2),"observations":t["hits"]} for t in tracks if t["hits"]>=2][:30]
 print(json.dumps(out))
@@ -319,11 +326,19 @@ print(json.dumps(out))
  for python in ["python3","python"]{
   let run=Command::new(python).arg("-c").arg(py).arg(&folder).arg(format!("{interval:.6}")).arg(format!("{duration:.3}")).output().await;
   if let Ok(output)=run{if output.status.success(){if let Ok(value)=serde_json::from_slice::<Value>(&output.stdout){
+   let signals=value["frame_signals"].as_array().cloned().unwrap_or_default();
    let n=features.len() as f64;
    let face=value["face_frames"].as_f64().unwrap_or(0.0)/n;
    let eye=value["eye_frames"].as_f64().unwrap_or(0.0)/n;
    let animation=value["animation_like_frames"].as_f64().unwrap_or(0.0)/n;
-   for f in features.iter_mut(){f.face_signal=face.min(1.0);f.eye_signal=eye.min(1.0);f.animation_texture=animation.min(1.0);}
+   for f in features.iter_mut(){
+    let index=(f.time/interval).round().max(0.0) as usize;
+    if let Some(signal)=signals.get(index){
+     f.face_signal=if signal["face"].as_bool()==Some(true){1.0}else{0.0};
+     f.eye_signal=if signal["eye"].as_bool()==Some(true){1.0}else{0.0};
+     f.animation_texture=if signal["animation"].as_bool()==Some(true){1.0}else{0.0};
+    }else{f.face_signal=face.min(1.0);f.eye_signal=eye.min(1.0);f.animation_texture=animation.min(1.0);}
+   }
    result=value;break;
   }}}
  }
