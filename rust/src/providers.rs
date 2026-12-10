@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use reqwest::{Client, header::{AUTHORIZATION, CONTENT_TYPE}};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{collections::HashMap,sync::{Mutex,OnceLock},time::{Duration,Instant}};
 
 #[derive(Clone)]
 pub struct ProviderClient { client: Client }
@@ -17,6 +17,20 @@ pub struct Choice { pub message: ResponseMessage }
 #[derive(Debug, Deserialize)]
 pub struct ResponseMessage { pub content: Option<String> }
 
+static PROVIDER_COOLDOWNS:OnceLock<Mutex<HashMap<String,Instant>>>=OnceLock::new();
+fn cooling(key:&str)->bool{
+ PROVIDER_COOLDOWNS.get_or_init(||Mutex::new(HashMap::new())).lock().ok()
+  .and_then(|m|m.get(key).copied()).is_some_and(|until|until>Instant::now())
+}
+fn cool(key:&str){
+ if let Ok(mut map)=PROVIDER_COOLDOWNS.get_or_init(||Mutex::new(HashMap::new())).lock(){
+  map.insert(key.to_owned(),Instant::now()+Duration::from_secs(90));
+ }
+}
+fn transient(error:&anyhow::Error)->bool{
+ let s=error.to_string().to_ascii_lowercase();
+ ["http 408","http 429","http 502","http 503","http 504","timed out","timeout","connection error","connection reset","temporarily unavailable","overloaded","high demand","server disconnected"].iter().any(|v|s.contains(v))
+}
 impl ProviderClient {
     pub fn new(timeout: Duration, max_idle_per_host: usize) -> Result<Self> {
         let client = Client::builder()
@@ -26,6 +40,49 @@ impl ProviderClient {
             .tcp_keepalive(Duration::from_secs(30))
             .build()?;
         Ok(Self { client })
+    }
+
+    /// Run the primary provider with bounded retries, then fail over to configured or
+    /// auto-route providers. Transiently unhealthy endpoints enter a 90-second cooldown.
+    pub async fn complete_with_fallback(&self,config:&crate::config::EngineConfig,primary:&ResolvedProvider,
+        messages:&[ChatMessage],temperature:f32,max_tokens:u32)->Result<String>{
+        let mut names=vec![primary.name.clone()];
+        let requested=config.string("LLM_PROVIDER").unwrap_or("auto").to_ascii_lowercase();
+        if requested=="auto"{
+            if config.string("LLM_BASE_URL").unwrap_or("").trim().is_empty(){
+                names.extend(AUTO_ORDER.iter().map(|v|v.to_string()));
+            }
+        }else{
+            names.extend(config.list("LLM_FALLBACKS"));
+        }
+        let mut seen=std::collections::HashSet::new();
+        let mut errors=Vec::new();
+        for name in names{
+            if !seen.insert(name.clone()){continue;}
+            let mut candidate_config=config.clone();
+            candidate_config.settings.insert("LLM_PROVIDER".into(),json!(name));
+            let candidate=match resolve_provider(&candidate_config){
+                Ok(p)=>p,
+                Err(e)=>{errors.push(format!("{name}: {e}"));continue;}
+            };
+            let key=format!("{}:{}",candidate.name,candidate.model);
+            if cooling(&key){errors.push(format!("{key}: cooling down after a transient failure"));continue;}
+            let mut last=None;
+            for attempt in 0..2{
+                match self.complete(&candidate,messages,temperature,max_tokens).await{
+                    Ok(value)=>return Ok(value),
+                    Err(error)=>{
+                        let retry=transient(&error);
+                        if retry{cool(&key);}
+                        last=Some(error);
+                        if !retry||attempt==1{break;}
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                    }
+                }
+            }
+            if let Some(error)=last{errors.push(format!("{key}: {error:#}"));}
+        }
+        anyhow::bail!("All LLM providers failed:\n  {}",errors.join("\n  "))
     }
 
     /// Reuses a pooled HTTP client; callers should share this across jobs.
