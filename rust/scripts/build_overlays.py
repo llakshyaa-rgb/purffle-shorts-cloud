@@ -20,10 +20,38 @@ def main() -> int:
         from purffle_shorts.overlays import (
             ChatMessage, ChatScreen, resolve_font, post_card_png,
             creator_panel_png, number_badge_png, hook_png, cta_png, watermark_png,
+            PillowCaptions, CAPTION_STYLES, _auto_caption_style, _auto_caption_font, needs_ass,
         )
-        settings=Settings.from_env().with_overrides(resolution=(width,height),language=language)
+        from purffle_shorts.timing import Word, caption_chunks
+        settings=Settings.from_env().with_overrides(
+            resolution=(width,height),language=language,
+            style=str(payload.get("script_style","hybrid")),
+            fps=int(payload.get("fps",30)),
+            caption_style=str(payload.get("caption_style","auto")),
+            caption_position=str(payload.get("caption_position","center")),
+            caption_font=str(payload.get("caption_font","")),
+            caption_fontsize=int(payload.get("caption_fontsize",0)),
+            caption_max_words=int(payload.get("caption_max_words",4)),
+            caption_uppercase=bool(payload.get("caption_uppercase",True)),
+            caption_emphasis=bool(payload.get("caption_emphasis",True)),
+        )
         font,_=resolve_font(settings,"sans")
         assets={}
+        if payload.get("caption_words") and not payload.get("chat_timeline") and not needs_ass(settings):
+            words=[Word(text=str(w.get("text","")),start=float(w.get("start",0)),end=float(w.get("end",0)),speaker=str(w.get("speaker","A"))) for w in payload["caption_words"]]
+            chunks=caption_chunks(words,max_words=settings.caption_max_words,total=total)
+            if chunks:
+                selected=settings.caption_style
+                if selected=="auto": selected=_auto_caption_style(settings,chunks,None)
+                style=CAPTION_STYLES.get(selected,CAPTION_STYLES["bold"])
+                if settings.caption_style=="auto": style=_auto_caption_font(settings,style)
+                if not settings.caption_uppercase and style.font=="anton":
+                    from dataclasses import replace
+                    style=replace(style,font="sans")
+                caption_font,_=resolve_font(settings,style.font)
+                renderer=PillowCaptions(settings,style,caption_font,emphasis=set(payload.get("caption_emphasis_words",[])))
+                playlist=renderer.build(chunks,total,out/"captions")
+                assets["captions"]={"path":str(playlist.resolve()),"concat":True,"x":0,"y":renderer.band_y}
 
         for i,item in enumerate(payload.get("overlays",[])):
             kind=str(item.get("kind","")).lower()
