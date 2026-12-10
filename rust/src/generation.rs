@@ -27,6 +27,8 @@ pub struct GenerateRequest {
     #[serde(default)] pub avoid_media_ids: Vec<String>,
     #[serde(default)] pub offline_demo: bool,
     #[serde(default)] pub skip_review: bool,
+    #[serde(default)] pub provider_override: Option<String>,
+    #[serde(default)] pub model_override: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -74,7 +76,14 @@ impl GenerationEngine {
             project.warnings.push("Offline demo mode: generated a clearly-labelled structural demo script and local procedural visuals without external AI, image, or media requests. It contains no researched factual claims.".into());
             return Ok(project);
         }
-        let provider = resolve_provider(&self.config)?;
+        let mut provider_config=(*self.config).clone();
+        if let Some(name)=request.provider_override.as_deref().filter(|v|!v.trim().is_empty()){
+            provider_config.settings.insert("LLM_PROVIDER".into(),json!(name.trim().to_ascii_lowercase()));
+        }
+        if let Some(model)=request.model_override.as_deref().filter(|v|!v.trim().is_empty()){
+            provider_config.settings.insert("LLM_MODEL".into(),json!(model.trim()));
+        }
+        let provider = resolve_provider(&provider_config)?;
         let fantasy_rules = if style.eq_ignore_ascii_case("fantasy") { crate::fantasy::production_rules(&request.prompt) } else { String::new() };
         let system = format!(
             "You are Purffle's senior short-form and long-form video writer, story editor, and visual director. \

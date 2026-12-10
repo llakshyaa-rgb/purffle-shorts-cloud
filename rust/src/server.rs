@@ -637,7 +637,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    let background_raw=body.get("background_video").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").filter(|v|!v.trim().is_empty()));
    let background_layout=body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full");
    let full_background=background_layout.eq_ignore_ascii_case("full")&&background_raw.is_some_and(has_background_source);
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids,offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false)};
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids,offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
+    provider_override:body.get("provider").and_then(Value::as_str).map(str::to_owned),model_override:body.get("model").and_then(Value::as_str).map(str::to_owned)};
    let supplied=supplied_script(&body);
    let work=async{
     if let Some(value)=supplied{
@@ -797,7 +798,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
   let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
-  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new(),offline_demo:false,skip_review:false};
+  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new(),offline_demo:false,skip_review:false,provider_override:None,model_override:None};
   let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
   match generated{
    Ok(project)=>{
