@@ -306,7 +306,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
       for age in (1..=3).rev(){
         if mi+age<messages.len(){
          let threshold=message_at(mi+age);
-         let row=0.16+(3-age) as f64*0.105;
+         let row=0.16+(4-age) as f64*0.105;
          row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row:.3}\\,{row_expr})");
         }
       }
