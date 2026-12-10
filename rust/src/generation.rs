@@ -379,7 +379,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
                     let query_words=search_query.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_owned).collect::<std::collections::HashSet<_>>();
-                    let title_words=item.title.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).collect::<std::collections::HashSet<_>>();
+                    let title_words=item.title.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2).map(str::to_owned).collect::<std::collections::HashSet<_>>();
                     let overlap=query_words.intersection(&title_words).count() as f64/query_words.len().max(1) as f64;
                     let ratio=if item.width>0&&item.height>0{item.width as f64/item.height as f64}else{0.0};
                     let orientation_score=if ratio==0.0{0.0}else if orientation=="portrait"&&ratio<0.95{1.0}else if orientation=="landscape"&&ratio>1.05{1.0}else{-0.6};
