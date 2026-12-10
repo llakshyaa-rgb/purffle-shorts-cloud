@@ -47,6 +47,14 @@ enum CommandKind {
         #[arg(long, default_value_t = 50)]
         limit: usize,
         #[arg(long)]
+        add:Option<String>,
+        #[arg(long)]
+        style:Option<String>,
+        #[arg(long)]
+        remove:Option<i64>,
+        #[arg(long)]
+        clear:bool,
+        #[arg(long)]
         json: bool,
     },
     /// Generate one video through the running Studio service.
@@ -58,7 +66,7 @@ enum CommandKind {
     /// Plan ideas into the Studio queue.
     Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Option<String> },
     /// Upload a rendered video by history ID.
-    Upload { id:i64 },
+    Upload { #[arg(long)] id:Option<i64>, #[arg(long)] pending:bool },
     /// Create a translated video variant while reusing the original visuals.
     Translate { id:i64, #[arg(long)] language:String },
     /// Run one or more autopilot cycles. No count means continue until interrupted.
@@ -167,9 +175,15 @@ async fn main() -> Result<()> {
             let value=run_api("plan_ideas",json!({"count":count,"niche":niche})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Upload { id } => {
-            let value=run_api("upload_video",json!({"id":id})).await?;
-            print_json(&value,false)?;
+        CommandKind::Upload { id, pending } => {
+            if pending {
+                let value=run_api("upload_pending",json!({})).await?;
+                print_json(&value,false)?;
+            } else {
+                let id=id.context("use --id ID or --pending")?;
+                let value=run_api("upload_video",json!({"id":id})).await?;
+                print_json(&value,false)?;
+            }
         }
         CommandKind::Translate { id, language } => {
             let value=run_api("translate_video",json!({"id":id,"language":language})).await?;
@@ -225,10 +239,13 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        CommandKind::Ideas { status, limit, json: as_json } => {
+        CommandKind::Ideas { status, limit, add, style, remove, clear, json: as_json } => {
             anyhow::ensure!(["pending", "used"].contains(&status.as_str()), "status must be pending or used");
             let cfg = EngineConfig::from_env()?;
             let db = History::open(&history_path(&cfg))?;
+            if clear { let count=db.clear_pending_ideas()?;println!("Cleared {count} pending ideas.");continue; }
+            if let Some(id)=remove { db.delete_idea(id)?;println!("Removed idea #{id}.");continue; }
+            if let Some(subject)=add { let id=db.add_idea(&subject,style.as_deref().unwrap_or("auto"),"")?;println!("Added idea #{id}: {subject}");continue; }
             let rows = db.ideas(&status, limit.clamp(1, 1000))?;
             let values = rows.iter().map(|i| json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>();
             if as_json { print_json(&json!(values), false)?; }

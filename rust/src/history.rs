@@ -143,6 +143,7 @@ impl History {
  pub fn link_idea(&self,idea:i64,video:i64)->Result<()>{self.lock()?.execute("UPDATE ideas SET video_id=?1 WHERE id=?2",params![video,idea])?;Ok(())}
  pub fn release_idea(&self,idea:i64)->Result<()>{self.lock()?.execute("UPDATE ideas SET status='pending',used_at=NULL WHERE id=?1",[idea])?;Ok(())}
  pub fn delete_idea(&self,idea:i64)->Result<()>{self.lock()?.execute("DELETE FROM ideas WHERE id=?1",[idea])?;Ok(())}
+ pub fn clear_pending_ideas(&self)->Result<usize>{Ok(self.lock()?.execute("DELETE FROM ideas WHERE status='pending'",[])?)}
  pub fn used_media(&self)->Result<HashSet<String>>{
   let db=self.lock()?;let mut q=db.prepare("SELECT key FROM media_used")?;
   Ok(q.query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?)

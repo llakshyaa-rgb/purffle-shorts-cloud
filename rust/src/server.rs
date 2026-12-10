@@ -161,6 +161,9 @@ async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json
 async fn delete_idea(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.history.delete_idea(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
+async fn clear_ideas(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ match state.history.clear_pending_ideas(){Ok(count)=>Ok(Json(json!({"ok":true,"cleared":count}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+}
 async fn learning(State(state):State<AppState>)->Json<Value>{
     let notes=state.history.get_meta("learning_notes").ok().flatten().unwrap_or_default();
     let report=state.history.get_meta("learning_report").ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok());
@@ -302,6 +305,15 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
 }
 async fn upload_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  match spawn_youtube_upload(state,id){Ok(job)=>Ok(Json(json!({"job":job}))),Err(e)=>Err((StatusCode::BAD_REQUEST,Json(json!({"error":e}))))}
+}
+async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let rows=state.history.pending_uploads(&["rendered","queued","failed"]).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ let mut jobs=Vec::new();let mut skipped=Vec::new();
+ for row in rows{
+  let Some(id)=row["id"].as_i64()else{continue;};
+  match spawn_youtube_upload(state.clone(),id){Ok(job)=>jobs.push(json!({"video_id":id,"job":job})),Err(error)=>skipped.push(json!({"video_id":id,"error":error}))}
+ }
+ Ok(Json(json!({"jobs":jobs,"skipped":skipped,"count":jobs.len()})))
 }
 async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  match youtube::sync_stats(&state.config,&state.history).await{
@@ -1278,6 +1290,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/growth/refresh",post(growth_refresh))
         .route("/api/learning/refresh",post(learning_refresh))
         .route("/api/upload/{id}",post(upload_video))
+        .route("/api/upload/pending",post(upload_pending))
         .route("/api/youtube/auth",get(youtube_auth_status).post(youtube_auth_start))
         .route("/oauth/youtube/callback",get(youtube_auth_callback))
         .route("/api/jobs",get(jobs))
@@ -1304,6 +1317,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/ideas",get(list_ideas).post(add_idea))
         .route("/api/ideas/{id}",axum::routing::delete(delete_idea))
         .route("/api/ideas/{id}/delete",post(delete_idea))
+        .route("/api/ideas/clear",post(clear_ideas))
         .route("/api/learning",get(learning))
         .route("/api/learning/notes",post(save_learning))
         .route("/api/providers",get(provider_list))
