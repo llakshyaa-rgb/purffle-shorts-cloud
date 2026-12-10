@@ -246,7 +246,7 @@ asyncio.run(main())"#;
         for scene in &script.scenes {
             if !scene.narration.trim().is_empty() {
                 let part=self.synthesize(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir).await?;
-                for mut word in part.words{word.start+=cursor;word.end+=cursor;words.push(word);}
+                for mut word in part.words{word.speaker="A".into();word.start+=cursor;word.end+=cursor;words.push(word);}
                 cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
             }
             if !scene.dialogue.trim().is_empty() {
@@ -254,7 +254,7 @@ asyncio.run(main())"#;
                 let use_b=speaker.contains('b')||speaker.contains("two")||speaker.contains('2');
                 let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
                 let part=self.synthesize(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir).await?;
-                for mut word in part.words{word.start+=cursor;word.end+=cursor;words.push(word);}
+                for mut word in part.words{word.speaker=if use_b{"B".into()}else{"A".into()};word.start+=cursor;word.end+=cursor;words.push(word);}
                 cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
             }
         }
