@@ -772,14 +772,28 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
 }
 async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let idea=state.history.take_next_idea().map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
- let Some(idea)=idea else{return Err((StatusCode::CONFLICT,Json(json!({"error":"The idea queue is empty"}))))};
- body["_idea_id"]=json!(idea.id);
- body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
- body["style"]=json!(if idea.style.is_empty(){"auto"}else{&idea.style});
- match enqueue_make(State(state.clone()),Json(body)).await{
-  Ok(v)=>Ok(v),
-  Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
+ if let Some(idea)=idea {
+  body["_idea_id"]=json!(idea.id);
+  body["topic"]=json!(format!("{}{}",idea.subject,if idea.notes.is_empty(){String::new()}else{format!(" (angle: {})",idea.notes)}));
+  body["style"]=json!(if idea.style.is_empty(){"auto"}else{&idea.style});
+  return match enqueue_make(State(state.clone()),Json(body)).await{
+   Ok(v)=>Ok(v),
+   Err(e)=>{let _=state.history.release_idea(idea.id);Err(e)}
+  };
  }
+ // Match the Python autopilot's niche fallback when the curated idea queue is empty.
+ let mut niches=state.config.list("NICHES");
+ if niches.is_empty(){niches.push("interesting stories and unusual ideas".into());}
+ let recent=state.history.recent(60).unwrap_or_default().into_iter()
+  .filter_map(|row|row.get("topic").or_else(||row.get("subject")).and_then(Value::as_str).map(str::to_lowercase))
+  .collect::<std::collections::HashSet<_>>();
+ let fresh=niches.iter().filter(|n|!recent.contains(&n.to_lowercase())).cloned().collect::<Vec<_>>();
+ let pool=if fresh.is_empty(){niches}else{fresh};
+ let pick=(chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize)%pool.len();
+ body["topic"]=json!(pool[pick]);
+ body["style"]=json!(body.get("style").and_then(Value::as_str).unwrap_or("auto"));
+ body["topic_source"]=json!("niche_fallback");
+ enqueue_make(State(state),Json(body)).await
 }
 #[derive(serde::Deserialize,Default)]
 struct AssetFilter {q:Option<String>,kind:Option<String>}
