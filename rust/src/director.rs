@@ -45,6 +45,7 @@ fn format_grammar(style:&str)->(&'static str,&'static str) {
 pub fn direct(script:&ScriptDocument)->Vec<Value>{
     let style=script.style.to_lowercase();
     let (treatment,grammar)=format_grammar(&style);
+    let fantasy_rules=if style=="fantasy"{crate::fantasy::production_rules(&script.topic)}else{String::new()};
     let mut plan=Vec::new();let mut previous_camera="";
     let cameras=["push_in","pan_left","push_in","pan_right","pull_out","static"];
     let story_words=["door","room","shadow","dark","heard","knock","footsteps","ran","screamed","blood","monster","stranger","alone","silhouette"];
@@ -79,6 +80,7 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
             _=>"documentary-style real-world footage, one clear subject and visible action"
         };
         let prompt=if i==0&&mode!="gradient"{format!("OPENING HOOK FRAME: begin immediately on the clearest surprising relevant detail or action already in progress; no fade-in. {prompt}. {hint}")}else{format!("{prompt}. {hint}")};
+        let prompt=if style=="fantasy"{format!("{prompt}. {fantasy_rules}")}else{prompt};
         let framing=if (i==0&&mode!="gradient")||has(&text,&["detail","eye","hand","key","clue"]){"close_up"}else if i==0{"wide"}else{"medium"};
         let angle=if has(&text,&["tower","king","power","towering"]){"low"}else if has(&text,&["small","below","overhead","map"]){"high"}else{"eye_level"};
         let lens=if i==0||has(&text,&["detail","texture","tiny","micro"]){"macro_100mm"}else if i==0{"wide_24mm"}else{"natural_50mm"};

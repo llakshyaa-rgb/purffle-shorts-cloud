@@ -9,6 +9,7 @@ pub mod config;
 pub mod crosspost;
 pub mod director;
 pub mod effects;
+pub mod fantasy;
 pub mod generation;
 pub mod history;
 pub mod image_router;

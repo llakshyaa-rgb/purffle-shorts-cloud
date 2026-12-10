@@ -65,6 +65,7 @@ impl GenerationEngine {
         let language = if request.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en") } else { &request.language };
         let style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
         let style_guidance = style_guidance(style);
+        let fantasy_rules = if style.eq_ignore_ascii_case("fantasy") { crate::fantasy::production_rules(&request.prompt) } else { String::new() };
         let system = format!(
             "You are Purffle's senior short-form and long-form video writer, story editor, and visual director. \
              Create a complete production-ready video script in {language}, style {style}, target duration {seconds} seconds. \
