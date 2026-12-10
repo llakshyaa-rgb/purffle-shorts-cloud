@@ -8,6 +8,23 @@ use tokio_util::sync::CancellationToken;
 const JOBS_META_KEY:&str="rust_jobs";
 const MAX_HISTORY:usize=250;
 
+pub struct JobPermit{
+ permit:Option<OwnedSemaphorePermit>,
+ permits:Arc<Semaphore>,
+ active:Arc<AtomicUsize>,
+ limit:Arc<AtomicUsize>,
+ limit_lock:Arc<Mutex<()>>,
+}
+impl Drop for JobPermit{
+ fn drop(&mut self){
+  drop(self.permit.take());
+  self.active.fetch_sub(1,Ordering::Relaxed);
+  let _guard=self.limit_lock.lock().ok();
+  let desired=self.limit.load(Ordering::Relaxed).saturating_sub(self.active.load(Ordering::Relaxed));
+  let available=self.permits.available_permits();
+  if available>desired{self.permits.forget_permits(available-desired);}
+ }
+}
 #[derive(Clone)]
 pub struct JobRegistry{
  inner:Arc<Mutex<BTreeMap<u64,Value>>>,
@@ -16,6 +33,7 @@ pub struct JobRegistry{
  events:broadcast::Sender<String>,
  permits:Arc<Semaphore>,
  limit:Arc<AtomicUsize>,
+ active:Arc<AtomicUsize>,
  limit_lock:Arc<Mutex<()>>,
  history:Option<History>,
  stage_started:Arc<Mutex<BTreeMap<u64,(String,Instant)>>>,
@@ -61,22 +79,28 @@ impl JobRegistry{
    }
   }
   let registry=Self{inner:Arc::new(Mutex::new(map)),tokens:Arc::new(Mutex::new(BTreeMap::new())),
-   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),limit:Arc::new(AtomicUsize::new(limit.max(1))),limit_lock:Arc::new(Mutex::new(())),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
+   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),limit:Arc::new(AtomicUsize::new(limit.max(1))),active:Arc::new(AtomicUsize::new(0)),limit_lock:Arc::new(Mutex::new(())),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
   registry.persist();
   registry
  }
  pub fn set_limit(&self,limit:usize){
   let _guard=self.limit_lock.lock().ok();
   let target=limit.max(1);
-  let old=self.limit.load(Ordering::Relaxed).max(1);
-  let available=self.permits.available_permits();
-  let in_flight=old.saturating_sub(available);
-  let target_available=target.saturating_sub(in_flight);
-  if target_available>available{self.permits.add_permits(target_available-available);}
-  else if available>target_available{self.permits.forget_permits(available-target_available);}
   self.limit.store(target,Ordering::Relaxed);
+  let desired=target.saturating_sub(self.active.load(Ordering::Relaxed));
+  let available=self.permits.available_permits();
+  if desired>available{self.permits.add_permits(desired-available);}
+  else if available>desired{self.permits.forget_permits(available-desired);}
  }
- pub async fn acquire(&self)->Option<OwnedSemaphorePermit>{self.permits.clone().acquire_owned().await}
+ pub async fn acquire(&self)->Option<JobPermit>{
+  let permit=self.permits.clone().acquire_owned().await.ok()?;
+  let _guard=self.limit_lock.lock().ok();
+  self.active.fetch_add(1,Ordering::Relaxed);
+  let desired=self.limit.load(Ordering::Relaxed).saturating_sub(self.active.load(Ordering::Relaxed));
+  let available=self.permits.available_permits();
+  if available>desired{self.permits.forget_permits(available-desired);}
+  Some(JobPermit{permit:Some(permit),permits:self.permits.clone(),active:self.active.clone(),limit:self.limit.clone(),limit_lock:self.limit_lock.clone()})
+ }
  fn persist(&self){
   let Some(store)=&self.history else{return;};
   let snapshot=self.list();
