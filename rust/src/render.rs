@@ -157,6 +157,14 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
  let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
  let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
+ let mut emoji_inputs=Vec::<(usize,usize)>::new();
+ for (overlay_index,item) in request.overlays.iter().enumerate(){
+  if let Some(path)=item.emoji_image.as_ref().filter(|p|Path::new(p).is_file()){
+   let input_index=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some())+usize::from(background_i.is_some())+emoji_inputs.len();
+   cmd.args(["-loop","1","-i",path]);
+   emoji_inputs.push((overlay_index,input_index));
+  }
+ }
  let (scene_height,split_background_height)=if split{split_heights(request.height)}else{(request.height,request.height)};
  let mut f=Vec::<String>::new();
  let resolved_grade=if request.grade.eq_ignore_ascii_case("random"){
@@ -221,6 +229,14 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let start=if item.start.is_finite(){item.start.clamp(0.0,total)}else{0.0};
    let end=(start+if item.duration.is_finite(){item.duration.clamp(0.1,30.0)}else{2.5}).min(total);
    if end<=start{continue;}
+   if let Some((_,image_i))=emoji_inputs.iter().find(|(overlay_index,_)|*overlay_index==index){
+    let size=request.height/9;
+    let x="(W-w)/2";
+    let y="H*0.48";
+    f.push(format!("[{image_i}:v]scale={size}:{size}:force_original_aspect_ratio=decrease,format=rgba[emoji{index}];[{last}][emoji{index}]overlay=x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass[vemoji{index}]"));
+    last=format!("vemoji{index}");
+    continue;
+   }
    let accent=if item.accent.len()==7&&item.accent.starts_with('#')&&item.accent[1..].chars().all(|c|c.is_ascii_hexdigit()){format!("0x{}@0.86",&item.accent[1..])}else{"0x172033@0.86".to_owned()};
    let kind=item.kind.to_ascii_lowercase();
    let (mut x,mut y,size)=match kind.as_str(){
