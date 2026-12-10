@@ -243,15 +243,17 @@ async fn main() -> Result<()> {
             anyhow::ensure!(["pending", "used"].contains(&status.as_str()), "status must be pending or used");
             let cfg = EngineConfig::from_env()?;
             let db = History::open(&history_path(&cfg))?;
-            if clear { let count=db.clear_pending_ideas()?;println!("Cleared {count} pending ideas.");continue; }
-            if let Some(id)=remove { db.delete_idea(id)?;println!("Removed idea #{id}.");continue; }
-            if let Some(subject)=add { let id=db.add_idea(&subject,style.as_deref().unwrap_or("auto"),"")?;println!("Added idea #{id}: {subject}");continue; }
-            let rows = db.ideas(&status, limit.clamp(1, 1000))?;
-            let values = rows.iter().map(|i| json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>();
-            if as_json { print_json(&json!(values), false)?; }
+            if clear { let count=db.clear_pending_ideas()?;println!("Cleared {count} pending ideas."); }
+            else if let Some(id)=remove { db.delete_idea(id)?;println!("Removed idea #{id}."); }
+            else if let Some(subject)=add { let id=db.add_idea(&subject,style.as_deref().unwrap_or("auto"),"")?;println!("Added idea #{id}: {subject}"); }
             else {
-                println!("{status} ideas ({})", values.len());
-                for idea in values { println!("#{} [{}] {}", idea["id"], idea["style"].as_str().unwrap_or("auto"), idea["subject"].as_str().unwrap_or("")); }
+                let rows = db.ideas(&status, limit.clamp(1, 1000))?;
+                let values = rows.iter().map(|i| json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>();
+                if as_json { print_json(&json!(values), false)?; }
+                else {
+                    println!("{status} ideas ({})", values.len());
+                    for idea in values { println!("#{} [{}] {}", idea["id"], idea["style"].as_str().unwrap_or("auto"), idea["subject"].as_str().unwrap_or("")); }
+                }
             }
         }
         CommandKind::Serve { host, port } => {
