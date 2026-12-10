@@ -98,6 +98,11 @@ impl ScriptDocument {
         }
         let duration=target_seconds.max(1) as f64/self.scenes.len() as f64;
         for scene in &mut self.scenes{if scene.duration.is_none(){scene.duration=Some(duration);}}
+        let supplied_total=self.scenes.iter().map(|scene|scene.duration.unwrap_or(duration).max(0.0)).sum::<f64>();
+        if supplied_total>0.0{
+            let scale=target_seconds.max(1) as f64/supplied_total;
+            for scene in &mut self.scenes{scene.duration=Some((scene.duration.unwrap_or(duration)*scale).max(0.15));}
+        }
         let mut tags=Vec::new();let mut seen=std::collections::HashSet::new();
         for tag in self.tags.drain(..){
             let clean=tag.chars().filter(|c|!matches!(c,'<'|'>'|'#')).collect::<String>().trim().to_owned();
