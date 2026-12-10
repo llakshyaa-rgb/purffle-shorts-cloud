@@ -82,6 +82,10 @@ impl History {
   let db=self.lock()?;let mut q=db.prepare("SELECT * FROM videos ORDER BY id DESC LIMIT ?")?;
   let rows=q.query_map([limit as i64],row_json)?;Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
  }
+ pub fn all_videos(&self)->Result<Vec<Value>>{
+  let db=self.lock()?;let mut q=db.prepare("SELECT * FROM videos ORDER BY id DESC")?;
+  let rows=q.query_map([],row_json)?;Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+ }
  pub fn delete_video(&self,id:i64)->Result<()>{self.lock()?.execute("DELETE FROM videos WHERE id=?",[id])?;Ok(())}
  pub fn set_approval(&self,id:i64,approved:bool)->Result<()>{
   self.lock()?.execute("UPDATE videos SET approval_status=?1,approved_at=?2 WHERE id=?3",
