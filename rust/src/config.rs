@@ -182,7 +182,7 @@ fn defaults() -> BTreeMap<String, Value> {
         ("GOOGLE_CLIENT_SECRETS_FILE",json!("credentials.json")),("YT_TOKEN_FILE",json!("token.json")),
         ("KEEP_VIDEOS",json!(false)),("CREDIT_FOOTAGE",json!(true)),("BATCH_SIZE",json!(1)),
         ("BATCH_DELAY",json!(60)),("WORKERS",json!(1)),("OUTPUT_DIR",json!("output_videos")),("DATA_DIR",json!("data")),
-        ("OPENAI_API_KEY",json!("")),("PEXELS_API_KEY",json!("")),("PIXABAY_API_KEY",json!("")),
+        ("OPENAI_API_KEY",json!("")),("VIVAGO_API_KEY",json!("")),("VIVAGO_IMAGE_VERSION",json!("v1.0-fast")),("VIVAGO_IMAGE_RESOLUTION",json!("832*1248")),("PEXELS_API_KEY",json!("")),("PIXABAY_API_KEY",json!("")),
         ("ELEVENLABS_API_KEY",json!("")),("POLLINATIONS_API_KEY",json!("")),("CLOUDFLARE_ACCOUNT_ID",json!("")),
         ("CLOUDFLARE_API_TOKEN",json!("")),("CLOUDFLARE_IMAGE_MODEL",json!("auto")),
         ("YOUTUBE_API_KEY",json!("")),("NOTIFY_WEBHOOK",json!("")),("OFFLINE",json!(false)),
