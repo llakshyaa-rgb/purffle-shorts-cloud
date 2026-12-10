@@ -48,6 +48,8 @@ pub struct RenderRequest {
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
     #[serde(default)] pub music_ducking:bool,
     #[serde(default)] pub overlays:Vec<RenderOverlay>,
+    #[serde(default)] pub background_path:Option<String>,
+    #[serde(default)] pub background_layout:String,
 }
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
@@ -98,10 +100,14 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
  let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
+ let background=request.background_path.as_ref().filter(|p|Path::new(p).is_file());
+ let background_i=if let Some(path)=background{let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i",path]);Some(i)}else{None};
+ let split=background.is_some()&&request.background_layout.eq_ignore_ascii_case("split");
+ let scene_height=if split{(request.height/2/2)*2}else{request.height};
  let mut f=Vec::<String>::new();
  let use_motion=request.ken_burns;
  for (i,s) in request.scenes.iter().enumerate(){
-   let base=if use_motion&&s.is_image{camera_filter(&s.camera,request.width,request.height,s.duration,request.fps)}else{format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={}",request.width,request.height,request.width,request.height,request.fps)};
+   let base=if use_motion&&s.is_image{camera_filter(&s.camera,request.width,scene_height,s.duration,request.fps)}else{format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={}",request.width,scene_height,request.width,scene_height,request.fps)};
    let mut chain=base;
    if !grade(&request.grade).is_empty(){chain.push(',');chain.push_str(grade(&request.grade));}
    let effect=effect_filter(&s.effect);if !effect.is_empty(){chain.push(',');chain.push_str(&effect);}
@@ -123,6 +129,17 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  }else{
    let ins=(0..request.scenes.len()).map(|i|format!("[v{i}]")).collect::<String>();
    f.push(format!("{ins}concat=n={}:v=1:a=0[vcat]",request.scenes.len()));last="vcat".into();
+ }
+ if let Some(bg_i)=background_i{
+   let bg_h=if split{request.height-scene_height}else{request.height};
+   let bg_chain=format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={},trim=duration={:.3},setpts=PTS-STARTPTS,format=yuv420p",
+      request.width,bg_h,request.width,bg_h,request.fps,total);
+   if split{
+     f.push(format!("[{bg_i}:v]{bg_chain}[vbg]"));
+     f.push(format!("[{last}][vbg]vstack=inputs=2[vstacked]"));last="vstacked".into();
+   }else{
+     f.push(format!("[{bg_i}:v]{bg_chain}[vbg]"));last="vbg".into();
+   }
  }
  if let Some(p)=request.subtitles.as_ref().filter(|p|Path::new(p).is_file()){
    f.push(format!("[{last}]subtitles='{}'[vcap]",esc_filter(p)));last="vcap".into();

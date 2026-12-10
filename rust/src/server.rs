@@ -697,7 +697,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
        watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
        progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
        music_ducking:config.boolean("MUSIC_DUCKING"),
-       overlays};
+       overlays,
+       background_path:body.get("background_video").and_then(Value::as_str).map(str::to_owned).filter(|p|!p.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").map(str::to_owned).filter(|p|!p.trim().is_empty())),
+       background_layout:body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full").to_owned()};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
       match rendered{
        Ok(result)=>{
