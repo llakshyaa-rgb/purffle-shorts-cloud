@@ -174,6 +174,8 @@ async fn clear_ideas(State(state):State<AppState>)->Result<Json<Value>,(StatusCo
 }
 async fn learning(State(state):State<AppState>)->Json<Value>{
     let mut payload=crate::learning::read(&state.history);
+    payload["calibration"]=payload.get("report").cloned().unwrap_or(Value::Null);
+    payload["updated_at"]=payload.pointer("/report/updated_at").cloned().unwrap_or(Value::Null);
     let rows=state.history.recent(1000).unwrap_or_default();
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
     let with_stats=rows.iter().filter(|v|v.get("views").and_then(Value::as_i64).unwrap_or(0)>0).count();
