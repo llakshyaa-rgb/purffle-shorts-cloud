@@ -21,13 +21,17 @@ pub fn choose_model(prompt: &str, configured: &str) -> ImageDecision {
     }
     let p = prompt.to_ascii_lowercase();
     let hero = [
-        "opening hook frame", "hero shot", "reusable character:", "character close-up",
-        "intricate", "complex action", "cinematic key art", "main character",
-        "high-detail", "high detail", "character consistency",
+        "opening hook frame", "hero shot", "hero frame", "payoff shot",
+        "fantasy cinematic footage", "reusable character:", "character close-up",
+        "extreme close-up", "macro detail", "intricate", "complex action",
+        "multiple characters", "two characters", "crowd scene", "detailed architecture",
+        "anatomically accurate", "visible hands", "photorealistic close-up",
     ].iter().any(|needle| p.contains(needle));
     let simple = [
-        "simple background", "minimal background", "flat illustration", "simple icon",
-        "diagram", "symbolic visual", "abstract texture", "plain backdrop",
+        "simple background", "abstract background", "minimal background",
+        "subtle texture", "soft atmospheric background", "single simple object",
+        "flat illustration", "simple icon", "diagram", "symbolic visual metaphor:",
+        "diagram / explanatory graphic:", "original drawn illustration:", "plain backdrop", "distant landscape", "empty environment",
     ].iter().any(|needle| p.contains(needle));
 
     if hero {
