@@ -92,7 +92,7 @@ impl GenerationEngine {
         let fantasy_rules = if style.eq_ignore_ascii_case("fantasy") { crate::fantasy::production_rules(&request.prompt) } else { String::new() };
         let system = format!(
             "You are Purffle's senior short-form and long-form video writer, story editor, and visual director. \
-             Create a complete production-ready video script in {language}, style {style}, target duration {seconds} seconds. \
+             Create a complete production-ready video script in {language}, style {style}, target duration {seconds} seconds. Aim for approximately {target_words} spoken words and around {target_scenes} distinct scenes; these are pacing targets, not rigid constraints. \
              FORMAT RULES: {style_guidance} {fantasy_rules} \
              Output ONLY valid JSON with keys title, topic, style, language, description, hashtags (array), tags (array), scenes (array), and optional overlays (array). overlays are sparse timed visual elements: kind callout/chat/reddit/creator_panel/number_badge/emoji; fields text, secondary, body, start, duration, position, accent. Use them only when they add clarity or personality; do not cover the subject or captions, and never add one to every scene. \
              Every scene must have narration, dialogue, speaker, search_query, visual_prompt, duration. \
