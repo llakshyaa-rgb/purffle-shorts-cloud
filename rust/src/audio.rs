@@ -62,15 +62,15 @@ impl SpeechEngine {
             let words=estimate_timings(&tokens,duration,0.02,0.04);
             return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words});
         }
-        match engine.as_str() {
-            "openai" => self.openai(&req.text, &voice, &path).await?,
-            "elevenlabs" => self.elevenlabs(&req.text, &voice, &path).await?,
-            "system" => self.system_tts(&req.text, &path).await?,
-            "silent" => self.silence(&req.text, &path).await?,
+        let aligned_words = match engine.as_str() {
+            "openai" => { self.openai(&req.text, &voice, &path).await?; None },
+            "elevenlabs" => { self.elevenlabs(&req.text, &voice, &path).await?; None },
+            "system" => { self.system_tts(&req.text, &path).await?; None },
+            "silent" => { self.silence(&req.text, &path).await?; None },
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
-            "kokoro" | "coqui" => self.python_tts(&engine,&req.text,&language,&voice,&path).await?,
+            "kokoro" | "coqui" => { self.python_tts(&engine,&req.text,&language,&voice,&path).await?; None },
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
-        }
+        };
         if self.config.boolean("VOICE_CACHE") {
             fs::create_dir_all(&cache_dir).await?;
             let tmp=cache_path.with_extension("mp3.tmp");
@@ -79,7 +79,7 @@ impl SpeechEngine {
         }
         let duration = probe_duration(&path).await.unwrap_or_else(|_| estimate_duration(&req.text));
         let tokens = tokenize(&req.text, &language);
-        let words = estimate_timings(&tokens, duration, 0.02, 0.04);
+        let words = aligned_words.filter(|v|!v.is_empty()).unwrap_or_else(||estimate_timings(&tokens, duration, 0.02, 0.04));
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
     }
 
@@ -134,16 +134,41 @@ tts.tts_to_file(**kwargs)
         Ok(())
     }
 
-    async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
+    async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<Option<Vec<Word>>> {
         let default_voice=if language.starts_with("hi") {"hi-IN-SwaraNeural"} else if language.starts_with("en") {"en-US-AriaNeural"} else {"en-US-AriaNeural"};
         let voice=if voice.is_empty(){default_voice}else{voice};
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
+        let sidecar=path.with_extension("words.json");
+        let py=r#"import sys,json,asyncio,edge_tts
+text,voice,rate,out,words_path=sys.argv[1:]
+async def main():
+    comm=edge_tts.Communicate(text,voice,rate=rate,boundary="WordBoundary",receive_timeout=25)
+    words=[]
+    with open(out,"wb") as f:
+        async for item in comm.stream():
+            if item["type"]=="audio": f.write(item["data"])
+            elif item["type"]=="WordBoundary":
+                start=item["offset"]/1e7; end=start+item["duration"]/1e7
+                words.append({"text":item["text"],"start":start,"end":end,"speaker":"A"})
+    with open(words_path,"w",encoding="utf-8") as f: json.dump(words,f,ensure_ascii=False)
+asyncio.run(main())"#;
+        for python in ["python3","python"] {
+            if let Ok(output)=Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar).output().await {
+                if output.status.success() && fs::metadata(path).await.is_ok_and(|m|m.len()>0) {
+                    let aligned=fs::read_to_string(&sidecar).await.ok().and_then(|raw|serde_json::from_str::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
+                    let _=fs::remove_file(&sidecar).await;
+                    return Ok(aligned);
+                }
+                let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
+                break;
+            }
+        }
         let status=Command::new("edge-tts").args(["--voice",voice,"--rate",rate,"--text",text,"--write-media"])
             .arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
-            .context("edge-tts CLI is not installed; install the edge-tts package or select another TTS_ENGINE")?;
+            .context("edge-tts CLI/package is not installed; install edge-tts or select another TTS_ENGINE")?;
         anyhow::ensure!(status.success(),"edge-tts exited with {status}");
         anyhow::ensure!(fs::metadata(path).await?.len()>0,"edge-tts generated an empty audio file");
-        Ok(())
+        Ok(None)
     }
 
     async fn openai(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
