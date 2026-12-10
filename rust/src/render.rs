@@ -154,6 +154,24 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(total.is_finite()&&total>0.05&&total<=3600.0,"render duration exceeds 60 minutes");
  let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
  let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
+ #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
+ let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
+ if request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge")){
+  let asset_dir=output.parent().unwrap_or_else(||Path::new(".")).join(format!(".purffle-overlays-{}",std::process::id()));
+  let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":request.overlays});
+  if Path::new("rust/scripts/build_overlays.py").is_file(){
+   let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
+   let result=Command::new(python).arg("rust/scripts/build_overlays.py").arg(serde_json::to_string(&payload)?).arg(&asset_dir).output().await;
+   if let Ok(output)=result{if output.status.success(){
+    if let Ok(value)=serde_json::from_slice::<serde_json::Value>(&output.stdout){
+     if let Some(map)=value.as_object(){for (key,entry) in map{
+      let parsed=(key.parse::<usize>(),entry.get("path").and_then(serde_json::Value::as_str),entry.get("concat").and_then(serde_json::Value::as_bool),entry.get("x").and_then(serde_json::Value::as_i64),entry.get("y").and_then(serde_json::Value::as_i64));
+      if let (Ok(index),Some(path),Some(concat),Some(x),Some(y))=parsed{if Path::new(path).is_file(){pillow_assets.insert(index,PillowAsset{path:path.into(),concat,x,y});}}
+     }}
+    }
+   }}
+  }
+ }
  let mut cmd=Command::new("ffmpeg"); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
@@ -161,6 +179,13 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
  let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let mut emoji_inputs=Vec::<(usize,usize)>::new();
+ let mut pillow_inputs=Vec::<(usize,usize)>::new();
+ for (overlay_index,asset) in &pillow_assets{
+  let input_index=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some())+usize::from(background_i.is_some())+emoji_inputs.len()+pillow_inputs.len();
+  if asset.concat{cmd.args(["-f","concat","-safe","0","-i"]).arg(&asset.path);}
+  else{cmd.args(["-loop","1","-t",&format!("{:.3}",total),"-i"]).arg(&asset.path);}
+  pillow_inputs.push((*overlay_index,input_index));
+ }
  for (overlay_index,item) in request.overlays.iter().enumerate(){
   if let Some(path)=item.emoji_image.as_ref().filter(|p|Path::new(p).is_file()){
    let input_index=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some())+usize::from(background_i.is_some())+emoji_inputs.len();
@@ -232,6 +257,17 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let start=if item.start.is_finite(){item.start.clamp(0.0,total)}else{0.0};
    let end=(start+if item.duration.is_finite(){item.duration.clamp(0.1,30.0)}else{2.5}).min(total);
    if end<=start{continue;}
+   if let Some((_,image_i))=pillow_inputs.iter().find(|(overlay_index,_)|*overlay_index==index){
+    let asset=&pillow_assets[&index];
+    let label=format!("vpillow{index}");
+    if asset.concat{
+     f.push(format!("[{image_i}:v]format=yuva420p[{label}];[{last}][{label}]overlay=x={}:y={}:eof_action=pass:format=yuv420[vpillowout{index}]",asset.x,asset.y));
+    }else{
+     f.push(format!("[{image_i}:v]format=yuva420p,fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.18:alpha=1[{label}];[{last}][{label}]overlay=x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[vpillowout{index}]",(end-start-0.18).max(0.0),asset.x,asset.y));
+    }
+    last=format!("vpillowout{index}");
+    continue;
+   }
    if let Some((_,image_i))=emoji_inputs.iter().find(|(overlay_index,_)|*overlay_index==index){
     let size=request.height/9;
     let x="(W-w)/2";
