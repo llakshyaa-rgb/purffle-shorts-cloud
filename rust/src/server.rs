@@ -3,7 +3,7 @@ use serde::Serialize;
 use futures::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 use serde_json::{Value, json};
-use std::{net::SocketAddr, sync::Arc, path::Path};
+use std::{net::SocketAddr, sync::Arc, path::{Path,PathBuf}};
 use tokio::net::TcpListener;
 use tower_http::{trace::TraceLayer, services::ServeDir};
 use crate::{config::EngineConfig, effects, crosspost, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,RenderOverlay,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, youtube, VERSION};
