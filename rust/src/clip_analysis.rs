@@ -277,6 +277,9 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
  for frame in features.iter_mut(){frame.scene_cut=frame.change>=0.42;}
  result["scene_changes"]=json!(features.iter().filter(|f|f.scene_cut).count());
  let folder=work.join("native-context");tokio::fs::create_dir_all(&folder).await?;
+ if let Ok(mut entries)=tokio::fs::read_dir(&folder).await{while let Ok(Some(entry))=entries.next_entry().await{
+  if entry.path().extension().and_then(|v|v.to_str())==Some("jpg"){let _=tokio::fs::remove_file(entry.path()).await;}
+ }}
  let interval=every.max(duration/max_samples.max(1) as f64);let pattern=folder.join("context-%04d.jpg");
  let extracted=Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
   .args(["-vf",&format!("fps={:.6},scale=320:180:flags=area",1.0/interval),"-frames:v",&max_samples.to_string(),"-q:v","7"])
