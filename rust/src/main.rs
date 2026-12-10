@@ -81,6 +81,12 @@ enum CommandKind {
     Version,
 }
 
+async fn run_api(name:&str,args:serde_json::Value)->Result<serde_json::Value>{
+    let url=std::env::var("PURFFLE_ENGINE_URL").unwrap_or_else(|_|"http://127.0.0.1:8766".into());
+    let token=std::env::var("PURFFLE_ENGINE_TOKEN").unwrap_or_default();
+    purffle_engine::mcp::run_tool(&url,&token,name,args).await
+}
+
 fn history_path(config: &EngineConfig) -> PathBuf {
     PathBuf::from(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db")
 }

@@ -30,7 +30,12 @@ mod tests{
  }
 }
 
-pub async fn run_tool(base_url:&str,token:&str,name:&str,args:Value)->Result<Value>{\n let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;\n call_tool(&client,base_url,token,name,args).await\n}\n\npub async fn serve(base_url:String,token:String)->Result<()> {
+pub async fn run_tool(base_url:&str,token:&str,name:&str,args:Value)->Result<Value>{
+ let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
+ call_tool(&client,base_url,token,name,args).await
+}
+
+pub async fn serve(base_url:String,token:String)->Result<()> {
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
  let stdin=tokio::io::stdin();let mut lines=BufReader::new(stdin).lines();
  let mut stdout=tokio::io::stdout();
