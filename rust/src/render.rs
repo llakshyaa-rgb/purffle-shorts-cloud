@@ -12,6 +12,17 @@ pub struct RenderScene {
     #[serde(default)] pub camera:String,
 }
 #[derive(Clone,Debug,Deserialize)]
+#[derive(Clone,Debug,Deserialize)]
+pub struct RenderOverlay {
+ #[serde(default)] pub kind:String,
+ #[serde(default)] pub text:String,
+ #[serde(default)] pub secondary:String,
+ #[serde(default)] pub body:String,
+ #[serde(default)] pub start:f64,
+ #[serde(default)] pub duration:f64,
+ #[serde(default)] pub position:String,
+ #[serde(default)] pub accent:String,
+}
 pub struct RenderRequest {
     pub scenes:Vec<RenderScene>, pub audio_path:String, pub output_path:String,
     #[serde(default="default_width")] pub width:u32,
@@ -36,6 +47,7 @@ pub struct RenderRequest {
     #[serde(default)] pub progress_bar:bool,
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
     #[serde(default)] pub music_ducking:bool,
+    #[serde(default)] pub overlays:Vec<RenderOverlay>,
 }
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true}
 #[derive(Clone,Debug,Serialize)]
@@ -125,6 +137,35 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    let start=request.overlay_start.max(0.0);let end=(start+request.overlay_duration.max(0.1)).min(total);
    let y=if request.overlay_position=="top"{"h*0.22"}else if request.overlay_position=="bottom"{"h*0.72"}else{"(h-text_h)/2"};
    f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.58:boxborderw=22:x=(w-text_w)/2:y={}:enable='between(t,{start:.3},{end:.3})'[voverlay]",esc_filter(text),request.height/24,y));last="voverlay".into();
+ }
+
+ for (index,item) in request.overlays.iter().take(40).enumerate(){
+   let start=if item.start.is_finite(){item.start.clamp(0.0,total)}else{0.0};
+   let end=(start+if item.duration.is_finite(){item.duration.clamp(0.1,30.0)}else{2.5}).min(total);
+   if end<=start{continue;}
+   let accent=if item.accent.len()==7&&item.accent.starts_with('#')&&item.accent[1..].chars().all(|c|c.is_ascii_hexdigit()){format!("0x{}@0.86",&item.accent[1..])}else{"0x172033@0.86".to_owned()};
+   let kind=item.kind.to_ascii_lowercase();
+   let (x,y,size)=match kind.as_str(){
+    "chat"=>("w*0.08","h*0.66",request.height/30),
+    "reddit"|"post_card"=>("w*0.08","h*0.17",request.height/34),
+    "creator_panel"|"panel"=>("w*0.08","h*0.68",request.height/32),
+    "number_badge"|"badge"=>("w*0.08","h*0.18",request.height/18),
+    "emoji"=>("(w-text_w)/2","h*0.52",request.height/9),
+    _=>("(w-text_w)/2","h*0.70",request.height/28),
+   };
+   let text=if item.text.trim().is_empty(){item.kind.as_str()}else{item.text.as_str()};
+   let label=if kind=="number_badge"||kind=="badge"{
+    format!("drawbox=x=w*0.055:y=h*0.145:w=w*0.20:h=h*0.09:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x=w*0.10:y=h*0.17:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
+   }else{
+    format!("drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
+   };
+   f.push(format!("[{last}]{label}[vextra{index}]"));last=format!("vextra{index}");
+   let secondary=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
+   if !secondary.trim().is_empty()&&!matches!(kind.as_str(),"emoji"|"number_badge"|"badge"){
+    let second_y=if kind=="chat"{"h*0.74"}else if kind=="reddit"||kind=="post_card"{"h*0.25"}else{"h*0.76"};
+    f.push(format!("[{last}]drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:box=1:boxcolor={accent}:boxborderw=18:x=w*0.08:y={second_y}:enable='between(t\\,{start:.3}\\,{end:.3})'[vextra{index}b]",esc_filter(secondary),request.height/42));
+    last=format!("vextra{index}b");
+   }
  }
  if request.progress_bar{
    f.push(format!("[{last}]drawbox=x=0:y=ih-8:w=iw*(t/{total:.3}):h=8:color=white@0.85:t=fill[vprogress]"));last="vprogress".into();

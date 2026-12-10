@@ -69,7 +69,7 @@ impl GenerationEngine {
             "You are Purffle's senior short-form and long-form video writer, story editor, and visual director. \
              Create a complete production-ready video script in {language}, style {style}, target duration {seconds} seconds. \
              FORMAT RULES: {style_guidance} \
-             Output ONLY valid JSON with keys title, topic, style, language, description, hashtags (array), tags (array), scenes (array). \
+             Output ONLY valid JSON with keys title, topic, style, language, description, hashtags (array), tags (array), scenes (array), and optional overlays (array). overlays are sparse timed visual elements: kind callout/chat/reddit/creator_panel/number_badge/emoji; fields text, secondary, body, start, duration, position, accent. Use them only when they add clarity or personality; do not cover the subject or captions, and never add one to every scene. \
              Every scene must have narration, dialogue, speaker, search_query, visual_prompt, duration. \
              For dialogue, fantasy and chat formats, preserve distinct speaker turns in dialogue/speaker fields and do not flatten all characters into one narrator. \
              For factual formats, never invent statistics, studies, quotations or sources; qualify uncertain claims. For news, avoid presenting stale information as current. \

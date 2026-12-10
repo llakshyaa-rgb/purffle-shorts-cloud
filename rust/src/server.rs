@@ -591,7 +591,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
        ken_burns:config.boolean("KEN_BURNS"),title:Some(project.script.title.clone()),
        watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
        progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
-       music_ducking:config.boolean("MUSIC_DUCKING")};
+       music_ducking:config.boolean("MUSIC_DUCKING"),
+       overlays:serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default()};
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
       match rendered{
        Ok(result)=>{
