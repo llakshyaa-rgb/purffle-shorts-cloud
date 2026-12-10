@@ -107,3 +107,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Clip analysis now includes optional OpenCV face/eye detection, animation-texture signals and bounded Tesseract OCR; these signals influence native visual-moment ranking.
 - Stock search results now use persistent positive/negative TTL caching and strict shot-specific relevance scoring to reject incidental keyword matches.
 - YouTube question discovery now uses diversified query starts and subject-stem relevance filters; autocomplete uses locale and region.
+
+- Cross-posting now matches Python's case-insensitive `#shorts` removal and character-count caption limits, passes Instagram cover offsets to both direct and relay APIs, normalizes scheduled dates to UTC, publishes immediately through the direct Instagram API when a future slot is supplied (as Python does), adds Upload-Post HTTP status hints, and converts unresolved per-network submissions to failures when the relay job reports an overall failure.
