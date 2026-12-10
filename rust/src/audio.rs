@@ -6,6 +6,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{path::{Path, PathBuf}, process::Stdio, time::Duration};
+use sha2::{Digest,Sha256};
 use tokio::{fs, process::Command};
 use crate::{config::EngineConfig, story::ScriptDocument, timing::{estimate_timings, tokenize, Word}};
 
@@ -48,6 +49,19 @@ impl SpeechEngine {
         let voice = if req.voice.trim().is_empty() { self.config.string("TTS_VOICE").unwrap_or("").to_owned() } else { req.voice };
         let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
         let path = out_dir.join(format!("{stem}.mp3"));
+        let cache_key=voice_cache_key(&req.text,&engine,&language,&voice,
+            self.config.string("TTS_MODEL").unwrap_or(""),
+            self.config.string("TTS_RATE").unwrap_or(""),
+            self.config.string("TTS_INSTRUCTIONS").unwrap_or(""));
+        let cache_dir=self.config.cache_dir.join("voice_cache");
+        let cache_path=cache_dir.join(format!("{cache_key}.mp3"));
+        if self.config.boolean("VOICE_CACHE") && fs::metadata(&cache_path).await.is_ok() {
+            fs::copy(&cache_path,&path).await.context("could not restore cached narration")?;
+            let duration=probe_duration(&path).await.unwrap_or_else(|_|estimate_duration(&req.text));
+            let tokens=tokenize(&req.text,&language);
+            let words=estimate_timings(&tokens,duration,0.02,0.04);
+            return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words});
+        }
         match engine.as_str() {
             "openai" => self.openai(&req.text, &voice, &path).await?,
             "elevenlabs" => self.elevenlabs(&req.text, &voice, &path).await?,
@@ -56,6 +70,12 @@ impl SpeechEngine {
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
             "kokoro" | "coqui" => anyhow::bail!("{engine} requires its local model runtime; this Rust build does not download or bundle model weights."),
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
+        }
+        if self.config.boolean("VOICE_CACHE") {
+            fs::create_dir_all(&cache_dir).await?;
+            let tmp=cache_path.with_extension("mp3.tmp");
+            fs::copy(&path,&tmp).await?;
+            fs::rename(&tmp,&cache_path).await?;
         }
         let duration = probe_duration(&path).await.unwrap_or_else(|_| estimate_duration(&req.text));
         let tokens = tokenize(&req.text, &language);
@@ -150,6 +170,13 @@ impl SpeechEngine {
     }
 }
 
+
+fn voice_cache_key(text:&str,engine:&str,language:&str,voice:&str,model:&str,rate:&str,instructions:&str)->String{
+ let mut hash=Sha256::new();
+ for value in [text,engine,language,voice,model,rate,instructions]{hash.update(value.as_bytes());hash.update([0]);}
+ hex::encode(hash.finalize())
+}
+
 async fn save_response(response: reqwest::Response, path: &Path) -> Result<()> {
     let status=response.status();
     let bytes=response.bytes().await?;
@@ -191,4 +218,5 @@ mod tests {
     use super::*;
     #[test] fn estimate_speech_duration_has_floor(){assert!(estimate_duration("")>=0.4);}
     #[test] fn filenames_are_sanitized(){assert_eq!(safe_stem("../../my voice!.mp3"),"my_voice_");}
+    #[test] fn voice_cache_separates_voice_and_language(){assert_ne!(voice_cache_key("hello","edge","en","aria","","+8%",""),voice_cache_key("hello","edge","hi","swara","","+8%",""));}
 }
