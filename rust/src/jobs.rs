@@ -95,7 +95,7 @@ impl JobRegistry{
   let changed=self.stage_started.lock().ok().and_then(|mut map|{
    let prior=map.get(&id).map(|(old,instant)|(old.clone(),instant.elapsed().as_secs_f64()));
    match prior{
-    Some((old,seconds)) if old==stage=>None,
+    Some((old,_seconds)) if old==stage=>None,
     Some((old,seconds))=>{map.insert(id,(stage.to_owned(),Instant::now()));Some((old,seconds))},
     None=>{map.insert(id,(stage.to_owned(),Instant::now()));None}
    }
@@ -153,4 +153,22 @@ mod tests{
   drop(restored);drop(registry);drop(history);
   let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
  }
+ #[test]fn records_stage_runtime_samples_in_persistent_history(){
+  let path=std::env::temp_dir().join(format!("purffle-stage-timing-{}.db",std::process::id()));
+  let history=History::open(&path).unwrap();
+  let registry=JobRegistry::with_history(1,history.clone());
+  let(id,_)=registry.create("make","stage timing");
+  registry.update(id,"running",5,"writing_script","writing");
+  std::thread::sleep(std::time::Duration::from_millis(70));
+  registry.update(id,"running",45,"rendering","rendering");
+  std::thread::sleep(std::time::Duration::from_millis(70));
+  registry.finish(id,json!({"ok":true}));
+  let report=history.get_meta("stage_timing_v1").unwrap().unwrap();
+  let value:Value=serde_json::from_str(&report).unwrap();
+  assert!(value["stages"]["writing_script"]["samples"].as_u64().unwrap_or(0)>=1);
+  assert!(value["stages"]["rendering"]["average_seconds"].as_f64().unwrap_or(0.0)>=0.05);
+  drop(registry);drop(history);
+  let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
+ }
+
 }
