@@ -243,37 +243,39 @@ impl GenerationEngine {
         let allow_vivago=sources.iter().any(|v|v.eq_ignore_ascii_case("vivago"));
         anyhow::ensure!(allow_stock||allow_cloudflare||allow_openai||allow_pollinations||allow_vivago,
             "No supported remote visual source is enabled. Select cloudflare, openai, pollinations, vivago, pexels, pixabay or commons.");
-        if !allow_stock&&!allow_cloudflare&&(allow_openai||allow_pollinations||allow_vivago){
-            if allow_openai{
-                match self.generate_openai_image(prompt,scene).await{
-                    Ok(asset)=>return Ok(asset),
-                    Err(openai_error) if allow_vivago=>return self.generate_vivago_image(prompt,scene).await
-                        .map_err(|vivago_error|anyhow::anyhow!("OpenAI image failed ({openai_error:#}); Vivago fallback failed ({vivago_error:#})")),
-                    Err(openai_error) if allow_pollinations=>return self.generate_pollinations_image(prompt,scene).await
-                        .map_err(|pollinations_error|anyhow::anyhow!("OpenAI image failed ({openai_error:#}); Pollinations fallback failed ({pollinations_error:#})")),
-                    Err(error)=>return Err(error),
-                }
-            }
-            if allow_vivago{return self.generate_vivago_image(prompt,scene).await;}
-            return self.generate_pollinations_image(prompt,scene).await;
+        let ai_allowed=allow_openai||allow_pollinations||allow_vivago;
+        if !allow_stock&&!allow_cloudflare{return self.generate_ai_visual(prompt,scene,allow_openai,allow_vivago,allow_pollinations).await;}
+        if allow_stock&&!allow_cloudflare&&!ai_allowed{
+            return self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await;
         }
-        if allow_stock&&!allow_cloudflare&&!allow_openai&&!allow_pollinations&&!allow_vivago{return self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await;}
-        if allow_cloudflare&&!allow_stock&&!allow_openai&&!allow_pollinations&&!allow_vivago{return self.generate_image(prompt,scene).await;}
+        if allow_cloudflare&&!allow_stock&&!ai_allowed{return self.generate_image(prompt,scene).await;}
         let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
-        let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
+        let prefer_stock=allow_stock&&self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
         if prefer_stock{
             match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
                 Ok(asset)=>Ok(asset),
-                Err(stock_error)=>self.generate_image(prompt,scene).await
-                    .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image generation failed ({image_error:#})"))
+                Err(stock_error)=>{
+                    let image=if allow_cloudflare{self.generate_image(prompt,scene).await}else{self.generate_ai_visual(prompt,scene,allow_openai,allow_vivago,allow_pollinations).await};
+                    image.map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); image fallback failed ({image_error:#})"))
+                }
             }
         }else{
-            match self.generate_image(prompt,scene).await{
+            let image=if allow_cloudflare{self.generate_image(prompt,scene).await}else{self.generate_ai_visual(prompt,scene,allow_openai,allow_vivago,allow_pollinations).await};
+            match image{
                 Ok(asset)=>Ok(asset),
-                Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
-                    .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
+                Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
+                    .map_err(|stock_error|anyhow::anyhow!("image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})")),
+                Err(error)=>Err(error),
             }
         }
+    }
+
+    async fn generate_ai_visual(&self,prompt:&str,scene:usize,openai:bool,vivago:bool,pollinations:bool)->Result<VisualAsset>{
+        let mut errors=Vec::new();
+        if openai{match self.generate_openai_image(prompt,scene).await{Ok(v)=>return Ok(v),Err(e)=>errors.push(format!("OpenAI: {e:#}"))}}
+        if vivago{match self.generate_vivago_image(prompt,scene).await{Ok(v)=>return Ok(v),Err(e)=>errors.push(format!("Vivago: {e:#}"))}}
+        if pollinations{match self.generate_pollinations_image(prompt,scene).await{Ok(v)=>return Ok(v),Err(e)=>errors.push(format!("Pollinations: {e:#}"))}}
+        anyhow::bail!("all selected AI image providers failed: {}",errors.join("; "))
     }
 
     async fn generate_local_visual(&self,query:&str,prompt:&str,scene:usize,mode:&str,style_key:&str)->Result<VisualAsset>{
