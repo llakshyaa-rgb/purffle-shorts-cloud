@@ -105,6 +105,8 @@ pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_
  let dimensions=String::from_utf8_lossy(&probe.stdout);
  let Some((sw,sh))=dimensions.trim().split_once('x').and_then(|(w,h)|Some((w.parse::<u32>().ok()?,h.parse::<u32>().ok()?)))else{return Ok(None);};
  if sw==0||sh==0{return Ok(None);}
+ let target=out_w as f64/out_h.max(1) as f64;
+ if sw as f64/sh as f64<=target+0.01{return Ok(None);}
  let model_dir=cache_dir.join("models");
  tokio::fs::create_dir_all(&model_dir).await?;
  let yunet=model_dir.join("face_detection_yunet_2023mar.onnx");
