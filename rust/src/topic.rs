@@ -34,10 +34,11 @@ pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
  let lang=language.split('-').next().unwrap_or("en");
  let geo=cfg.string("TRENDS_GEO").unwrap_or("US");
  let Ok(client)=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).user_agent("PurffleEngine/0.1").build()else{return Vec::new();};
- let words=regex::Regex::new(r"[^\\W\\d_][\\w'-]*").unwrap();
+ let words=regex::Regex::new(r"[^\W\d_][\w'-]*").unwrap();
  let generic=["facts","fact","mind","blowing","strange","true","tips","stories","story","things","about","world","weird","famous","amazing","interesting","random","cool","fun","best","top","with","how","why","what","the","and","for"];
  let stems=|s:&str|->std::collections::HashSet<String>{
-  words.find_iter(&s.to_lowercase()).map(|m|m.as_str().trim_matches(['-','\'']).to_owned())
+  let lower=s.to_lowercase();
+  words.find_iter(&lower).map(|m|m.as_str().trim_matches(['-','\'']).to_owned())
    .filter(|w|w.len()>2&&!generic.contains(&w.as_str())).map(|w|{
     if w.ends_with("ies")&&w.len()>4{format!("{}y",&w[..w.len()-3])}
     else if w.ends_with("es")&&w.len()>4{w[..w.len()-2].to_owned()}
@@ -48,7 +49,8 @@ pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
  let need=2.min(subject.len());
  let mut seeds=vec![query.clone()];
  if lang=="en"{
-  if let Some(main)=words.find_iter(&query.to_lowercase()).map(|m|m.as_str()).find(|w|!generic.contains(w)){ 
+  let query_lower=query.to_lowercase();
+  if let Some(main)=words.find_iter(&query_lower).map(|m|m.as_str()).find(|w|!generic.contains(w)){ 
    seeds.extend([format!("why do {main}"),format!("why is {main}"),format!("how do {main}")]);
   }
  }
