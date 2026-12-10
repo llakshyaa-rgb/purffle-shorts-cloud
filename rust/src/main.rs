@@ -218,10 +218,22 @@ async fn main() -> Result<()> {
             let value=run_api("translate_video",json!({"id":id,"language":language})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Run { count, once, batch, workers, delay } => {
+        CommandKind::Run { count, once, batch, workers, delay, topic, source, niche, style, language, duration, provider, model, tts, voice, voice_b, no_review, also_lang, visuals, caption_style, caption_position, grade, transition, aspect, resolution, fps, encoder, no_music, background_video, background_layout, no_sfx, no_emoji, no_upload, privacy, publish_times, publish_to } => {
             let info=run_api("info",json!({})).await?;
             let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
-            let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload);
+            let upload=if no_upload{false}else{std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload)};
+            let overrides=json!({
+                "topic":topic,"source":source,"niche":niche,"style":style,"language":language,"duration":duration,
+                "provider":provider,"model":model,"tts":tts,"voice":voice,"voice_b":voice_b,"no_review":no_review,
+                "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
+                "visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
+                "caption_style":caption_style,"caption_position":caption_position,"grade":grade,"transition":transition,
+                "aspect":aspect,"resolution":resolution,"fps":fps,"encoder":encoder,
+                "music":if no_music{Some(false)}else{None},"background_video":background_video,"background_layout":background_layout,
+                "sound_effects":if no_sfx{Some(false)}else{None},"no_emoji":no_emoji,"upload":upload,"privacy":privacy,
+                "publish_times":publish_times.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
+                "publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())
+            });
             let batch_size=batch.unwrap_or_else(||info.pointer("/settings/BATCH_SIZE").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize).clamp(1,20);
             let concurrency=workers.unwrap_or_else(||info.pointer("/settings/WORKERS").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize).clamp(1,8);
             let pause=delay.unwrap_or_else(||info.pointer("/settings/BATCH_DELAY").and_then(serde_json::Value::as_u64).unwrap_or(60));
@@ -233,7 +245,9 @@ async fn main() -> Result<()> {
                 if target==0{break;}
                 let mut launches=tokio::task::JoinSet::new();
                 for _ in 0..target {
-                    launches.spawn(async move {run_api("make_next",json!({"upload":upload})).await});
+                    let mut request=overrides.clone();
+                    request["upload"]=json!(upload);
+                    launches.spawn(async move {run_api("make_next",request).await});
                 }
                 let mut job_ids=Vec::new();
                 while let Some(result)=launches.join_next().await {
