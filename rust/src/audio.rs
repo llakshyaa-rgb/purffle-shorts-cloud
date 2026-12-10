@@ -116,7 +116,8 @@ if voice: kwargs["speaker"]=voice
 tts.tts_to_file(**kwargs)
 "#
         };
-        let args=if engine=="kokoro"{vec![engine,text,voice,language,rate,&wav.display().to_string()]}else{vec![engine,text,voice,language,rate,model,&wav.display().to_string()]};
+        let wav_path=wav.display().to_string();
+        let args:Vec<String>=if engine=="kokoro"{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),wav_path]}else{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),model.to_owned(),wav_path]};
         let mut last_error=String::new();
         for executable in ["python3","python"] {
             match Command::new(executable).arg("-c").arg(script).args(&args).output().await {
