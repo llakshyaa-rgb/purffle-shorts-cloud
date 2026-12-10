@@ -251,8 +251,13 @@ async fn youtube_auth_callback(State(state):State<AppState>,axum::extract::Query
  }
 }
 fn html_escape(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;")}
+fn is_mature_record(row:&Value)->bool{
+ row.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)
+  ||row.get("mature_tone").and_then(Value::as_i64).unwrap_or(0)!=0
+}
 fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
  let row=state.history.get_video(video_id).map_err(|e|e.to_string())?.ok_or_else(||"video not found".to_owned())?;
+ if is_mature_record(&row){return Err("This video uses Dark & Mature Themes and is private-only; publishing and cross-posting are disabled.".into());}
  let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
  let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
@@ -384,6 +389,17 @@ fn captions_srt(words:&[crate::timing::Word])->String{
  out
 }
 
+#[cfg(test)]
+mod mature_record_tests{
+ use super::*;
+ #[test]fn detects_boolean_and_sql_integer_mature_flags(){
+  assert!(is_mature_record(&json!({"mature_tone":true})));
+  assert!(is_mature_record(&json!({"mature_tone":1})));
+  assert!(!is_mature_record(&json!({"mature_tone":0})));
+  assert!(!is_mature_record(&json!({})));
+ }
+}
+
 fn supplied_script(body:&Value)->Option<Value>{
  body.get("script").filter(|value|!value.is_null()).cloned()
 }
@@ -460,6 +476,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  if let Some(keywords)=body.get("_topic_keywords").and_then(Value::as_array){
   let list=keywords.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
   if !list.is_empty(){topic.push_str("\n\nReal YouTube search phrases (use only if relevant): ");topic.push_str(&list.join("; "));}
+ }
+ if body.get("mature_tone").and_then(Value::as_bool).unwrap_or(state.config.boolean("MATURE_TONE")){
+  topic.push_str("\n\nCreator enabled Dark & Mature Themes. Mature storytelling is allowed, but keep it fictional or factual as appropriate, avoid graphic exploitation, and mark this video private-only. Never enable publishing.");
  }
  let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
  let language=body.get("language").and_then(Value::as_str).unwrap_or("en").to_owned();
@@ -563,6 +582,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
         fields.insert("title".into(),json!(project.script.title));fields.insert("description".into(),json!(project.script.description));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
+        let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(config.boolean("MATURE_TONE"));
+        fields.insert("mature_tone".into(),json!(mature));
+        if mature{fields.insert("approval_status".into(),json!("private-only"));}
         fields.insert("folder".into(),json!(out_dir.display().to_string()));
         match history.add_video(&fields){
          Ok(video_id)=>{
@@ -621,6 +643,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
 async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let approved=body.get("approved").and_then(Value::as_bool).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"approved must be a boolean"}))))?;
  match state.history.get_video(id){
+  Ok(Some(row)) if is_mature_record(&row)=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Dark & Mature Themes videos are private-only and cannot be approved for publishing"})))),
   Ok(Some(_))=>{},
   Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
@@ -637,6 +660,7 @@ async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum:
   Some(parsed.to_rfc3339())
  };
  match state.history.get_video(id){
+  Ok(Some(row)) if is_mature_record(&row) && publish_at.is_some()=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Dark & Mature Themes videos are private-only and cannot be scheduled"})))),
   Ok(Some(_))=>{},
   Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
