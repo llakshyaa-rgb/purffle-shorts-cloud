@@ -489,7 +489,6 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
                     if !strong_stock_match(&item,search_query,&directed,prompt){continue;}
                     let relevance=stock_relevance(&item,search_query);
-                    let ratio=if item.width>0&&item.height>0{item.width as f64/item.height as f64}else{0.0};
                     let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
                     let orientation_score=if shape==orientation{2.5}else{0.0};
                     let resolution=if item.width.min(item.height)>=1080{1.0}else{0.0};
