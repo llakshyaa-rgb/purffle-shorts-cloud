@@ -1159,7 +1159,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
    if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
    let temp_output=temp_folder.join("video.mp4");
-   let face_filter=if crop=="face"{crate::clip_analysis::face_crop_filter(&source_path,start,clip_len,1080,1920).await.ok().flatten()}else{None};
+   let face_filter=if crop=="face"{crate::clip_analysis::face_crop_filter(&source_path,start,clip_len,1080,1920,&config.cache_dir).await.ok().flatten()}else{None};
    if face_filter.is_some(){face_tracked+=1;}
    let output_filter=if crop=="blur"{
     "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned()
