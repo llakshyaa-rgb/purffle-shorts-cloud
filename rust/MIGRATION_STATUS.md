@@ -31,6 +31,18 @@ These are the remaining differences identified by the source comparison; they ar
 - Provider routing now has two-attempt transient retries, 90-second cooldowns, configured/automatic fallback routing, Cloudflare Gemma/GLM no-thinking parameters, and the dedicated Cloudflare GPT-OSS Responses endpoint. Remaining differences include Python's full schema-mode downgrade/compact recovery behaviour and some provider-specific request nuances.
 - Rust retains stage-timing ETA estimates and SEO autocomplete. Python's writer prompt asks models not to invent factual claims, statistics or citations; Python main does not provide a separate external fact-check/citation-verification service, so that is not an omitted Python feature.
 
+## Recent parity additions
+
+- Chat overlays retain per-message speaker identity and scene-aligned timing, with rolling history, typing indicators and per-message pop-in animation.
+- Twemoji sprites are fetched from the pinned 17.0.2 release, PNG-validated, cached and composited as timed FFmpeg overlays.
+- Non-Edge word alignment supports OpenAI Whisper word timestamps, faster-whisper, and a configured local whisper_timestamped fallback; automatic mode follows CPU/GPU selection.
+- Kokoro and Coqui runtimes place their Hugging Face, Torch and Coqui model caches under the Rust engine model directory.
+- Face tracking prefers cached OpenCV YuNet, then MediaPipe, then Haar, with half-second sampling, median smoothing and shot-aware crop changes.
+- Provider routing includes transient retries, 90-second cooldowns, automatic/configured fallback, Cloudflare GPT-OSS Responses support, and disabled thinking parameters for Gemma/GLM.
+- CLI supports make no-upload and clip-edit overrides, plus run batch/worker/delay controls.
+- Script response parsing extracts JSON from surrounding prose and repairs trailing commas.
+- Caption font families are selected by language and cached on demand; FFmpeg/libass receives the font directory with a system-font fallback.
+
 ## Release gate
 
 Do not make the Rust binary the default command, remove Python, or change the Python Studio until each remaining item is ported or explicitly accepted as out of scope, and local Rust tests, end-to-end tests, Android/Termux builds, and real provider/render/publishing smoke tests pass. Performance claims require same-device benchmarks. The current editing environment has no Rust toolchain, so no `cargo check`, `cargo test`, or runtime success is claimed.
