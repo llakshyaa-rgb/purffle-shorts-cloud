@@ -1027,6 +1027,115 @@ async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::H
 async fn enqueue_draft(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  body["draft_only"]=json!(true);enqueue_make(State(state),Json(body)).await
 }
+
+async fn translate_video(State(state):State<AppState>,axum::extract::Path(source_id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let language=body.get("language").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+ if language.is_empty()||language.len()>32{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Provide a target language code, for example es, hi, or ja"}))));}
+ let source=state.history.get_video(source_id).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?
+  .ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"Source video not found"}))))?;
+ let raw_script=state.history.get_meta(&format!("video_{source_id}_script")).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?
+  .ok_or_else(||(StatusCode::CONFLICT,Json(json!({"error":"The source video has no saved script to translate"}))))?;
+ let source_script=ScriptDocument::from_json(&raw_script).map_err(|e|(StatusCode::CONFLICT,Json(json!({"error":format!("Saved source script is invalid: {e}")}))))?;
+ let raw_meta=state.history.get_meta(&format!("video_{source_id}_metadata")).ok().flatten().unwrap_or_else(||"{}".into());
+ let metadata=serde_json::from_str::<Value>(&raw_meta).unwrap_or_else(|_|json!({}));
+ let visuals=metadata.get("visuals").and_then(Value::as_array).cloned().unwrap_or_default();
+ if visuals.is_empty(){return Err((StatusCode::CONFLICT,Json(json!({"error":"Source video has no reusable scene-visual manifest"}))));}
+ let missing=source_script.scenes.iter().enumerate().filter(|(i,_)|!visuals.iter().any(|v|v["scene"].as_u64()==Some((*i+1) as u64)&&v["path"].as_str().is_some_and(|p|Path::new(p).is_file()))).count();
+ if missing>0{return Err((StatusCode::CONFLICT,Json(json!({"error":format!("{missing} source scene visuals are missing; translated variants require the original visual files")}))));}
+ let provider=providers::resolve_provider(&state.config).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
+ let llm=ProviderClient::new(state.config.http_timeout(),8).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
+ let (job_id,token)=state.jobs.create_with_input("translate",&format!("Translate video #{source_id} to {language}"),body.clone());
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let speech=state.speech.clone();let config=state.config.clone();
+ tokio::spawn(async move{
+  let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},p=slots.acquire()=>p};
+  let Some(_permit)=permit else{jobs.fail(job_id,"Job queue is shutting down".into());return;};
+  jobs.update(job_id,"running",8,"translating_script",&format!("Translating every narration and dialogue line to {language}"));
+  let prompt=format!("Translate this complete video script into language {language}. Return ONLY JSON with title, description, hashtags, tags, scenes and overlays. Every output scene must preserve its exact source scene order and count. For each scene translate narration and dialogue naturally, preserve meaning, jokes, tone, names and factual details, and keep narration/dialogue separate. Preserve speaker labels, scene duration, search_query, visual_prompt and all non-language metadata unchanged. Translate visible overlay text/secondary/body too. Do not summarize, omit, add or merge scenes. Preserve numbers and proper nouns. Source script:\n{}",serde_json::to_string(&source_script).unwrap_or_default());
+  let messages=[ChatMessage{role:"system".into(),content:"You are a professional audiovisual localization translator. Translate faithfully, naturally and completely. Output valid JSON only.".into()},ChatMessage{role:"user".into(),content:prompt}];
+  let translated=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=llm.complete(&provider,&messages,0.2,9000)=>r};
+  let translated=match translated{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Script translation failed: {e:#}"));return;}};
+  let value=match serde_json::from_str::<Value>(&strip_fence(&translated)){Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Translator returned invalid JSON: {e}"));return;}};
+  let mut script=source_script.clone();
+  if let Some(v)=value["title"].as_str(){script.title=v.to_owned();}
+  if let Some(v)=value["description"].as_str(){script.description=v.to_owned();}
+  if let Some(v)=value["hashtags"].as_array(){script.hashtags=v.iter().filter_map(Value::as_str).map(str::to_owned).collect();}
+  if let Some(v)=value["tags"].as_array(){script.tags=v.iter().filter_map(Value::as_str).map(str::to_owned).collect();}
+  let translated_scenes=match value["scenes"].as_array(){Some(v) if v.len()==script.scenes.len()=>v,_=>{jobs.fail(job_id,"Translation did not preserve the source scene count; no partial variant was created.".into());return;}};
+  for (scene,item) in script.scenes.iter_mut().zip(translated_scenes){
+   let narration=item["narration"].as_str().unwrap_or("").trim();
+   let dialogue=item["dialogue"].as_str().unwrap_or("").trim();
+   if (!scene.narration.trim().is_empty()&&narration.is_empty())||(!scene.dialogue.trim().is_empty()&&dialogue.is_empty()){
+    jobs.fail(job_id,"Translation omitted narration or dialogue from a scene; no partial variant was created.".into());return;
+   }
+   scene.narration=narration.to_owned();scene.dialogue=dialogue.to_owned();
+  }
+  if let Some(overlays)=value["overlays"].as_array(){script.extra.insert("overlays".into(),json!(overlays));}
+  script.language=language.clone();script.extra.insert("translation_of".into(),json!(source_id));
+  if let Err(e)=script.validate(){jobs.fail(job_id,format!("Translated script failed validation: {e:#}"));return;}
+  if token.is_cancelled(){jobs.fail(job_id,"Cancelled".into());return;}
+  jobs.update(job_id,"running",32,"voice","Generating localized narration and dialogue");
+  let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
+  let folder=output_root.join(format!("translated-{source_id}-{}",language.chars().filter(|c|c.is_ascii_alphanumeric()||*c=='-').take(32).collect::<String>()));
+  let audio_dir=folder.join("audio");
+  if let Err(e)=tokio::fs::create_dir_all(&audio_dir).await{jobs.fail(job_id,format!("Could not create translation output folder: {e}"));return;}
+  let audio=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=speech.synthesize_script(&script,&audio_dir)=>r};
+  let audio=match audio{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Localized voice generation failed: {e:#}"));return;}};
+  let mut scenes=Vec::new();
+  for (index,scene) in script.scenes.iter().enumerate(){
+   if let Some(asset)=visuals.iter().find(|v|v["scene"].as_u64()==Some((index+1) as u64)){
+    let path=asset["path"].as_str().unwrap_or("").to_owned();
+    let plan=director::direct(&script);
+    let camera=plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
+    scenes.push(RenderScene{path,duration:scene.duration.unwrap_or(4.0),is_image:asset["is_image"].as_bool().unwrap_or(false),effect:String::new(),camera});
+   }
+  }
+  let out=folder.join("video.mp4");
+  let subtitle_path=folder.join("captions.srt");
+  let subtitle_text=captions_srt(&audio.words);
+  let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
+  let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
+  let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+  let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),width:w,height:h,
+   fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,music_path:None,
+   music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:None,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
+   overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
+   transition:config.string("TRANSITION").unwrap_or("random").into(),transition_seconds:config.number("TRANSITION_SECONDS").unwrap_or(0.35),
+   grade:config.string("COLOR_GRADE").unwrap_or("").into(),ken_burns:config.boolean("KEN_BURNS"),
+   title:if config.boolean("HOOK_OVERLAY"){Some(script.title.clone())}else{None},
+   watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
+   progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,
+   music_ducking:config.boolean("MUSIC_DUCKING"),overlays};
+  jobs.update(job_id,"running",68,"rendering","Rendering localized video with the original visual sequence");
+  let rendered=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=render_video(request)=>r};
+  match rendered{
+   Ok(result)=>{
+    let mature=is_mature_record(&source);
+    let mut fields=serde_json::Map::new();
+    fields.insert("created_at".into(),json!(chrono::Utc::now().to_rfc3339()));
+    fields.insert("subject".into(),source["subject"].clone());fields.insert("source".into(),json!("translated_variant"));
+    fields.insert("topic".into(),json!(script.topic));fields.insert("style".into(),json!(script.style));
+    fields.insert("language".into(),json!(language));fields.insert("title".into(),json!(script.title));
+    fields.insert("description".into(),json!(longform_chapter_description(&script.description,&script,result.duration)));
+    fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
+    fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
+    fields.insert("status".into(),json!("rendered"));fields.insert("parent_id".into(),json!(source_id));
+    fields.insert("mature_tone".into(),json!(mature));if mature{fields.insert("approval_status".into(),json!("private-only"));}
+    match history.add_video(&fields){
+     Ok(video_id)=>{
+      let _=script.save_atomic(&folder.join("script.json"));
+      let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&script).unwrap_or_else(|_|"null".into())));
+      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"renderer":"rust","translation_of":source_id,"visuals":visuals,"duration":result.duration}).to_string()));
+      jobs.finish(job_id,json!({"id":video_id,"parent_id":source_id,"language":language,"title":script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":script}));
+     },
+     Err(e)=>jobs.fail(job_id,format!("Translated video rendered but history save failed: {e:#}"))
+    }
+   },
+   Err(e)=>jobs.fail(job_id,format!("Translated video render failed: {e:#}"))
+  }
+ });
+ Ok(Json(json!({"job":job_id,"source_video_id":source_id,"target_language":language})))
+}
+
 async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     let out=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
     match state.speech.synthesize(request,&out).await{
@@ -1118,6 +1227,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
+        .route("/api/videos/{id}/translate",post(translate_video))
         .route("/api/videos/{id}/delete",post(delete_video))
         .route("/api/videos/{id}/approval",post(set_approval))
         .route("/api/videos/{id}/schedule",post(set_schedule))
