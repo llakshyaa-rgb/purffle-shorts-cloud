@@ -365,7 +365,7 @@ try:
  cuda=ctranslate2.get_cuda_device_count()>0
  if mode=="auto" and not cuda:
   print("[]"); raise SystemExit(0)
- name=model if mode=="faster-whisper" else ("large-v3-turbo" if cuda and model=="small" else model)
+ name="large-v3-turbo" if cuda and model=="small" else model
  m=WhisperModel(name,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8")
  segments,_=m.transcribe(audio,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
  for seg in segments:
