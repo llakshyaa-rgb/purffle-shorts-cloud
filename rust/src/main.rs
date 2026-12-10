@@ -238,11 +238,13 @@ async fn main() -> Result<()> {
             let concurrency=workers.unwrap_or_else(||info.pointer("/settings/WORKERS").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize).clamp(1,8);
             let pause=delay.unwrap_or_else(||info.pointer("/settings/BATCH_DELAY").and_then(serde_json::Value::as_u64).unwrap_or(60));
             let mut made=0usize;
+            let mut attempted=0usize;
             loop {
-                if count.is_some_and(|n|made>=n){break;}
+                if count.is_some_and(|n|attempted>=n){break;}
                 let target=batch_size;
                 let target=count.map(|n|target.min(n.saturating_sub(made))).unwrap_or(target);
                 if target==0{break;}
+                attempted=attempted.saturating_add(target);
                 let mut launches=tokio::task::JoinSet::new();
                 for _ in 0..target {
                     let mut request=overrides.clone();
@@ -291,7 +293,7 @@ async fn main() -> Result<()> {
                     }
                 }
                 made+=succeeded;
-                if once||count.is_some_and(|n|made>=n){break;}
+                if once||count.is_some_and(|n|attempted>=n){break;}
                 tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }
         }
