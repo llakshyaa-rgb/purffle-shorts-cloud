@@ -38,7 +38,8 @@ async fn require_studio_token(request: Request<Body>, next: Next)->Result<Respon
     let expected=std::env::var("STUDIO_TOKEN").unwrap_or_default();
     if !expected.is_empty() {
         let header=request.headers().get("X-Studio-Token").and_then(|v|v.to_str().ok()).unwrap_or("");
-        let cookie=studio_cookie_token(request.headers().get(axum::http::header::COOKIE).and_then(|v|v.to_str().ok()).map(str::to_owned).as_deref());
+        let cookie_header=request.headers().get(axum::http::header::COOKIE).and_then(|v|v.to_str().ok());
+        let cookie=studio_cookie_token(cookie_header);
         if header != expected && cookie.as_deref() != Some(expected.as_str()) {
             return Err((StatusCode::FORBIDDEN,Json(json!({"error":"bad token"}))));
         }
