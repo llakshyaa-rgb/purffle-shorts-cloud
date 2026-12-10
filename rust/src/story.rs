@@ -1,7 +1,7 @@
 //! Stable, forward-compatible story/script data model for all Purffle formats.
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -28,7 +28,10 @@ pub struct Scene {
 }
 impl ScriptDocument {
     pub fn from_json(input: &str) -> Result<Self> {
-        let value: Value = serde_json::from_str(input).context("script is not valid JSON")?;
+        let mut value: Value = serde_json::from_str(input).context("script is not valid JSON")?;
+        if let Some(scenes)=value.get_mut("scenes").and_then(Value::as_array_mut){
+            for scene in scenes.iter_mut(){if let Some(line)=scene.as_str(){*scene=json!({"narration":line});}}
+        }
         let doc: Self = serde_json::from_value(value).context("script does not match the supported script shape")?;
         doc.validate()?; Ok(doc)
     }
