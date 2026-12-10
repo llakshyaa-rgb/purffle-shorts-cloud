@@ -29,7 +29,7 @@ mod tests{
  #[test]fn tool_catalog_is_valid_and_has_all_core_mcp_actions(){
   let tools=tool_definitions();
   let names=tools.as_array().unwrap().iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>();
-  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video"]{assert!(names.contains(&required));}
+  for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","make_next","stats","providers","voices","ideas","auth_status"]{assert!(names.contains(&required));}
  }
  #[test]fn recognizes_the_rust_jobs_done_state(){
   assert!(is_terminal_job("done"));assert!(is_terminal_job("failed"));assert!(!is_terminal_job("running"));

@@ -201,7 +201,16 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
 #[cfg(test)]
 mod tests {
  use super::*;
- #[test] fn voice_volume_defaults_to_unity(){assert_eq!(default_voice_volume(),1.0);}
+
+ #[test] fn overlay_schema_accepts_timed_chat_cards(){
+  let item:RenderOverlay=serde_json::from_value(serde_json::json!({"kind":"chat","text":"Hello","secondary":"Reply","start":2.0,"duration":3.0})).unwrap();
+  assert_eq!(item.kind,"chat");assert_eq!(item.start,2.0);
+ }
+ #[test] fn overlay_text_escapes_filter_delimiters(){
+  let escaped=esc_filter("a,b:c");
+  assert!(escaped.contains("\\,")&&escaped.contains("\\:"));
+ }
+\n #[test] fn voice_volume_defaults_to_unity(){assert_eq!(default_voice_volume(),1.0);}
  #[test] fn grade_is_allowlisted(){assert!(grade("cinematic").contains("vignette"));assert_eq!(grade("not-a-filter"),"");}
  #[test] fn title_escaping_removes_line_breaks(){assert!(!esc_filter("hello\nworld").contains('\n'));}
  #[test] fn camera_motion_has_output_geometry(){let f=camera_filter("push_in",720,1280,4.0,30);assert!(f.contains("zoompan"));assert!(f.contains("s=720x1280"));}

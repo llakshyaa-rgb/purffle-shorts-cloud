@@ -419,6 +419,36 @@ fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f6
  format!("{}\n\nChapters\n{}",description.trim(),chapters.join("\n"))
 }
 
+
+#[cfg(test)]
+mod parity_regression_tests{
+ use super::*;
+ #[test]fn article_extraction_removes_script_and_navigation_blocks(){
+  let html="<html><head><title>Useful article</title><script>alert('secret');</script></head><body><nav>site menu</nav><p>This article explains a useful scientific idea with enough readable words to form a meaningful video from the source.</p></body></html>";
+  let text=clean_article_html(html);
+  assert!(text.contains("Useful article"));
+  assert!(!text.contains("alert"));
+  assert!(!text.contains("site menu"));
+ }
+ #[test]fn longform_descriptions_receive_chapter_timestamps(){
+  let script=ScriptDocument{style:"longform".into(),scenes:vec![
+   crate::story::Scene{narration:"Opening context".into(),search_query:"Opening context".into(),duration:Some(30.0),..Default::default()},
+   crate::story::Scene{narration:"The first discovery".into(),search_query:"The first discovery".into(),duration:Some(30.0),..Default::default()},
+   crate::story::Scene{narration:"Why it matters".into(),search_query:"Why it matters".into(),duration:Some(30.0),..Default::default()},
+   crate::story::Scene{narration:"The conclusion".into(),search_query:"The conclusion".into(),duration:Some(30.0),..Default::default()}
+  ],..Default::default()};
+  let text=longform_chapter_description("Video description",&script,120.0);
+  assert!(text.contains("Chapters"));
+  assert!(text.contains("00:00"));
+  assert!(text.contains("00:30"));
+  assert!(text.contains("01:00"));
+ }
+ #[test]fn short_videos_do_not_get_chapter_noise(){
+  let script=ScriptDocument{style:"hybrid".into(),scenes:vec![crate::story::Scene{narration:"Opening".into(),..Default::default()}],..Default::default()};
+  assert_eq!(longform_chapter_description("Description",&script,120.0),"Description");
+ }
+}
+
 fn supplied_script(body:&Value)->Option<Value>{
  body.get("script").filter(|value|!value.is_null()).cloned()
 }
