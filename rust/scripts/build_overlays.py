@@ -19,7 +19,7 @@ def main() -> int:
         from purffle_shorts.config import Settings
         from purffle_shorts.overlays import (
             ChatMessage, ChatScreen, resolve_font, post_card_png,
-            creator_panel_png, number_badge_png,
+            creator_panel_png, number_badge_png, hook_png, cta_png, watermark_png,
         )
         settings=Settings.from_env().with_overrides(resolution=(width,height),language=language)
         font,_=resolve_font(settings,"sans")
@@ -57,6 +57,17 @@ def main() -> int:
                 try: number=max(1,int("".join(ch for ch in str(item.get("text","1")) if ch.isdigit()) or "1"))
                 except ValueError: number=1
                 path,x,y=number_badge_png(settings,number,out/f"badge_{i:02d}.png")
+                assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":x,"y":y}
+            elif kind in ("hook","callout","watermark"):
+                from PIL import Image
+                ui_font,_=resolve_font(settings,"anton" if settings.caption_uppercase else "sans")
+                if kind=="hook":
+                    path,y=hook_png(settings,ui_font,str(item.get("text") or ""),out/f"hook_{i:02d}.png",y_ratio=0.15,max_lines=3)
+                elif kind=="callout":
+                    path,y=cta_png(settings,ui_font,str(item.get("text") or ""),out/f"cta_{i:02d}.png",y_ratio=0.18)
+                else:
+                    path,y=watermark_png(settings,ui_font,str(item.get("text") or ""),out/f"watermark_{i:02d}.png")
+                x=(width-Image.open(path).width)//2
                 assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":x,"y":y}
         print(json.dumps(assets))
     except Exception as exc:
