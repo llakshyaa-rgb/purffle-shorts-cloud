@@ -584,7 +584,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
  let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
  let (id,token)=state.jobs.create_with_input(kind,&topic,body.clone());
- let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();let upload_state=state.clone();
  tokio::spawn(async move{
    let mut idea_lease=IdeaLease::new(history.clone(),body.get("_idea_id").and_then(Value::as_i64));
    let permit=tokio::select!{
@@ -708,7 +708,16 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
           let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
-          jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings}));
+          let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(upload_state.clone(),video_id).ok()}else{None};
+          let mut translation_jobs=Vec::new();
+          if let Some(languages)=body.get("also_languages").and_then(Value::as_array){
+           for language in languages.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(8){
+            if let Ok(Json(result))=translate_video(State(upload_state.clone()),axum::extract::Path(video_id),Json(json!({"language":language}))).await{
+             if let Some(job)=result["job"].as_u64(){translation_jobs.push(json!({"language":language,"job":job}));}
+            }
+           }
+          }
+          jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings,"upload_job":upload_job,"translation_jobs":translation_jobs}));
          },
          Err(e)=>jobs.fail(id,format!("Video rendered but history save failed: {e:#}"))
         }
