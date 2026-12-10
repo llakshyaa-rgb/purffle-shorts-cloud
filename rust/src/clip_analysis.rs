@@ -310,8 +310,7 @@ for index,path in enumerate(sorted(glob.glob(os.path.join(folder,"context-*.jpg"
   try:
    p=subprocess.run(["tesseract",path,"stdout","--psm","11"],capture_output=True,text=True,timeout=4,check=False)
    detected=" ".join(p.stdout.split())
-   if len(detected)>=4 and detected not in out["texts"]: out["texts"].append(detected[:160]);out["ocr_frames"]+=1
-   if len(out["texts"])>=20: break
+   if len(detected)>=4 and detected not in out["texts"] and len(out["texts"])<20: out["texts"].append(detected[:160]);out["ocr_frames"]+=1
   except (OSError,subprocess.TimeoutExpired): pass
 out["face_tracks"]=sum(1 for t in tracks if t["hits"]>=2)
 out["face_track_spans"]=[{"start":round(t["first"],2),"end":round(t["last"],2),"observations":t["hits"]} for t in tracks if t["hits"]>=2][:30]
