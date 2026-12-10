@@ -624,16 +624,18 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       jobs.update(id,"running",42,"voice","Generating narration");
       let audio_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
       let has_speaker_turns=project.script.scenes.iter().any(|scene|!scene.dialogue.trim().is_empty());
+      let offline_mode=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE");
+      let tts_override=if offline_mode{Some("silent")}else{body.get("tts").and_then(Value::as_str)};
       let audio_result=tokio::select!{
        _ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
        result=async {
         if has_speaker_turns {
          speech.synthesize_script_with_options(&project.script,&audio_dir.join(format!("job-{id}")),
-          body.get("tts").and_then(Value::as_str),body.get("voice").and_then(Value::as_str),body.get("voice_b").and_then(Value::as_str)).await
+          tts_override,body.get("voice").and_then(Value::as_str),body.get("voice_b").and_then(Value::as_str)).await
         } else {
          let narration=project.script.narration_text();
          let voice=body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned();
-         let engine_name=if body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE"){"silent".to_owned()}else{body.get("tts").and_then(Value::as_str).unwrap_or("").to_owned()};
+         let engine_name=tts_override.unwrap_or("").to_owned();
          let audio_request=SpeechRequest{text:narration,language:language.clone(),voice,engine:engine_name,filename:format!("job-{id}")};
          speech.synthesize(audio_request,&audio_dir).await
         }
