@@ -112,49 +112,57 @@ pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_
 path,start,duration,yunet=sys.argv[1],float(sys.argv[2]),float(sys.argv[3]),sys.argv[4]
 cap=cv2.VideoCapture(path)
 if not cap.isOpened(): print("[]"); raise SystemExit(0)
-# Prefer MediaPipe's neural detector when installed; retain OpenCV Haar as a
-# lightweight offline fallback. Only normalized centre coordinates leave this process.
-detector=None
+# Prefer OpenCV Zoo YuNet, then MediaPipe, then Haar.
+kind=None; detector=None
 try:
- import mediapipe as mp
- detector=mp.solutions.face_detection.FaceDetection(model_selection=1,min_detection_confidence=0.5)
-except Exception:
- detector=None
+ if hasattr(cv2,"FaceDetectorYN"):
+  if not os.path.isfile(yunet) or os.path.getsize(yunet)<100000:
+   os.makedirs(os.path.dirname(yunet),exist_ok=True)
+   tmp=yunet+".part"
+   urllib.request.urlretrieve("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",tmp)
+   if os.path.getsize(tmp)>5*1024*1024: raise RuntimeError("YuNet model too large")
+   os.replace(tmp,yunet)
+  detector=cv2.FaceDetectorYN.create(yunet,"",(320,320),0.6,0.3,20); kind="yunet"
+except Exception: detector=None
+if detector is None:
+ try:
+  import mediapipe as mp
+  detector=mp.solutions.face_detection.FaceDetection(model_selection=1,min_detection_confidence=0.5);kind="mediapipe"
+ except Exception: detector=None
 cascade=None
 if detector is None:
  cascade=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
  if cascade.empty(): print("[]"); raise SystemExit(0)
 samples=[]
-for i in range(13):
- t=duration*i/12
+count=max(2,min(100,int(duration/0.5)+1))
+for i in range(count):
+ t=duration*i/(count-1)
  cap.set(cv2.CAP_PROP_POS_MSEC,(start+t)*1000)
  ok,frame=cap.read()
  if not ok: continue
  scale=min(1.0,640.0/max(frame.shape[1],1))
  if scale<1: frame=cv2.resize(frame,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
  h0,w0=frame.shape[:2]
- if detector is not None:
-  rgb=cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
-  result=detector.process(rgb)
-  boxes=[]
+ boxes=[]
+ if kind=="yunet":
+  detector.setInputSize((w0,h0)); _,faces=detector.detect(frame)
+  for face in (faces if faces is not None else []):
+   x,y,w,h=map(float,face[:4]); boxes.append((x+w/2,y+h/2,w*h,float(face[-1])))
+ elif kind=="mediapipe":
+  result=detector.process(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
   for detection in (result.detections or []):
    box=detection.location_data.relative_bounding_box
-   x=max(0.0,box.xmin); y=max(0.0,box.ymin)
-   w=max(0.0,box.width); h=max(0.0,box.height)
-   boxes.append((x,y,w,h,float(detection.score[0]) if detection.score else 0.0))
-  if boxes:
-   x,y,w,h,_=max(boxes,key=lambda b:b[2]*b[3]*max(b[4],0.01))
-   cx=x+w/2
-   samples.append([round(t,3),round(min(1.0,max(0.0,cx)),6)])
+   x=max(0.0,box.xmin); y=max(0.0,box.ymin); w=max(0.0,box.width); h=max(0.0,box.height)
+   boxes.append(((x+w/2)*w0,(y+h/2)*h0,w*h*w0*h0,float(detection.score[0]) if detection.score else 0.0))
  else:
   gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-  faces=cascade.detectMultiScale(gray,scaleFactor=1.10,minNeighbors=4,minSize=(24,24))
-  if len(faces):
-   x,y,w,h=max(faces,key=lambda f:f[2]*f[3])
-   cx=(x+w/2)/max(w0,1)
-   samples.append([round(t,3),round(cx,6)])
+  for x,y,w,h in cascade.detectMultiScale(gray,scaleFactor=1.10,minNeighbors=5,minSize=(24,24)):
+   boxes.append((x+w/2,y+h/2,w*h,1.0))
+ if boxes:
+  cx=max(boxes,key=lambda b:b[2]*b[3])[0]/max(w0,1)
+  samples.append([round(t,3),round(min(1.0,max(0.0,cx)),6)])
 cap.release()
-if detector is not None: detector.close()
+if kind=="mediapipe": detector.close()
 print(json.dumps(samples))
 "#;
  let mut centres:Vec<(f64,f64)>=Vec::new();
