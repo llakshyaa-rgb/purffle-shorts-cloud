@@ -261,7 +261,7 @@ impl GenerationEngine {
                 }
             }
         }else{
-            let image=if allow_cloudflare{self.generate_image(prompt,scene).await}else{self.generate_ai_visual(prompt,scene,allow_openai,allow_vivago,allow_pollinations).await};
+            let image=self.generate_cloudflare_or_ai(prompt,scene,allow_cloudflare,allow_openai,allow_vivago,allow_pollinations).await;
             match image{
                 Ok(asset)=>Ok(asset),
                 Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
