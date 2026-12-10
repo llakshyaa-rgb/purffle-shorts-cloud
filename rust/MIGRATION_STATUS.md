@@ -33,7 +33,7 @@ These are the remaining differences identified by the source comparison; they ar
 
 ## Recent parity additions
 
-- Chat overlays retain per-message speaker identity and scene-aligned timing, with rolling history positions, typing indicators and per-message pop-in animation; the scroll-row calculation now follows the same newest-four-message window as the Python screen.
+- Chat overlays retain per-message speaker identity and scene-aligned timing. The Rust renderer now calls the reference Pillow ChatScreen to produce its exact phone panel, rounded bubbles, font metrics, overflow scrolling, typing indicator and per-message PNG pop-in timeline when Pillow is available; the FFmpeg-native renderer remains a graceful fallback.
 - Twemoji sprites are fetched from the pinned 17.0.2 release, PNG-validated, cached and composited as timed FFmpeg overlays.
 - Non-Edge word alignment supports OpenAI Whisper word timestamps, faster-whisper on CPU/CUDA with FFmpeg-decoded PCM, and a configured local whisper_timestamped fallback; models use the Rust cache directory.
 - Kokoro and Coqui runtimes place their Hugging Face, Torch and Coqui model caches under the Rust engine model directory.
@@ -46,3 +46,5 @@ These are the remaining differences identified by the source comparison; they ar
 ## Release gate
 
 Do not make the Rust binary the default command, remove Python, or change the Python Studio until each remaining item is ported or explicitly accepted as out of scope, and local Rust tests, end-to-end tests, Android/Termux builds, and real provider/render/publishing smoke tests pass. Performance claims require same-device benchmarks. The current editing environment has no Rust toolchain, so no `cargo check`, `cargo test`, or runtime success is claimed.
+
+- Reddit post cards, creator information panels and list-number badges now use the original Pillow asset builders through `rust/scripts/build_overlays.py`; Rust composites those assets with timed fades and the reference entrance motion. This helper is optional and falls back to the built-in FFmpeg overlays when Pillow or the Python package is unavailable.
