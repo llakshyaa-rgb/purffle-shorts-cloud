@@ -793,8 +793,28 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
  if body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||state.config.boolean("MATURE_TONE"){
   topic.push_str("\n\nCreator enabled Dark & Mature Themes. Mature storytelling is allowed, but keep it fictional or factual as appropriate, avoid graphic exploitation, and mark this video private-only. Never enable publishing.");
  }
- let style=body.get("style").and_then(Value::as_str).unwrap_or(state.config.string("SCRIPT_STYLE").unwrap_or("auto")).to_owned();
+ let mut style=body.get("style").and_then(Value::as_str).unwrap_or(state.config.string("SCRIPT_STYLE").unwrap_or("auto")).to_owned();
  let language=body.get("language").and_then(Value::as_str).unwrap_or(state.config.string("LANGUAGE").unwrap_or("en")).to_owned();
+ // Port Python pipeline's Auto Creator editorial-style selection. Preserve source intent,
+ // and avoid either of the last two formats when choosing from the weighted style pool.
+ if style.trim().is_empty()||style.eq_ignore_ascii_case("auto"){
+  let source=body.get("_topic_source").and_then(Value::as_str).unwrap_or("");
+  style=match source{
+   "trending"=>"news".into(),
+   "wikipedia"|"reddit"|"rss"=>"story".into(),
+   "url"|"document"=>"".into(),
+   _=>{
+    let recent=state.history.recent(4).unwrap_or_default();
+    let excluded=recent.iter().take(2).filter_map(|r|r.get("style").and_then(Value::as_str)).collect::<std::collections::HashSet<_>>();
+    let pool=["story","story","reddit","reddit","gaming","gaming","mystery","mystery","comedy","comedy","adventure","adventure","whatif","quiz","explainer","facts","listicle","myth","motivational"];
+    let candidates=pool.iter().filter(|s|!excluded.contains(**s)).copied().collect::<Vec<_>>();
+    let candidates=if candidates.is_empty(){pool.to_vec()}else{candidates};
+    let seed=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as usize;
+    candidates.get(seed%candidates.len()).copied().unwrap_or("story").to_owned()
+   }
+  };
+ }
+ if style.is_empty(){style="hybrid".into();}
  let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
  let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
  let (id,token)=state.jobs.create_with_input(kind,&topic,body.clone());
