@@ -120,21 +120,23 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  }else{None};
  let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let split=background.is_some()&&request.background_layout.eq_ignore_ascii_case("split");
+ let full_background=background.is_some()&&!split;
  let scene_height=if split{(request.height/2/2)*2}else{request.height};
  let mut f=Vec::<String>::new();
  let use_motion=request.ken_burns;
- for (i,s) in request.scenes.iter().enumerate(){
+ if !full_background { for (i,s) in request.scenes.iter().enumerate(){
    let base=if use_motion&&s.is_image{camera_filter(&s.camera,request.width,scene_height,s.duration,request.fps)}else{format!("scale={}:{}:force_original_aspect_ratio=increase:flags=lanczos,crop={}:{},setsar=1,fps={}",request.width,scene_height,request.width,scene_height,request.fps)};
    let mut chain=base;
    if !grade(&request.grade).is_empty(){chain.push(',');chain.push_str(grade(&request.grade));}
    let effect=effect_filter(&s.effect);if !effect.is_empty(){chain.push(',');chain.push_str(&effect);}
    chain.push_str(&format!(",trim=duration={:.3},setpts=PTS-STARTPTS,format=yuv420p",s.duration));
    f.push(format!("[{i}:v]{chain}[v{i}]"));
- }
+ }}
+ let mut last="v0".to_owned();
+ if !full_background{
  let transition=request.transition.to_ascii_lowercase();
  let tr_allowed=["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"];
  let t=if transition=="none"||transition.is_empty(){0.0}else{request.transition_seconds.clamp(0.0,2.0).min(request.scenes.iter().map(|s|s.duration).fold(f64::INFINITY,f64::min)/2.0)};
- let mut last="v0".to_owned();
  if t>0.0&&request.scenes.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random"){
    let mut elapsed=request.scenes[0].duration;
    for i in 1..request.scenes.len(){
@@ -146,6 +148,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
  }else{
    let ins=(0..request.scenes.len()).map(|i|format!("[v{i}]")).collect::<String>();
    f.push(format!("{ins}concat=n={}:v=1:a=0[vcat]",request.scenes.len()));last="vcat".into();
+ }
  }
  if let Some(bg_i)=background_i{
    let bg_h=if split{request.height-scene_height}else{request.height};
