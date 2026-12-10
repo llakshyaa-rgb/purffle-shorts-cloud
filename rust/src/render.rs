@@ -75,7 +75,7 @@ fn wrap_overlay_text(input:&str,max_chars:usize)->String{
   }
   if !line.is_empty(){output.push(line);}
  }
- output.join("\\n")
+ output.join("\n")
 }
 fn grade(name:&str)->&'static str{match name.to_ascii_lowercase().as_str(){
  "vivid"=>"eq=contrast=1.06:saturation=1.20",
@@ -323,8 +323,8 @@ mod overlay_wrap_tests {
  use super::*;
  #[test] fn overlay_text_wraps_without_losing_words(){
   let wrapped=wrap_overlay_text("A fairly long overlay message that should wrap cleanly",18);
-  assert!(wrapped.contains("\\n"));
-  assert_eq!(wrapped.replace("\\n"," ").split_whitespace().collect::<Vec<_>>().join(" "),"A fairly long overlay message that should wrap cleanly");
+  assert!(wrapped.contains('\n'));
+  assert_eq!(wrapped.replace('\n'," ").split_whitespace().collect::<Vec<_>>().join(" "),"A fairly long overlay message that should wrap cleanly");
  }
 }
 #[cfg(test)]
