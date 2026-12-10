@@ -16,6 +16,7 @@ pub struct JobRegistry{
  events:broadcast::Sender<String>,
  permits:Arc<Semaphore>,
  limit:Arc<AtomicUsize>,
+ limit_lock:Arc<Mutex<()>>,
  history:Option<History>,
  stage_started:Arc<Mutex<BTreeMap<u64,(String,Instant)>>>,
 }
@@ -60,11 +61,12 @@ impl JobRegistry{
    }
   }
   let registry=Self{inner:Arc::new(Mutex::new(map)),tokens:Arc::new(Mutex::new(BTreeMap::new())),
-   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),limit:Arc::new(AtomicUsize::new(limit.max(1))),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
+   next:Arc::new(AtomicU64::new(next)),events,permits:Arc::new(Semaphore::new(limit.max(1))),limit:Arc::new(AtomicUsize::new(limit.max(1))),limit_lock:Arc::new(Mutex::new(())),history,stage_started:Arc::new(Mutex::new(BTreeMap::new()))};
   registry.persist();
   registry
  }
  pub fn set_limit(&self,limit:usize){
+  let _guard=self.limit_lock.lock().ok();
   let target=limit.max(1);
   let old=self.limit.load(Ordering::Relaxed).max(1);
   let available=self.permits.available_permits();
