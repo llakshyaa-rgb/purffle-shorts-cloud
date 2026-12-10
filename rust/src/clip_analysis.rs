@@ -121,8 +121,10 @@ try:
   if not os.path.isfile(yunet) or os.path.getsize(yunet)<100000:
    os.makedirs(os.path.dirname(yunet),exist_ok=True)
    tmp=yunet+".part"
-   urllib.request.urlretrieve("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",tmp)
-   if os.path.getsize(tmp)>5*1024*1024: raise RuntimeError("YuNet model too large")
+   with urllib.request.urlopen("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",timeout=20) as response:
+    data=response.read(5*1024*1024+1)
+   if not data or len(data)>5*1024*1024: raise RuntimeError("YuNet model missing or too large")
+   with open(tmp,"wb") as model_file: model_file.write(data)
    os.replace(tmp,yunet)
   detector=cv2.FaceDetectorYN.create(yunet,"",(320,320),0.6,0.3,20); kind="yunet"
 except Exception: detector=None
