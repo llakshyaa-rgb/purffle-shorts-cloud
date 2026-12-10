@@ -9,10 +9,14 @@ use tokio::fs;
 const API:&str="https://api.upload-post.com/api";
 fn cap(platform:&str)->usize{match platform{"x"=>280,"bluesky"=>300,"threads"=>500,"pinterest"=>500,_=>2200}}
 fn caption(row:&Value,platform:&str)->String{
- let title=row["title"].as_str().unwrap_or("Purffle video").replace("#shorts","");
- let description=row["description"].as_str().unwrap_or("").replace("#shorts","");
- let full=if description.trim().is_empty(){title.trim().to_owned()}else{format!("{}\n\n{}",title.trim(),description.trim())};
- let max=cap(platform);if full.len()<=max{return full;}
+ let title_raw=row["title"].as_str().unwrap_or("Purffle video");
+ let description_raw=row["description"].as_str().unwrap_or("");
+ let title_re=regex::Regex::new(r"(?i)\s*#shorts\b").unwrap();
+ let description_re=regex::Regex::new(r"(?i)(^|[^A-Za-z0-9_])#shorts\b[ \t]*").unwrap();
+ let title=title_re.replace_all(title_raw,"").trim().to_owned();
+ let description=description_re.replace_all(description_raw,"$1").trim().to_owned();
+ let full=if description.is_empty(){title}else{format!("{}\n\n{}",title,description)};
+ let max=cap(platform);if full.chars().count()<=max{return full;}
  let mut cut=full.chars().take(max.saturating_sub(1)).collect::<String>();if let Some(i)=cut.rfind(' '){cut.truncate(i);}cut.push('…');cut
 }
 fn auth(key:&str)->HeaderValue{HeaderValue::from_str(&format!("Apikey {key}")).unwrap_or(HeaderValue::from_static("Apikey"))}
@@ -46,18 +50,15 @@ pub async fn publish(config:&crate::config::EngineConfig,row:&Value)->Value{
  Value::Object(results)
 }
 async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&str,user:&str,token:&str)->Result<Value>{
- if let Some(at)=row["publish_at"].as_str().filter(|s|!s.is_empty()){
-  if chrono::DateTime::parse_from_rfc3339(at).is_ok_and(|t|t.timestamp()>chrono::Utc::now().timestamp()+60){
-   anyhow::bail!("Instagram's direct API cannot schedule Reels. Connect Instagram through Upload-Post to schedule it.");
-  }
- }
+ // The official Instagram API cannot schedule Reels; Python-compatible behaviour is to publish now.
  let version=config.string("INSTAGRAM_API_VERSION").unwrap_or("v25.0");
  let api=format!("https://graph.facebook.com/{version}");
  let client=Client::builder().timeout(std::time::Duration::from_secs(900)).build()?;
  let caption=caption(row,"instagram");
+ let mut params=vec![("media_type".to_owned(),"REELS".to_owned()),("upload_type".to_owned(),"resumable".to_owned()),("caption".to_owned(),caption)];
+ if let Some(at)=row["cover_at"].as_f64(){params.push(("thumb_offset".into(),((at*1000.0).round() as i64).to_string()));}
  let container:Value=client.post(format!("{api}/{user}/media"))
-  .query(&[("media_type","REELS"),("upload_type","resumable"),("caption",caption.as_str())])
-  .header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+  .query(&params).header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
  let id=container["id"].as_str().context("Instagram did not return a Reel container ID")?;
  let uri=container["uri"].as_str().map(str::to_owned).unwrap_or_else(||format!("https://rupload.facebook.com/ig-api-upload/{version}/{id}"));
  let bytes=fs::read(path).await?;let size=bytes.len();
@@ -97,8 +98,10 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
  }
  let privacy=config.string("TIKTOK_PRIVACY").unwrap_or("");
  if platforms.iter().any(|p|p=="tiktok")&&!privacy.is_empty(){form=form.text("privacy_level",privacy.to_owned());}
+ if platforms.iter().any(|p|p=="instagram"){if let Some(at)=row["cover_at"].as_f64(){form=form.text("thumb_offset",((at*1000.0).round() as i64).to_string());}}
  if let Some(at)=row["publish_at"].as_str().filter(|s|!s.is_empty()){
-  form=form.text("scheduled_date",at.to_owned());
+  let utc=chrono::DateTime::parse_from_rfc3339(at).map(|v|v.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_else(|_|at.to_owned());
+  form=form.text("scheduled_date",utc);
  }
  let key_id=format!("purffle-{}-{}-{}",row["id"].as_i64().unwrap_or(0),row["created_at"].as_str().unwrap_or(""),platforms.join("-"));
  let part=reqwest::multipart::Part::bytes(bytes).file_name(name.to_owned()).mime_str("video/mp4")?;
@@ -106,7 +109,10 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
  let client=Client::builder().timeout(std::time::Duration::from_secs(900)).build()?;
  let response=client.post(format!("{API}/upload")).header(AUTHORIZATION,auth(key)).header("Idempotency-Key",key_id).multipart(form).send().await?;
  let status=response.status();let body=response.text().await?;
- anyhow::ensure!(status.is_success(),"Upload-Post returned HTTP {status}: {}",body.chars().take(600).collect::<String>());
+ if !status.is_success(){
+  let hint=match status.as_u16(){401=>" — check UPLOAD_POST_API_KEY",403=>" — your Upload-Post plan may not allow this network",404=>" — check UPLOAD_POST_USER profile name",429=>" — Upload-Post monthly limit may be exhausted",_=>""};
+  anyhow::bail!("Upload-Post returned HTTP {status}: {}{hint}",body.chars().take(600).collect::<String>());
+ }
  let parsed:Value=serde_json::from_str(&body).context("Upload-Post returned invalid JSON")?;
  if status.as_u16()==202||parsed.get("job_id").is_some(){
   return Ok(Value::Object(platforms.iter().map(|p|(p.clone(),json!({"status":"scheduled","id":parsed["job_id"]}))).collect()));
@@ -123,7 +129,12 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
   if matches!(value["status"].as_str(),Some("completed"|"failed")){
    let results=value["results"].as_array().cloned().unwrap_or_default();
    let mut map=serde_json::Map::new();for v in results{if let Some(platform)=v["platform"].as_str(){map.insert(platform.to_owned(),v);}}
-   return Ok(normalize(&map,platforms));
+   let mut normalized=normalize(&map,platforms);
+   if value["status"].as_str()==Some("failed"){
+    let message=value["message"].as_str().unwrap_or("Upload-Post reported a failure");
+    if let Some(items)=normalized.as_object_mut(){for item in items.values_mut(){if item["status"].as_str()==Some("submitted"){item["status"]=json!("failed");item["error"]=json!(message);}}}
+   }
+   return Ok(normalized);
   }
  }
  Ok(Value::Object(platforms.iter().map(|p|(p.clone(),json!({"status":"submitted","id":request_id,"note":"Upload-Post is still processing this network."}))).collect()))
