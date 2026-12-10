@@ -166,6 +166,9 @@ impl GenerationEngine {
     pub async fn prepare_project(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
         self.prepare_project_with_options(script,generate_visuals,&[],false).await
     }
+    pub async fn prepare_project_offline(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
+        self.prepare_project_with_options(script,generate_visuals,&[],true).await
+    }
 
     async fn prepare_project_with_options(&self,script:ScriptDocument,generate_visuals:bool,avoid_media_ids:&[String],offline:bool)->Result<GeneratedProject>{
         script.validate()?;

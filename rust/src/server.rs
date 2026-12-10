@@ -610,7 +610,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    let work=async{
     if let Some(value)=supplied{
      let script:ScriptDocument=serde_json::from_value(value).map_err(|e|anyhow::anyhow!("Edited script is invalid: {e}"))?;
-     engine.prepare_project(script,kind=="make").await
+     if body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE"){engine.prepare_project_offline(script,kind=="make").await}else{engine.prepare_project(script,kind=="make").await}
     }else{engine.generate(request).await}
    };
    let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=work=>result};
