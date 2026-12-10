@@ -110,7 +110,7 @@ pub async fn status(config:&crate::config::EngineConfig)->AuthStatus{
  }
 }
 fn auth(value:&str)->HeaderValue{HeaderValue::from_str(&format!("Bearer {value}")).unwrap_or(HeaderValue::from_static("Bearer"))}
-fn upload_body(row:&Value,config:&crate::config::EngineConfig)->Value{
+fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::history::History)->Value{
  let tags=match row.get("tags"){
   Some(Value::Array(values))=>values.clone(),
   Some(Value::String(raw))=>serde_json::from_str::<Value>(raw).ok().and_then(|v|v.as_array().cloned()).unwrap_or_default(),
@@ -122,10 +122,18 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig)->Value{
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":config.boolean("MADE_FOR_KIDS"),"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled{status["publishAt"]=json!(at);}
+ let localizations=row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
+  .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).and_then(|script|script.get("localizations").cloned())
+  .and_then(|items|items.as_array().cloned()).map(|items|{
+   let mut out=serde_json::Map::new();
+   for item in items{if let (Some(lang),Some(title),Some(description))=(item["language"].as_str(),item["title"].as_str(),item["description"].as_str()){
+    out.insert(lang.to_owned(),json!({"title":title,"description":description}));
+   }}Value::Object(out)
+  }).unwrap_or_else(||json!({}));
  json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
   "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
   "tags":tags,"categoryId":"22","defaultLanguage":row["language"].as_str().unwrap_or("en"),"defaultAudioLanguage":row["language"].as_str().unwrap_or("en")},
-  "status":status})
+  "status":status,"localizations":localizations})
 }
 pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crate::history::History,mut progress:impl FnMut(u8,&str))->Result<String>{
  let daily_limit=config.number("YT_DAILY_LIMIT").unwrap_or(6.0) as i64;
@@ -138,8 +146,8 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
  let path=Path::new(path);anyhow::ensure!(path.is_file(),"video file does not exist: {}",path.display());
  let size=fs::metadata(path).await?.len();anyhow::ensure!(size>0,"video file is empty");
  let bearer=access_token(config).await?;let client=Client::builder().timeout(std::time::Duration::from_secs(180)).build()?;
- let body=upload_body(row,config);
- let start=client.post(format!("{API}/videos?uploadType=resumable&part=snippet,status"))
+ let body=upload_body(row,config,history);
+ let start=client.post(format!("{API}/videos?uploadType=resumable&part=snippet,status,localizations"))
   .header(AUTHORIZATION,auth(&bearer)).header(CONTENT_TYPE,"application/json; charset=UTF-8")
   .header("X-Upload-Content-Type","video/mp4").header("X-Upload-Content-Length",size.to_string()).json(&body).send().await?;
  let status=start.status();let location=start.headers().get("location").and_then(|v|v.to_str().ok()).map(str::to_owned);

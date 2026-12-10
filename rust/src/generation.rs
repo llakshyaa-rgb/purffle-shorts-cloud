@@ -119,6 +119,27 @@ impl GenerationEngine {
                 Err(error) => tracing::warn!("Script Doctor unavailable; keeping original draft: {error:#}"),
             }
         }
+        let localize=self.config.list("LOCALIZE_METADATA");
+        if !localize.is_empty(){
+            let prompt=format!("Translate only this YouTube title and description into these language codes: {}. Return ONLY JSON {{\"items\":[{{\"language\":\"code\",\"title\":\"translated title\",\"description\":\"translated description\"}}]}}. Preserve names, numbers and factual meaning. Input: {{\"title\":{},\"description\":{}}}",
+                localize.join(", "),serde_json::to_string(&script.title)?,serde_json::to_string(&script.description)?);
+            let messages=[ChatMessage{role:"system".into(),content:"You are a native-level YouTube metadata localizer. Return valid JSON only.".into()},
+                ChatMessage{role:"user".into(),content:prompt}];
+            match self.llm.complete(&provider,&messages,0.25,1800).await{
+                Ok(raw)=>{if let Ok(value)=serde_json::from_str::<Value>(&strip_fence(&raw)){
+                    if let Some(items)=value["items"].as_array(){
+                        let clean=items.iter().filter_map(|item|{
+                            let language=item["language"].as_str()?.trim();
+                            let title=item["title"].as_str()?.trim();
+                            let description=item["description"].as_str()?.trim();
+                            if language.is_empty()||title.is_empty(){None}else{Some(json!({"language":language,"title":title.chars().take(100).collect::<String>(),"description":description.chars().take(4900).collect::<String>()}))}
+                        }).collect::<Vec<_>>();
+                        if !clean.is_empty(){script.extra.insert("localizations".into(),json!(clean));}
+                    }
+                }},
+                Err(error)=>tracing::warn!("Optional metadata localization skipped: {error:#}")
+            }
+        }
         self.prepare_project(script, request.generate_visuals).await
     }
 
