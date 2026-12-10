@@ -224,7 +224,11 @@ mod tests {
     #[test] fn removes_json_fences() {
         assert_eq!(strip_fence("```json\n{\"x\":1}\n```"), "{\"x\":1}");
     }
-    #[test] fn style_modes_are_distinct() {\n        assert!(style_guidance("fantasy").contains("no narrator"));\n        assert!(style_guidance("gaming").contains("exact named game"));\n        assert!(style_guidance("auto").contains("one consistent narrator"));\n    }\n    #[test] fn detects_raw_png() {
+    #[test] fn style_modes_are_distinct() {
+        assert!(style_guidance("fantasy").contains("no narrator"));
+        assert!(style_guidance("gaming").contains("exact named game"));
+        assert!(style_guidance("auto").contains("one consistent narrator"));
+    }\n    #[test] fn detects_raw_png() {
         assert!(decode_cloudflare_image(b"\x89PNG\r\n\x1a\n").is_ok());
     }
 }
