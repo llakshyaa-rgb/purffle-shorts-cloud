@@ -1267,12 +1267,13 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  if let Some(niche)=body.get("niche").and_then(Value::as_str).filter(|v|!v.trim().is_empty()){
   topic_config.settings.insert("NICHES".into(),json!([niche]));
  }
- let pick=crate::topic::pick_from(&topic_config,&state.history,source_override).await;
+ let source_for_picker=source_override.filter(|v|*v!="queue");
+ let pick=crate::topic::pick_from(&topic_config,&state.history,source_for_picker).await;
  body["topic"]=json!(pick.subject);
  body["_topic_source"]=json!(pick.source);
  if !pick.context.is_empty(){body["_topic_context"]=json!(pick.context);}
  if !pick.keywords.is_empty(){body["_topic_keywords"]=json!(pick.keywords);}
- let style=body.get("style").and_then(Value::as_str).unwrap_or("auto").to_owned();
+ let style=body.get("style").and_then(Value::as_str).unwrap_or(state.config.string("STYLE").unwrap_or("auto")).to_owned();
  body["style"]=json!(style);
  match enqueue_make(State(state.clone()),Json(body)).await{
   Ok(response)=>Ok(response),
