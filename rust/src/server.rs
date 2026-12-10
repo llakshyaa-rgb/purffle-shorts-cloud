@@ -444,7 +444,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(body):Json<Value>)->Resu
       for (index,scene) in project.script.scenes.iter().enumerate(){
        let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1).or_else(||project.visuals.first()) else {continue;};
        let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-       scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:true,effect:String::new(),camera});
+       scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect:String::new(),camera});
       }
       if scenes.is_empty(){jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let (default_w,default_h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
