@@ -109,16 +109,18 @@ impl GenerationEngine {
         let raw = self.llm.complete_with_fallback(&provider_config, &provider, &messages, self.config.number("LLM_TEMPERATURE").unwrap_or(0.85) as f32, 6000).await?;
         let cleaned = strip_fence(&raw);
         let mut script = ScriptDocument::from_json(&cleaned).context("AI script was not valid Purffle scene JSON")?;
+        let lint_checks=crate::script_doctor::attach_lint(&mut script,seconds);
 
         // Script Doctor is deliberately non-blocking: a provider/review failure never
         // turns a usable first draft into a failed generation job.
         let review_mode = if request.skip_review{"off".to_owned()}else{self.config.string("SCRIPT_REVIEW").unwrap_or("rewrite").to_ascii_lowercase()};
         if review_mode != "off" {
-            let review_system = "You are Script Doctor. Evaluate the supplied video script on hook, curiosity, pacing, specificity, payoff and factual accuracy. Return ONLY JSON: {draft_score:0-100, feedback:[short strings], rewrite_score:0-100, rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. The rewrite must preserve the requested format and language, fix only real weaknesses, keep the target duration, and never invent facts. If no meaningful improvement is possible, set rewrite to null. Scores must reflect the actual supplied and rewritten scripts.";
+            let review_system = "You are Script Doctor. Evaluate the supplied video script on hook, curiosity, pacing, specificity, payoff and factual accuracy. Consider the supplied automatic checks, but treat them as advisory rather than hard requirements; ignore false positives and never force an awkward rewrite just to satisfy a check. Return ONLY JSON: {draft_score:0-100, draft_rubric:{hook,curiosity,pacing,specificity,clarity,visuals,payoff,accuracy,voice}, feedback:[short strings], rewrite_score:0-100, rewrite_rubric:{hook,curiosity,pacing,specificity,clarity,visuals,payoff,accuracy,voice}, rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. The rewrite must preserve the requested format and language, fix only real weaknesses, keep the target duration, and never invent facts. If no meaningful improvement is possible, set rewrite to null. Scores must reflect the actual supplied and rewritten scripts.";
             let review_messages = [
                 ChatMessage { role: "system".into(), content: review_system.into() },
                 ChatMessage { role: "user".into(), content: format!(
-                    "Requested format: {style}. Target duration: {seconds} seconds. Evaluate this script:\n{}",
+                    "Requested format: {style}. Target duration: {seconds} seconds. Automatic advisory checks (do not treat as mandatory):\n{}\nEvaluate this script:\n{}",
+                    lint_checks.iter().map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n"),
                     serde_json::to_string(&script)?
                 ) },
             ];
@@ -126,8 +128,8 @@ impl GenerationEngine {
                 Ok(review_raw) => {
                     let review_clean = strip_fence(&review_raw);
                     if let Ok(review) = serde_json::from_str::<Value>(&review_clean) {
-                        let draft_score = review["draft_score"].as_u64().unwrap_or(0).min(100);
-                        let rewrite_score = review["rewrite_score"].as_u64().unwrap_or(0).min(100);
+                        let draft_score = review["draft_score"].as_u64().map(|v|v.min(100)).or_else(||crate::script_doctor::rubric_score(&review["draft_rubric"]).map(u64::from)).unwrap_or(0);
+                        let rewrite_score = review["rewrite_score"].as_u64().map(|v|v.min(100)).or_else(||crate::script_doctor::rubric_score(&review["rewrite_rubric"]).map(u64::from)).unwrap_or(0);
                         if review_mode == "rewrite" && rewrite_score >= draft_score && !review["rewrite"].is_null() {
                             if let Ok(candidate) = serde_json::from_value::<ScriptDocument>(review["rewrite"].clone()) {
                                 if candidate.validate().is_ok() && candidate.scenes.len() <= 1000 {
@@ -137,7 +139,8 @@ impl GenerationEngine {
                         }
                         script.extra.insert("script_doctor".into(), json!({
                             "draft_score":draft_score,"rewrite_score":rewrite_score,
-                            "feedback":review["feedback"],"rewrite_kept":review_mode=="rewrite" && rewrite_score>=draft_score && !review["rewrite"].is_null()
+                            "feedback":review["feedback"],"draft_rubric":review["draft_rubric"],"rewrite_rubric":review["rewrite_rubric"],
+                            "advisory_checks":lint_checks,"rewrite_kept":review_mode=="rewrite" && rewrite_score>=draft_score && !review["rewrite"].is_null()
                         }));
                     }
                 }
@@ -148,6 +151,8 @@ impl GenerationEngine {
         if script.language.trim().is_empty(){script.language=language.to_owned();}
         if script.topic.trim().is_empty(){script.topic=request.prompt.chars().take(500).collect();}
         if !seo_keywords.is_empty(){script.extra.insert("seo_keywords".into(),json!(seo_keywords));}
+        let final_lint=crate::script_doctor::attach_lint(&mut script,seconds);
+        if !final_lint.is_empty(){script.extra.insert("script_lint".into(),json!(final_lint));}
         let localize=self.config.list("LOCALIZE_METADATA");
         if !localize.is_empty(){
             let prompt=format!("Translate only this YouTube title and description into these language codes: {}. Return ONLY JSON {{\"items\":[{{\"language\":\"code\",\"title\":\"translated title\",\"description\":\"translated description\"}}]}}. Preserve names, numbers and factual meaning. Input: {{\"title\":{},\"description\":{}}}",
