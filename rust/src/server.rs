@@ -809,6 +809,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        watermark:body.get("watermark").and_then(Value::as_str).map(str::to_owned).or_else(||config.string("WATERMARK").map(str::to_owned)).filter(|v|!v.trim().is_empty()),
        progress_bar:body.get("progress_bar").and_then(Value::as_bool).unwrap_or(config.boolean("PROGRESS_BAR")),
        voice_volume:body.get("voice_volume").and_then(Value::as_f64).map(|v|v.clamp(0.1,2.0) as f32).unwrap_or(config.number("VOICE_VOLUME").unwrap_or(1.0) as f32),
+       voice_enhance:body.get("voice_enhance").and_then(Value::as_bool).unwrap_or(config.boolean("VOICE_ENHANCE")),
        music_ducking:config.boolean("MUSIC_DUCKING"),
        overlays,
        background_path:body.get("background_video").and_then(Value::as_str).map(str::to_owned).filter(|p|!p.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").map(str::to_owned).filter(|p|!p.trim().is_empty())),
