@@ -463,6 +463,36 @@ fn ass_timestamp(seconds:f64)->String{
 fn ass_escape(text:&str)->String{
  text.replace('\\',"\\\\").replace('{',"\\{").replace('}',"\\}").replace('\n'," ")
 }
+async fn ensure_caption_fonts(config:&EngineConfig,language:&str)->Option<String>{
+ let custom=config.string("CAPTION_FONT").filter(|v|!v.trim().is_empty()).map(PathBuf::from);
+ if let Some(path)=custom.filter(|p|p.is_file()){return path.parent().map(|p|p.display().to_string());}
+ let (filename,url)=match language.split(['-','_']).next().unwrap_or("en").to_ascii_lowercase().as_str(){
+  "hi"|"mr"|"ne"=>("NotoSansDevanagari-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf"),
+  "ta"=>("NotoSansTamil-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosanstamil/NotoSansTamil%5Bwdth%2Cwght%5D.ttf"),
+  "te"=>("NotoSansTelugu-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosanstelugu/NotoSansTelugu%5Bwdth%2Cwght%5D.ttf"),
+  "bn"|"as"=>("NotoSansBengali-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf"),
+  "ar"|"ur"|"fa"=>("NotoSansArabic-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf"),
+  "th"=>("NotoSansThai-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosansthai/NotoSansThai%5Bwdth%2Cwght%5D.ttf"),
+  "ja"=>("NotoSansJP-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf"),
+  "ko"=>("NotoSansKR-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf"),
+  "zh"=>("NotoSansSC-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf"),
+  "ru"|"uk"|"bg"|"sr"|"el"=>("NotoSans-Variable.ttf","https://github.com/google/fonts/raw/main/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf"),
+  _=>("Anton-Regular.ttf","https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf")
+ };
+ let dir=Path::new(config.string("MEDIA_DIR").unwrap_or("media")).join("fonts");
+ let dest=dir.join(filename);
+ if !dest.is_file(){
+  if tokio::fs::create_dir_all(&dir).await.is_err(){return None;}
+  let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(14)).build().ok()?;
+  let response=client.get(url).send().await.ok()?.error_for_status().ok()?;
+  if response.content_length().is_some_and(|n|n>20*1024*1024){return None;}
+  let bytes=response.bytes().await.ok()?;
+  if bytes.is_empty()||bytes.len()>20*1024*1024{return None;}
+  if tokio::fs::write(&dest,&bytes).await.is_err(){return None;}
+ }
+ Some(dir.display().to_string())
+}
+
 fn caption_font_for_language(language:&str)->&'static str{
  match language.split(['-','_']).next().unwrap_or("en").to_ascii_lowercase().as_str(){
   "hi"|"mr"|"ne"=>"Noto Sans Devanagari",
@@ -775,6 +805,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let _=tokio::fs::create_dir_all(&out_dir).await;
       let output=out_dir.join("video.mp4");
       let subtitle_path=out_dir.join("captions.ass");
+      let subtitle_fonts_dir=ensure_caption_fonts(&config,&language).await;
       let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str),&language);
       let srt_text=captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize);
       let _=tokio::fs::write(out_dir.join("captions.srt"),srt_text).await;
@@ -813,7 +844,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
        fps:body.get("fps").and_then(Value::as_u64).map(|v|v.clamp(12,60) as u32).unwrap_or(config.number("FPS").unwrap_or(30.0) as u32),
        crf:body.get("crf").and_then(Value::as_u64).map(|v|v.clamp(0,35) as u32).unwrap_or(config.number("CRF").unwrap_or(21.0) as u32),
-       subtitles,music_path:music_path.map(|p|p.display().to_string()),music_volume:body.get("music_volume").and_then(Value::as_f64).map(|v|v.clamp(0.0,1.5) as f32).unwrap_or(config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32),
+       subtitles,subtitle_fonts_dir:subtitle_fonts_dir.clone(),music_path:music_path.map(|p|p.display().to_string()),music_volume:body.get("music_volume").and_then(Value::as_f64).map(|v|v.clamp(0.0,1.5) as f32).unwrap_or(config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32),
        sfx_path,sfx_volume:body.get("sfx_volume").and_then(Value::as_f64).map(|v|v.clamp(0.0,2.0) as f32).unwrap_or(config.number("SFX_VOLUME").unwrap_or(0.65) as f32),overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
        transition:body.get("transition").and_then(Value::as_str).or_else(||config.string("TRANSITION")).unwrap_or("random").into(),transition_seconds:body.get("transition_seconds").and_then(Value::as_f64).unwrap_or(config.number("TRANSITION_SECONDS").unwrap_or(0.35)),
        grade:body.get("grade").and_then(Value::as_str).or_else(||config.string("COLOR_GRADE")).unwrap_or("").into(),
@@ -1387,13 +1418,14 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   }}
   let out=folder.join("video.mp4");
   let subtitle_path=folder.join("captions.ass");
+  let subtitle_fonts_dir=ensure_caption_fonts(&config,&language).await;
   let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None,&language);
   let _=tokio::fs::write(folder.join("captions.srt"),captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)).await;
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
   let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),width:w,height:h,
-   fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,music_path:None,
+   fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:None,
    music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:None,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
    overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
    transition:config.string("TRANSITION").unwrap_or("random").into(),transition_seconds:config.number("TRANSITION_SECONDS").unwrap_or(0.35),
