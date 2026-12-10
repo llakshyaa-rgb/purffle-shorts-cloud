@@ -211,6 +211,15 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     "bottom"|"lower"|"lower_center"=>{x="(w-text_w)/2";y="h*0.78";},
     _=>{}
    }
+   let mut x=x.to_owned();let mut y=y.to_owned();
+   let entrance=format!("min(1\\,max(0\\,(t-{start:.3})/0.22))");
+   match kind.as_str(){
+    "chat"=>x=format!("({x})-w*0.92*(1-{entrance})"),
+    "reddit"|"post_card"=>y=format!("({y})-h*0.22*(1-{entrance})"),
+    "creator_panel"|"panel"=>x=format!("({x})+w*0.08*(1-{entrance})"),
+    _=>{}
+   }
+   let alpha=format!("min(1\\,max(0\\,(t-{start:.3})/0.14))*min(1\\,max(0\\,({end:.3}-t)/0.12))");
    let text=if item.text.trim().is_empty(){item.kind.as_str()}else{item.text.as_str()};
    let label=if kind=="number_badge"||kind=="badge"{
     format!("drawbox=x={x}:y={y}:w=w*0.20:h=h*0.09:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.018:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
@@ -219,7 +228,7 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
    }else{
-    format!("drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text))
+    format!("drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:alpha='{alpha}':box=1:boxcolor={accent}:boxborderw=20:x={x}:y={y}:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(text),if kind=="emoji"{format!("{size}*(0.55+0.45*{entrance})")}else{size.to_string()})
    };
    f.push(format!("[{last}]{label}[vextra{index}]"));last=format!("vextra{index}");
    let secondary=if !item.secondary.trim().is_empty(){item.secondary.as_str()}else{item.body.as_str()};
