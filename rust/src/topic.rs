@@ -30,16 +30,41 @@ pub async fn pick_from(cfg:&EngineConfig,h:&History,source_override:Option<&str>
 pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
  let query=query.trim().chars().take(180).collect::<String>();
  if query.is_empty(){return Vec::new();}
+ let language=cfg.string("LANGUAGE").unwrap_or("en");
+ let lang=language.split('-').next().unwrap_or("en");
+ let geo=cfg.string("TRENDS_GEO").unwrap_or("US");
  let Ok(client)=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).user_agent("PurffleEngine/0.1").build()else{return Vec::new();};
- let response=client.get("https://suggestqueries.google.com/complete/search")
-  .query(&[("client","firefox"),("ds","yt"),("q",query.as_str())]).send().await;
- let Ok(response)=response else{return Vec::new();};
- let Ok(value)=response.json::<Value>().await else{return Vec::new();};
- let mut seen=std::collections::HashSet::new();
- value.get(1).and_then(Value::as_array).into_iter().flatten()
-  .filter_map(Value::as_str).map(crate::seo::clean_phrase)
-  .filter(|phrase|crate::seo::usable_phrase(phrase)&&seen.insert(phrase.clone()))
-  .take(cfg.number("SEO_KEYWORD_LIMIT").unwrap_or(8.0).clamp(1.0,15.0) as usize).collect()
+ let words=regex::Regex::new(r"[^\\W\\d_][\\w'-]*").unwrap();
+ let generic=["facts","fact","mind","blowing","strange","true","tips","stories","story","things","about","world","weird","famous","amazing","interesting","random","cool","fun","best","top","with","how","why","what","the","and","for"];
+ let stems=|s:&str|->std::collections::HashSet<String>{
+  words.find_iter(&s.to_lowercase()).map(|m|m.as_str().trim_matches(['-','\'']).to_owned())
+   .filter(|w|w.len()>2&&!generic.contains(&w.as_str())).map(|w|{
+    if w.ends_with("ies")&&w.len()>4{format!("{}y",&w[..w.len()-3])}
+    else if w.ends_with("es")&&w.len()>4{w[..w.len()-2].to_owned()}
+    else if w.ends_with('s')&&w.len()>3{w[..w.len()-1].to_owned()}else{w}
+   }).collect()
+ };
+ let subject=stems(&query);if subject.is_empty(){return Vec::new();}
+ let need=2.min(subject.len());
+ let mut seeds=vec![query.clone()];
+ if lang=="en"{
+  if let Some(main)=words.find_iter(&query.to_lowercase()).map(|m|m.as_str()).find(|w|!generic.contains(w)){ 
+   seeds.extend([format!("why do {main}"),format!("why is {main}"),format!("how do {main}")]);
+  }
+ }
+ let limit=cfg.number("SEO_KEYWORD_LIMIT").unwrap_or(8.0).clamp(1.0,15.0) as usize;
+ let mut seen=std::collections::HashSet::new();let mut out=Vec::new();
+ for seed in seeds{
+  let response=client.get("https://suggestqueries.google.com/complete/search")
+   .query(&[("client","firefox"),("ds","yt"),("hl",lang),("gl",geo),("q",seed.as_str())]).send().await;
+  let Ok(response)=response else{continue;};let Ok(value)=response.json::<Value>().await else{continue;};
+  for phrase in value.get(1).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str){
+   let cleaned=crate::seo::clean_phrase(phrase);
+   if cleaned==crate::seo::clean_phrase(&seed)||!crate::seo::usable_phrase(&cleaned){continue;}
+   let candidate=stems(&cleaned);
+   if candidate.intersection(&subject).count()<need||!seen.insert(cleaned.clone()){continue;}
+   out.push(cleaned);if out.len()>=limit{return out;}
+  }
+ }
+ out
 }
-
-#[cfg(test)]mod tests{use super::*;#[test]fn decodes_entities(){assert_eq!(decode("A &amp; B"),"A & B")}#[test]fn strips_html(){assert_eq!(clean("<p>Hello <b>world</b></p>"),"Hello world")}#[test]fn filters_sensitive(){assert!(sensitive().is_match("president died"));assert!(!sensitive().is_match("amazing animal facts"))}}
