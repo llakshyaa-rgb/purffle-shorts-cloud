@@ -217,22 +217,31 @@ async fn main() -> Result<()> {
             print_json(&value,false)?;
         }
         CommandKind::Run { count, once, delay } => {
-            let limit=if once{Some(1)}else{count};let mut made=0usize;
+            let limit=if once{Some(1)}else{count};let mut made=0usize;let mut attempts=0usize;
             let info=run_api("info",json!({})).await?;
             let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload);
             loop {
-                if limit.is_some_and(|n|made>=n){break;}
-                let value=run_api("make_next",json!({})).await?;
-                print_json(&value,false)?;
-                let upload=std::env::var("UPLOAD").map(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"yes"|"on")).unwrap_or(configured_upload);
-                if upload {
-                    if let Some(id)=value["id"].as_i64() {
-                        let published=run_api("upload_video",json!({"id":id})).await?;
-                        print_json(&published,false)?;
+                if limit.is_some_and(|n|made>=n)||once&&attempts>0{break;}
+                attempts+=1;
+                let queued=run_api("make_next",json!({"upload":upload})).await?;
+                print_json(&queued,false)?;
+                let Some(job_id)=queued["job"].as_u64() else{
+                    eprintln!("Auto Creator did not return a job ID; stopping this run.");
+                    break;
+                };
+                loop {
+                    let job=run_api("job_status",json!({"id":job_id})).await?;
+                    let status=job["status"].as_str().unwrap_or("unknown");
+                    if matches!(status,"done"|"completed"|"succeeded"){
+                        print_json(&job,false)?;made+=1;break;
                     }
+                    if matches!(status,"failed"|"cancelled"|"interrupted"){
+                        print_json(&job,false)?;break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 }
-                made+=1;
-                if limit.is_some_and(|n|made>=n){break;}
+                if limit.is_some_and(|n|made>=n)||once{break;}
                 tokio::time::sleep(std::time::Duration::from_secs(delay.clamp(1,86400))).await;
             }
         }
