@@ -62,7 +62,10 @@ impl ProviderClient {
             if !seen.insert(name.clone()){continue;}
             let mut candidate_config=config.clone();
             candidate_config.settings.insert("LLM_PROVIDER".into(),json!(name));
-            if name!=primary.name{candidate_config.settings.remove("LLM_MODEL");}
+            if name!=primary.name{
+                candidate_config.settings.remove("LLM_MODEL");
+                candidate_config.settings.remove("LLM_API_KEY");
+            }
             let candidate=match resolve_provider(&candidate_config){
                 Ok(p)=>p,
                 Err(e)=>{errors.push(format!("{name}: {e}"));continue;}
