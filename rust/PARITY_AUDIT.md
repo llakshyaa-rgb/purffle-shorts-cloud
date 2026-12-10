@@ -14,7 +14,7 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Added OpenAI and Pollinations image providers, with provider-specific cache entries and selected-source fallback ordering.
 - Restored the full Studio `/api/options` contract (styles, languages, aspects, caption styles, grades, transitions, provider readiness, TTS choices, visual sources and background-video choices) and wired visual-mode priorities/source aliases into job creation.
 - Added non-blocking script lint checks and the exact Python six-dimension weighted rubric. Rewrite mode now grades the draft, requests an edit, independently grades the edited script, checks spoken runtime tolerance and keeps the higher-scoring version; score-only mode grades without rewriting.
-- Added core Python-compatible script normalization: accepts string scenes and `image_prompt`, fills missing visual searches/prompts and durations, removes empty scenes, deduplicates tags/hashtags, and merges excess same-speaker scenes.
+- Added core Python-compatible script normalization: accepts string scenes and `image_prompt`, preserves per-scene emphasis and emoji, fills missing visual searches/prompts and durations, removes empty scenes, deduplicates tags/hashtags, and merges excess same-speaker scenes. Emphasis words now receive the caption highlight and explicit scene emojis are rendered as timed Twemoji overlays.
 
 ## Remaining parity gaps found
 
@@ -92,3 +92,5 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - The Rust Studio options endpoint was previously returning only the LLM provider list even though the UI expected the full Python options object. It now returns the expected UI arrays and background library choices; selected visual-source aliases and mode priorities are normalized before generation.
 
 - Script Doctor now performs a separate weighted grade of the draft and an independent grade of a proposed rewrite, rather than trusting one model response to score its own rewrite. The candidate is normalized and checked against a ±25% spoken-word target window; grading failure does not fail the video.
+
+- Scene-level `emphasis` and `emoji` fields from Python scripts are no longer silently relegated to unused extra JSON: emphasis is consumed by ASS karaoke highlighting and emoji is preferred over inferred emoji in both primary and translated renders.
