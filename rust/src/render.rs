@@ -288,29 +288,34 @@ pub async fn render(request:RenderRequest)->Result<RenderResult>{
     }
     if messages.is_empty(){messages=vec![item.text.clone()];}
     messages.truncate(12);
+    let speakers=item.message_speakers.iter().take(messages.len()).cloned().collect::<Vec<_>>();
+    let times=item.message_times.iter().take(messages.len()).copied().collect::<Vec<_>>();
     let span=(end-start).max(0.2);
     let step=span/messages.len().max(1) as f64;
+    let message_at=|index:usize|->f64{start+times.get(index).copied().unwrap_or(index as f64*step).clamp(0.0,span)};
     let mut card=format!("drawbox=x={x}:y={y}:w=w*0.88:h=h*0.66:color=0x0e0f14@0.97:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}:y={y}:w=w*0.88:h=h*0.105:color=0x1c1d24@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawbox=x={x}+w*0.035:y={y}+h*0.022:w=h*0.060:h=h*0.060:color=0x6366f1@1.0:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.052:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.115:y={y}+h*0.032:enable='between(t\\,{start:.3}\\,{end:.3})'",
       esc_filter(&header.chars().take(1).collect::<String>().to_uppercase()),request.height/44,esc_filter(&header),request.height/52);
     for (mi,msg) in messages.iter().enumerate(){
-      let ms=start+mi as f64*step;
-      let last_visible=(mi+4).min(messages.len());
-      let me=(start+last_visible as f64*step).min(end);
-      let incoming=mi%2==0;
+      let ms=message_at(mi).clamp(start,end);
+      let me=if mi+4<messages.len(){message_at(mi+4).clamp(ms,end)}else{end};
+      let incoming=speakers.get(mi).map(|v|v.eq_ignore_ascii_case("A")||v.eq_ignore_ascii_case("contact")).unwrap_or(mi%2==0);
       let bx=if incoming{format!("{x}+w*0.07")}else{format!("{x}+w*0.38")};
       let bw=if incoming{"w*0.48"}else{"w*0.45"};
       // As newer messages arrive, existing bubbles move upward like a scrolling chat.
       let mut row_expr="0.160".to_owned();
-      for age in (0..3).rev(){
-        let threshold=ms+(age+1) as f64*step;
-        let row=0.16+(3-age) as f64*0.105;
-        row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row:.3}\\,{row_expr})");
+      for age in (1..=3).rev(){
+        if mi+age<messages.len(){
+         let threshold=message_at(mi+age);
+         let row=0.16+(3-age) as f64*0.105;
+         row_expr=format!("if(lt(t\\,{threshold:.3})\\,{row:.3}\\,{row_expr})");
+        }
       }
       let by=format!("{y}+h*({row_expr})");
       let color=if incoming{"0x303542@1.0"}else{accent.as_str()};
       let msg=esc_filter(&wrap_overlay_text(msg,22));
-      if incoming && step>0.55{
-        let ts=(ms-0.45).max(start);
+      let previous=if mi==0{start}else{message_at(mi-1)};
+      if incoming && mi>0 && ms-previous>0.55{
+        let ts=(ms-0.55).max(previous);
         let typing_y=format!("{y}+h*0.58");
         card.push_str(&format!(",drawbox=x={x}+w*0.07:y={typing_y}:w=w*0.27:h=h*0.055:color=0x333744@0.95:t=fill:enable='between(t\\,{ts:.3}\\,{ms:.3})',drawtext=text='typing...':font='Sans':fontsize={}:fontcolor=0xC9CDD6:x={x}+w*0.09:y={typing_y}:enable='between(t\\,{ts:.3}\\,{ms:.3})'",request.height/58));
       }
