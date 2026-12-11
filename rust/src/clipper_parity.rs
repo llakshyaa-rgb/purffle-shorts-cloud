@@ -106,7 +106,7 @@ pub fn captions_srt_from_words(words:&[TimedWord],max_words:usize)->String{
  let mut out=String::new();
  for (index,group) in groups.iter().enumerate(){
   let text=group.iter().map(|w|w.text.trim()).collect::<Vec<_>>().join(" ");
-  out.push_str(&format!("{}\\n{} --> {}\\n{}\\n\\n",index+1,srt_timestamp(group[0].start),srt_timestamp(group.last().unwrap().end),text));
+  out.push_str(&format!("{}\n{} --> {}\n{}\n\n",index+1,srt_timestamp(group[0].start),srt_timestamp(group.last().unwrap().end),text));
  }
  out
 }
