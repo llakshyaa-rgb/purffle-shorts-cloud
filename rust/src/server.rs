@@ -1021,7 +1021,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let current_total=audio.duration+0.6;
         if (current_total-target).abs()<=tolerance{break;}
         jobs.update(id,"running",54,"runtime_correction",&format!("Adjusting script to measured voice duration ({}/{max_corrections})",attempt+1));
-        let candidate=match engine.fit_measured_runtime(&project.script,seconds,audio.duration).await{
+        let candidate=match engine.fit_measured_runtime(&project.script,seconds,audio.duration,body.get("provider").and_then(Value::as_str),body.get("model").and_then(Value::as_str)).await{
          Ok(value)=>value,
          Err(error)=>{tracing::warn!("Measured runtime correction skipped; keeping current narration: {error:#}");break;}
         };
