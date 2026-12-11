@@ -239,7 +239,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
   }
  }
  let ffmpeg=crate::process::ffmpeg_bin().context("FFmpeg executable is unavailable")?;
-  let mut cmd=Command::new(ffmpeg); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
+  let mut cmd=Command::new(ffmpeg).kill_on_drop(true); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
