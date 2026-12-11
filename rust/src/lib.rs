@@ -1,6 +1,7 @@
 #![allow(unused_crate_dependencies)]
 //! Rust production engine. External AI and media tools remain replaceable adapters.
 pub mod analytics;
+pub mod asset_library;
 pub mod audience;
 pub mod audio;
 pub mod cache;
@@ -29,5 +30,6 @@ pub mod story;
 pub mod timing;
 pub mod topic;
 pub mod youtube;
+pub mod visual_library;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
