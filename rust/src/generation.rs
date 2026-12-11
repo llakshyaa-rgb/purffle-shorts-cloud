@@ -574,11 +574,11 @@ fn stock_terms(value:&str)->std::collections::HashSet<String>{
 }
 fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
  let subject=stock_terms(query);if subject.is_empty(){return 0.0;}
- let evidence=stock_terms(&format!("{} {}",item.title,item.attribution));
+ let evidence=stock_terms(&format!("{} {} {}",item.title,item.text,item.attribution));
  if item.source=="commons"{
-  let filename=stock_terms(&item.title);let hits=subject.intersection(&filename).count();
+  let filename=stock_terms(&item.title);let categories=stock_terms(&item.categories);let description=stock_terms(&item.description);let hits=subject.intersection(&filename).count();let category_hits=subject.intersection(&categories).count();let description_hits=subject.intersection(&description).count();
   if hits==0||(subject.len()>=3&&hits<2){return 0.0;}
-  return (0.70*hits as f64/subject.len() as f64+0.20*hits as f64/subject.len() as f64).min(1.0);
+  return (0.70*hits as f64/subject.len() as f64+0.20*category_hits as f64/subject.len() as f64+0.10*description_hits as f64/subject.len() as f64).min(1.0);
  }
  if evidence.is_empty(){return 0.5;}
  subject.intersection(&evidence).count() as f64/subject.len() as f64
@@ -598,7 +598,7 @@ fn directed_stock_query(prompt:&str)->String{
  if words.len()>=2{words.join(" ")}else{String::new()}
 }
 fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,prompt:&str)->bool{
- let tags=stock_terms(&format!("{} {}",item.title,item.attribution));
+ let tags=stock_terms(&format!("{} {} {} {}",item.title,item.text,item.categories,item.description));
  if tags.is_empty(){return false;}
  let query_terms=stock_terms(query);
  let target_terms={let t=stock_terms(directed);if t.is_empty(){query_terms.clone()}else{t}};
@@ -633,7 +633,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         for kind in ["video","photo"]{
             for query in &queries{
                 let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,sources:stock_sources.clone()}).await?;
-                for (rank,item) in results.into_iter().enumerate(){
+                for item in results.into_iter(){
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
                     if !strong_stock_match(&item,search_query,&directed,prompt){continue;}
@@ -643,7 +643,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
                     let resolution=if item.width.min(item.height)>=1080{1.0}else{0.0};
                     let duration=item.duration.unwrap_or(0.0);
                     let duration_score=if kind=="video"{if duration>=4.0{2.0}else if duration>=2.4{1.0}else{0.0}}else{0.0};
-                    let rank_score=2.0/(1.0+0.25*rank as f64);
+                    let rank_score=2.0/(1.0+0.25*item.rank as f64);
                     let score=4.0*relevance+rank_score+orientation_score+resolution+duration_score;
                     candidates.push((score,item,kind.to_owned(),key));
                 }
