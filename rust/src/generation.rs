@@ -325,10 +325,12 @@ impl GenerationEngine {
 
     /// Rewrite a generated script against the actual synthesized voice duration.
     /// Scene count is fixed so the already-selected visual storyboard remains aligned.
-    pub async fn fit_measured_runtime(&self,script:&ScriptDocument,target_seconds:u32,measured_seconds:f64)->Result<ScriptDocument>{
+    pub async fn fit_measured_runtime(&self,script:&ScriptDocument,target_seconds:u32,measured_seconds:f64,provider_override:Option<&str>,model_override:Option<&str>)->Result<ScriptDocument>{
         anyhow::ensure!(measured_seconds.is_finite()&&measured_seconds>0.0,"measured voice duration is invalid");
-        let provider=providers::resolve_provider(&self.config)?;
         let mut provider_config=(*self.config).clone();
+        if let Some(name)=provider_override.filter(|v|!v.trim().is_empty()){provider_config.settings.insert("LLM_PROVIDER".into(),json!(name.trim().to_ascii_lowercase()));}
+        if let Some(model)=model_override.filter(|v|!v.trim().is_empty()){provider_config.settings.insert("LLM_MODEL".into(),json!(model.trim()));}
+        let provider=providers::resolve_provider(&provider_config)?;
         let current=script.narration_text();
         let language=script.language.split('-').next().unwrap_or("en");
         let count=if ["ja","zh","ko","th"].contains(&language){current.chars().filter(|c|c.is_alphanumeric()).count()}else{current.split_whitespace().count()};
