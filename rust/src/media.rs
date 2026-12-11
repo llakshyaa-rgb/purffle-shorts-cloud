@@ -21,9 +21,23 @@ pub struct MediaAsset {
 }
 
 
+fn stem_media_word(word:&str)->String{
+ let mut w=word.to_ascii_lowercase();
+ if w.len()<=3{return w;}
+ if w.ends_with("ies")&&w.len()>4{w.truncate(w.len()-3);w.push('y');}
+ else if ["sses","shes","ches","xes","zes","uses"].iter().any(|suffix|w.ends_with(suffix)){w.truncate(w.len()-2);}
+ else if w.ends_with('s')&&!["ss","us","is"].iter().any(|suffix|w.ends_with(suffix)){w.pop();}
+ if w.ends_with("ing")&&w.len()>5{w.truncate(w.len()-3);}
+ else if w.ends_with("ed")&&w.len()>4{w.truncate(w.len()-2);}
+ let bytes=w.as_bytes();
+ if w.len()>3&&bytes[w.len()-1]==bytes[w.len()-2]&&bytes[w.len()-1]!=b'l'&&bytes[w.len()-1]!=b's'{w.pop();}
+ if w.len()>3&&w.ends_with('e'){w.pop();}
+ w
+}
 fn media_terms(text:&str)->std::collections::HashSet<String>{
- text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2)
-  .map(|w|match w { "people"=>"person".into(),"men"|"women"=>"person".into(),"children"=>"child".into(),_=>w.to_owned() }).collect()
+ const STOP:&[&str]=&["the","a","an","of","and","in","on","with","for","to","at","by","from","closeup","how","what","why","when","where","who","show","explain","describe","tell","make","create","communicate","communicates","communicating","communicated"];
+ text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>1&&!STOP.contains(w))
+  .map(stem_media_word).map(|w|match w.as_str(){"people"=>"person".into(),"men"|"women"=>"person".into(),"children"=>"child".into(),_=>w}).collect()
 }
 
 fn query_variants(query:&str)->Vec<String>{
@@ -237,5 +251,10 @@ mod tests{
  }
  #[test]fn adaptive_search_keeps_subject_words(){
   assert_eq!(query_variants("How the human brain processes visual information"),vec!["human brain processes visual information","human brain processes visual"]);
+ }
+ #[test]fn media_terms_match_inflections_like_python(){
+  let terms=media_terms("Octopuses are swimming through cities");
+  assert!(terms.contains("octopus"));assert!(terms.contains("swim"));assert!(terms.contains("city"));
+  assert!(!media_terms("how to show the image").contains("show"));
  }
 }
