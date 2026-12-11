@@ -167,3 +167,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - The Python narrator's recurring hooded mascot and topic callouts are now integrated into the Rust render path for generated and translated videos. The same sparse five-beat schedule and two short topic labels are used; assets are drawn locally as transparent Pillow sprites, so this does not invoke an image model or add paid image calls.
+
+
+- Rust MCP now negotiates the same three supported protocol versions as Python, rejects non-object JSON-RPC requests, and reports unknown tool names as protocol-level invalid-parameter errors instead of wrapping them as tool execution failures.
