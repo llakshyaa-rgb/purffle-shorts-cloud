@@ -1690,6 +1690,13 @@ async fn asset_library_delete(State(state):State<AppState>,axum::extract::Query(
   Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
  }
 }
+async fn asset_library_characters(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+ match crate::asset_library::ensure_character_collection(&root,1080,1920){
+  Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
+  Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
+ }
+}
 async fn visual_preview(Json(spec):Json<crate::visual_library::VisualSpec>)->Json<Value>{
  Json(json!({"format":"svg","svg":crate::visual_library::make_visual(&spec),"visual_type":crate::visual_library::visual_type(&spec.query,&spec.prompt),"character_kind":crate::visual_library::character_kind(&spec.query)}))
 }
@@ -1776,6 +1783,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/plan",post(enqueue_plan))
         .route("/api/assets",get(list_assets))
         .route("/api/asset-library",get(asset_library_list).delete(asset_library_delete))
+        .route("/api/asset-library/characters",get(asset_library_characters))
         .route("/api/visual/preview",post(visual_preview))
         .route("/api/voices",get(voices))
         .route("/api/draft",post(enqueue_draft))
