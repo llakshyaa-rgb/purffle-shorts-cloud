@@ -1205,8 +1205,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let subtitle_fonts_dir=ensure_caption_fonts(&config,&language).await;
       let emphasis_words=script_emphasis_keys(&project.script);
       let subtitle_text=captions_ass(&audio.words,&config,h,body.get("caption_style").and_then(Value::as_str),body.get("caption_position").and_then(Value::as_str),&language,&emphasis_words);
-      let srt_text=captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize);
-      let _=tokio::fs::write(out_dir.join("captions.srt"),srt_text).await;
+      let captions_path=out_dir.join("captions.srt");
+      let srt_text=speech_captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize,target_scene_total);
+      let _=tokio::fs::write(&captions_path,srt_text).await;
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
@@ -1297,9 +1298,6 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        Ok(result)=>{
         let cover_avoid=shots.iter().skip(1).map(|shot|shot.start).collect::<Vec<_>>();
         let cover=generate_cover(&config,&result.output_path,output.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
-        let captions_path=output.parent().unwrap_or_else(||Path::new(".")).join("captions.srt");
-        let captions=speech_captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize,result.duration);
-        let _=tokio::fs::write(&captions_path,captions).await;
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
@@ -2045,7 +2043,8 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let subtitle_fonts_dir=ensure_caption_fonts(&config,&language).await;
   let emphasis_words=script_emphasis_keys(&script);
   let subtitle_text=captions_ass(&audio.words,&config,crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920")).1,None,None,&language,&emphasis_words);
-  let _=tokio::fs::write(folder.join("captions.srt"),captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)).await;
+  let captions_path=folder.join("captions.srt");
+  let _=tokio::fs::write(&captions_path,speech_captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize,translation_total)).await;
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let mut overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
   if config.boolean("CAPTION_EMOJI"){
@@ -2089,9 +2088,6 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    Ok(result)=>{
     let cover_avoid=translation_shots.iter().skip(1).map(|shot|shot.start).collect::<Vec<_>>();
     let cover=generate_cover(&config,&result.output_path,out.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
-    let captions_path=out.parent().unwrap_or_else(||Path::new(".")).join("captions.srt");
-    let captions=speech_captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize,result.duration);
-    let _=tokio::fs::write(&captions_path,captions).await;
     let mature=is_mature_record(&source);
     let private_only=is_private_only_record(&source);
     let mut fields=serde_json::Map::new();
