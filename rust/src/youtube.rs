@@ -191,7 +191,11 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
   .header(AUTHORIZATION,auth(&bearer)).header(CONTENT_TYPE,"application/json; charset=UTF-8")
   .header("X-Upload-Content-Type","video/mp4").header("X-Upload-Content-Length",size.to_string()).json(&body).send().await?;
  let status=start.status();let location=start.headers().get("location").and_then(|v|v.to_str().ok()).map(str::to_owned);
- anyhow::ensure!(status.is_success()&&location.is_some(),"YouTube upload session could not be created (HTTP {status}): {}",start.text().await.unwrap_or_default().chars().take(500).collect::<String>());
+ if !status.is_success()||location.is_none(){
+  let body=start.text().await.unwrap_or_default();
+  if body.contains("quotaExceeded")||body.contains("uploadLimitExceeded"){anyhow::bail!("YOUTUBE_QUOTA_EXCEEDED: HTTP {status}: {}",body.chars().take(500).collect::<String>());}
+  anyhow::bail!("YouTube upload session could not be created (HTTP {status}): {}",body.chars().take(500).collect::<String>());
+ }
  let location=location.unwrap();let mut file=fs::File::open(path).await?;let chunk_size=8*1024*1024usize;let mut offset=0u64;let mut buffer=vec![0u8;chunk_size];let mut video_id=None;
  loop{
   let wanted=(size-offset).min(chunk_size as u64) as usize;let n=file.read(&mut buffer[..wanted]).await?;anyhow::ensure!(n>0,"video file ended before expected upload size");
@@ -206,7 +210,7 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
      attempts+=1;if attempts>8{anyhow::bail!("YouTube upload exceeded eight retries (HTTP {})",response.status());}
      tokio::time::sleep(std::time::Duration::from_secs(2u64.pow(attempts.min(6)))).await;
     },
-    Ok(response)=>{let code=response.status();let text=response.text().await.unwrap_or_default();anyhow::bail!("YouTube upload failed (HTTP {code}): {}",text.chars().take(700).collect::<String>());},
+    Ok(response)=>{let code=response.status();let text=response.text().await.unwrap_or_default();if text.contains("quotaExceeded")||text.contains("uploadLimitExceeded"){anyhow::bail!("YOUTUBE_QUOTA_EXCEEDED: HTTP {code}: {}",text.chars().take(700).collect::<String>());}anyhow::bail!("YouTube upload failed (HTTP {code}): {}",text.chars().take(700).collect::<String>());},
     Err(error)=>{attempts+=1;if attempts>8{return Err(error.into());}tokio::time::sleep(std::time::Duration::from_secs(2u64.pow(attempts.min(6)))).await;}
    }
   };
