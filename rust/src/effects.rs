@@ -38,7 +38,7 @@ impl StableRng{
 pub fn choose_effects(script:&crate::story::ScriptDocument,shots:&[crate::timing::SceneTiming])->Vec<Effect>{
  use sha2::{Digest,Sha256};
  let seed=Sha256::digest(format!("{}|{}",script.topic,script.title).as_bytes());
- let mut state=u64::from_be_bytes(seed[..8].try_into().unwrap_or([1;8])).max(1);
+ let state=u64::from_be_bytes(seed[..8].try_into().unwrap_or([1;8])).max(1);
  let mut rng=StableRng(state);let mut previous=String::new();let mut recent=Vec::<String>::new();
  let mut selected=Vec::with_capacity(shots.len());
  for shot in shots{
@@ -66,10 +66,9 @@ pub fn choose_effects(script:&crate::story::ScriptDocument,shots:&[crate::timing
   selected.push(Effect{id:format!("{}_{}",family.0,strength.0),name:format!("{} · {}",family.1,capitalize(strength.0)),category:family.0.into(),filter:family.2.into(),strength:strength.1});
   previous=category.to_owned();recent.push(category.to_owned());if recent.len()>2{recent.remove(0);}
  }
- state=state.wrapping_add(0);let _=state;
- selected
+  selected
 }
 
 #[cfg(test)]mod tests{use super::*;#[test]fn all_presets_available(){assert_eq!(library().len(),120);}#[test]fn clean_effect_is_empty(){let e=Effect{id:"clean".into(),name:"Clean".into(),category:"clean".into(),filter:String::new(),strength:1.0};assert!(scaled_filter(&e).is_empty());}
-#[test]fn effect_selection_is_stable_and_sparse(){let script=crate::story::ScriptDocument{title:"Test".into(),topic:"space ocean".into(),style:"hybrid".into(),scenes:vec![crate::story::Scene{narration:"The ocean is dark".into(),search_query:"deep sea".into(),..Default::default()}],..Default::default()};let shots=vec![crate::timing::SceneTiming{index:0,start:0.0,end:5.0,part:0};6];let a=choose_effects(&script,&shots);let b=choose_effects(&script,&shots);assert_eq!(a.iter().map(|e|&e.id).collect::<Vec<_>>(),b.iter().map(|e|&e.id).collect::<Vec<_>>());assert!(a.iter().any(|e|e.id=="clean"));}
+#[test]fn effect_selection_is_stable_and_sparse(){let script=crate::story::ScriptDocument{title:"Test".into(),topic:"space ocean".into(),style:"hybrid".into(),scenes:vec![crate::story::Scene{narration:"The ocean is dark".into(),search_query:"deep sea".into(),..Default::default()}],..Default::default()};let shots=vec![crate::timing::SceneTiming{index:0,start:0.0,end:5.0,part:0};30];let a=choose_effects(&script,&shots);let b=choose_effects(&script,&shots);assert_eq!(a.iter().map(|e|&e.id).collect::<Vec<_>>(),b.iter().map(|e|&e.id).collect::<Vec<_>>());assert!(a.iter().any(|e|e.id=="clean"));}
 }
