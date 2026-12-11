@@ -1220,7 +1220,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        overlays.push(RenderOverlay{kind:"callout".into(),text:cta.to_owned(),secondary:String::new(),body:String::new(),
         start:(total-2.2).max(0.0),duration:2.0,position:"bottom".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
       }
-      let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),width:w,height:h,
+      let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:output.display().to_string(),total_duration:Some(target_scene_total),width:w,height:h,
        fps:body.get("fps").and_then(Value::as_u64).map(|v|v.clamp(12,60) as u32).unwrap_or(config.number("FPS").unwrap_or(30.0) as u32),
        crf:body.get("crf").and_then(Value::as_u64).map(|v|v.clamp(0,35) as u32).unwrap_or(config.number("CRF").unwrap_or(21.0) as u32),
        subtitles,subtitle_fonts_dir:subtitle_fonts_dir.clone(),music_path:music_path.map(|p|p.display().to_string()),music_volume:body.get("music_volume").and_then(Value::as_f64).map(|v|v.clamp(0.0,1.5) as f32).unwrap_or(config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32),
@@ -2013,7 +2013,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    }
   }
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
-  let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),width:w,height:h,
+  let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),total_duration:Some(translation_total),width:w,height:h,
    fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:None,
    music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:None,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
    overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
