@@ -83,6 +83,69 @@ pub fn estimate_timings(tokens: &[String], duration: f64, lead: f64, tail: f64) 
 }
 fn round3(v: f64) -> f64 { (v * 1000.0).round() / 1000.0 }
 
+const SENTENCE_MARKS:&str=".!?。！？";
+const CLAUSE_MARKS:&str=",;:，；：、";
+fn anchor_phrases(tokens:&[String],weights:&[f64],lo:usize,hi:usize,t0:f64,t1:f64,silences:&[(f64,f64)],marks:&str)->Vec<(usize,f64,f64)>{
+ let mut cuts=Vec::new();let mut segment_token=lo;let mut segment_time=t0;
+ if hi<=lo{return cuts;}
+ for i in lo..hi.saturating_sub(1){
+  if !tokens[i].chars().last().is_some_and(|c|marks.contains(c)){continue;}
+  let rest=weights[segment_token..hi].iter().sum::<f64>();
+  if rest<=f64::EPSILON{continue;}
+  let prefix=weights[segment_token..=i].iter().sum::<f64>();
+  let predicted=segment_time+(t1-segment_time)*prefix/rest;
+  let window=0.35*(predicted-segment_time)+0.2;
+  let near=silences.iter().filter(|(a,b)|{
+   let middle=(a+b)/2.0;segment_time<middle&&middle<t1&&(middle-predicted).abs()<=window
+  }).min_by(|a,b|{
+   let score=|p:&(f64,f64)|( ((p.0+p.1)/2.0-predicted).abs()-0.5*(p.1-p.0) );
+   score(a).total_cmp(&score(b))
+  });
+  if let Some((a,b))=near{
+   cuts.push((i,*a,*b));segment_token=i+1;segment_time=*b;
+  }
+ }
+ cuts
+}
+/// Pin sentence and clause ends to detected audio silences; estimate only between real pauses.
+pub fn anchored_timings(tokens:&[String],duration:f64,silences:&[(f64,f64)])->(Vec<Word>,usize){
+ if tokens.is_empty(){return (Vec::new(),0);}
+ let mut silences=silences.to_vec();silences.sort_by(|a,b|a.0.total_cmp(&b.0));
+ let lead=if silences.first().is_some_and(|s|s.0<=0.05){silences[0].1}else{0.05};
+ let end=if silences.last().is_some_and(|s|s.1>=duration-0.05){silences.last().unwrap().0}else{(duration-0.15).max(lead+0.1)};
+ let inner=silences.iter().copied().filter(|(a,b)|*a>lead+0.02&&*b<end-0.02).collect::<Vec<_>>();
+ let weights=tokens.iter().map(|t|weight(t)).collect::<Vec<_>>();
+ let mut cuts=anchor_phrases(tokens,&weights,0,tokens.len(),lead,end,&inner,SENTENCE_MARKS);
+ let mut bounds=Vec::<(isize,f64,f64)>::new();bounds.push((-1,lead,lead));
+ for (i,a,b) in &cuts{bounds.push((*i as isize,*a,*b));}
+ bounds.push((tokens.len() as isize-1,end,end));
+ let mut finer=Vec::new();
+ for pair in bounds.windows(2){
+  let lo=(pair[0].0+1).max(0) as usize;let hi=(pair[1].0+1).max(0) as usize;
+  finer.extend(anchor_phrases(tokens,&weights,lo,hi,pair[0].2,pair[1].1,&inner,CLAUSE_MARKS));
+ }
+ cuts.extend(finer);cuts.sort_by_key(|cut|cut.0);
+ bounds.clear();bounds.push((-1,lead,lead));
+ for (i,a,b) in &cuts{bounds.push((*i as isize,*a,*b));}
+ bounds.push((tokens.len() as isize-1,end,end));
+ let mut words=Vec::new();
+ for pair in bounds.windows(2){
+  let lo=(pair[0].0+1).max(0) as usize;let hi=(pair[1].0+1).max(0) as usize;
+  if hi<=lo{continue;}
+  let part=&tokens[lo..hi];
+  let bare=part.iter().map(|token|{
+   let trimmed=token.trim_end_matches(|ch:char|SENTENCE_MARKS.contains(ch)||CLAUSE_MARKS.contains(ch));
+   if trimmed.is_empty(){token.clone()}else{trimmed.to_owned()}
+  }).collect::<Vec<_>>();
+  let estimated=estimate_timings(&bare,(pair[1].1-pair[0].2).max(0.05),0.0,0.0);
+  for (token,mut word) in part.iter().zip(estimated){
+   word.text=token.clone();word.start=round3(pair[0].2+word.start);word.end=round3(pair[0].2+word.end);
+   words.push(word);
+  }
+  if let Some(last)=words.last_mut(){last.end=round3(pair[1].1);}
+ }
+ (words,cuts.len())
+}
 pub fn scene_timeline(scene_texts: &[String], words: &[Word], total: f64,
                       language: &str, supplied_starts: Option<&[f64]>, min_len: f64) -> Vec<SceneTiming> {
     if scene_texts.is_empty() { return Vec::new(); }
@@ -228,6 +291,13 @@ pub fn srt(chunks: &[CaptionChunk]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn anchored_timings_pin_sentence_ends_to_real_silences(){
+        let tokens=vec!["This".into(),"works.".into(),"Next".into(),"line.".into()];
+        let (words,pinned)=anchored_timings(&tokens,5.0,&[(2.0,2.5)]);
+        assert!(pinned>=1);
+        assert!((words[1].end-2.5).abs()<0.01);
+        assert!(words.last().unwrap().end<=5.0);
+    }
     #[test] fn estimates_monotonic_words() {
         let words=tokenize("Rust makes processing faster.", "en");
         let timed=estimate_timings(&words, 3.0, 0.05, 0.15);
