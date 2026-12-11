@@ -143,7 +143,7 @@ impl GenerationEngine {
         if review_mode=="score"{
             match self.grade_script(&provider_config,&provider,&script,seconds).await{
                 Ok((score,rubric,issues))=>{
-                    script.score=Some(score);
+                    script.score=Some(score as u32);
                     script.rubric=rubric.as_object().cloned().unwrap_or_default();
                     script.review=issues.clone();
                     script.extra.insert("script_doctor".into(),json!({"score":score,"rubric":rubric,"feedback":issues,"advisory_checks":lint_checks}));
@@ -179,7 +179,7 @@ impl GenerationEngine {
                                             Ok((score,rubric,_issues))=>{
                                                 rewrite_score=Some(score);rewrite_rubric=rubric;
                                                 if draft_score.is_none_or(|old|score>=old){
-                                                    candidate.score=Some(score);
+                                                    candidate.score=Some(score as u32);
                                                     candidate.rubric=rewrite_rubric.as_object().cloned().unwrap_or_default();
                                                     script=candidate;rewrite_kept=true;
                                                 }
