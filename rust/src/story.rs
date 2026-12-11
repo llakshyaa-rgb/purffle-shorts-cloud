@@ -137,7 +137,8 @@ impl ScriptDocument {
         tag_candidates.push(self.topic.clone());
         if self.style!="longform"{tag_candidates.push("shorts".into());}
         for tag in tag_candidates{
-            let clean=tag.chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+            let clean=tag.chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+                .chars().take(60).collect::<String>();
             let cost=clean.len()+if clean.contains(' '){3}else{1};
             if !clean.is_empty()&&seen.insert(clean.to_lowercase())&&tag_total+cost<=450{
                 tag_total+=cost;tags.push(clean.chars().take(60).collect());
