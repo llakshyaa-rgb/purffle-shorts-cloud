@@ -56,8 +56,9 @@ pub fn report(rows:&[Value])->Value{
  let mut topic_rows=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(topic,items)|{
   let mut scores=items.iter().map(|r|score(r)).collect::<Vec<_>>();scores.sort_by(f64::total_cmp);
   let median=if scores.len()%2==1{scores[scores.len()/2]}else{(scores[scores.len()/2-1]+scores[scores.len()/2])/2.0};
-  json!({"topic":topic,"videos":items.len(),"median_performance_signal":median,
-   "median_views":{let mut v=items.iter().map(|r|n(r,"views")).collect::<Vec<_>>();v.sort_by(f64::total_cmp);if v.len()%2==1{v[v.len()/2]}else{(v[v.len()/2-1]+v[v.len()/2])/2.0}}})
+  let mut views=items.iter().map(|r|n(r,"views")).collect::<Vec<_>>();views.sort_by(f64::total_cmp);
+  let median_views=if views.len()%2==1{views[views.len()/2]}else{(views[views.len()/2-1]+views[views.len()/2])/2.0};
+  json!({"topic":topic,"videos":items.len(),"median_performance_signal":median,"median_views":median_views})
  }).collect::<Vec<_>>();
  topic_rows.sort_by(|a,b|b["median_performance_signal"].as_f64().unwrap_or(0.0).total_cmp(&a["median_performance_signal"].as_f64().unwrap_or(0.0)));
  topic_rows.truncate(10);
@@ -65,7 +66,7 @@ pub fn report(rows:&[Value])->Value{
  best.sort_by(|a,b|b["performance_score"].as_f64().unwrap_or(0.0).total_cmp(&a["performance_score"].as_f64().unwrap_or(0.0)));
  let mut worst=best.clone();worst.sort_by(|a,b|a["performance_score"].as_f64().unwrap_or(0.0).total_cmp(&b["performance_score"].as_f64().unwrap_or(0.0)));
  let best_ids=best.iter().take(5).filter_map(|r|r["id"].as_i64()).collect::<std::collections::HashSet<_>>();
- let low=worst.iter().filter(|r|r["id"].as_i64().is_none_or(|id|!best_ids.contains(&id))).take(3).cloned().collect::<Vec<_>>();
+ let low=worst.iter().filter(|r|r["id"].as_i64().map_or(true,|id|!best_ids.contains(&id))).take(3).cloned().collect::<Vec<_>>();
  best.truncate(5);
  let views=uploaded.iter().map(|r|n(r,"views")).sum::<f64>();
  let likes=uploaded.iter().map(|r|n(r,"likes")).sum::<f64>();
