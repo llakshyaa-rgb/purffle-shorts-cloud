@@ -7,11 +7,17 @@ use std::{fs, path::Path};
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScriptDocument {
     #[serde(default)] pub title: String,
+    #[serde(default)] pub hook_text: String,
     #[serde(default)] pub topic: String,
     #[serde(default)] pub style: String,
     #[serde(default)] pub language: String,
     #[serde(default)] pub description: String,
     #[serde(default)] pub hashtags: Vec<String>,
+    #[serde(default)] pub category: String,
+    #[serde(default)] pub cast: Vec<String>,
+    #[serde(default)] pub score: Option<u32>,
+    #[serde(default)] pub review: Vec<String>,
+    #[serde(default)] pub rubric: Map<String, Value>,
     #[serde(default)] pub tags: Vec<String>,
     #[serde(default)] pub scenes: Vec<Scene>,
     #[serde(flatten)] pub extra: Map<String, Value>,
@@ -55,9 +61,17 @@ impl ScriptDocument {
         if self.topic.trim().is_empty(){self.topic=subject.trim().to_owned();}
         if self.style.trim().is_empty(){self.style=style.to_owned();}
         if self.language.trim().is_empty(){self.language=language.to_owned();}
-        self.title=self.title.trim().trim_matches(['-','\'',':']).chars().take(90).collect();
+        self.title=self.title.split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
+            .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
+        self.hook_text=self.hook_text.chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(8).collect::<Vec<_>>().join(" ");}
         self.description=self.description.trim().to_owned();
+        self.category=self.category.to_ascii_lowercase();
+        if !["education","science","entertainment","people","howto","news","gaming","autos","sports","travel","comedy","film","music","pets"].contains(&self.category.as_str()){self.category="education".into();}
+        let mut cast=Vec::new();let mut cast_seen=std::collections::HashSet::new();
+        for name in self.cast.drain(..){let name=name.split_whitespace().collect::<Vec<_>>().join(" ");if !name.is_empty()&&cast_seen.insert(name.to_lowercase()){cast.push(name.chars().take(48).collect());}}
+        self.cast=cast;
         let mut clean=Vec::new();
         for mut scene in self.scenes.drain(..){
             scene.narration=scene.narration.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -70,9 +84,16 @@ impl ScriptDocument {
                 if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
             }
             scene.search_query=scene.search_query.split_whitespace().take(12).collect::<Vec<_>>().join(" ");
+            let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
+                .map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
+                .filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
+            let stop=["the","and","for","that","this","with","from","you","your","are","was","were","is","it","a","an","to","of","in","on","at","as","but","or","be","by"];
             let mut seen_emphasis=std::collections::HashSet::new();
-            scene.emphasis=scene.emphasis.iter().map(|v|v.trim().to_lowercase()).filter(|v|!v.is_empty()&&seen_emphasis.insert(v.clone())).collect();
+            scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
+                .filter(|v|v.chars().count()>1&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
             scene.emoji=scene.emoji.trim().chars().take(8).collect();
+            if !matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy") { scene.speaker="A".into(); }
+            else if !matches!(scene.speaker.as_str(),"A"|"B"|"C"|"D"|"E"|"F") { scene.speaker="A".into(); }
             if scene.visual_prompt.trim().is_empty(){
                 scene.visual_prompt=format!("A clear, specific cinematic shot showing {} in a relevant real-world setting, vertical composition, no text.",scene.search_query);
             }
@@ -103,21 +124,36 @@ impl ScriptDocument {
             let scale=target_seconds.max(1) as f64/supplied_total;
             for scene in &mut self.scenes{scene.duration=Some((scene.duration.unwrap_or(duration)*scale).max(0.15));}
         }
-        let mut tags=Vec::new();let mut seen=std::collections::HashSet::new();
-        for tag in self.tags.drain(..){
-            let clean=tag.chars().filter(|c|!matches!(c,'<'|'>'|'#')).collect::<String>().trim().to_owned();
-            if !clean.is_empty()&&seen.insert(clean.to_lowercase())&&tags.iter().map(|s:&String|s.len()+1).sum::<usize>()+clean.len()<=450{tags.push(clean);}
+        let mut tags=Vec::new();let mut seen=std::collections::HashSet::new();let mut tag_total=0usize;
+        let mut tag_candidates=self.tags.drain(..).collect::<Vec<_>>();
+        tag_candidates.push(self.topic.clone());
+        if self.style!="longform"{tag_candidates.push("shorts".into());}
+        for tag in tag_candidates{
+            let clean=tag.chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+            let cost=clean.len()+if clean.contains(' '){3}else{1};
+            if !clean.is_empty()&&seen.insert(clean.to_lowercase())&&tag_total+cost<=450{
+                tag_total+=cost;tags.push(clean.chars().take(60).collect());
+            }
         }
-        if tags.is_empty()&&!self.topic.is_empty(){tags.push(self.topic.chars().take(60).collect());}
         self.tags=tags;
         let mut hashtags=Vec::new();let mut seen_hash=std::collections::HashSet::new();
         if self.style!="longform"{hashtags.push("#shorts".to_owned());seen_hash.insert("#shorts".to_owned());}
         for tag in self.hashtags.drain(..){
-            let word=tag.trim().trim_start_matches('#').chars().filter(|c|c.is_alphanumeric()||*c=='_').collect::<String>();
+            let word=tag.trim().trim_start_matches('#').chars().filter(|ch|ch.is_alphanumeric()||*ch=='_').collect::<String>();
             if !word.is_empty()&&seen_hash.insert(format!("#{}",word.to_lowercase())){hashtags.push(format!("#{word}"));}
             if hashtags.len()>=6{break;}
         }
-        if hashtags.len()<6{for word in self.topic.split_whitespace().filter(|w|w.chars().count()>=4){let tag=format!("#{}",word.chars().filter(|c|c.is_alphanumeric()).collect::<String>());if tag.len()>1&&seen_hash.insert(tag.to_lowercase()){hashtags.push(tag);}if hashtags.len()>=6{break;}}}
+        if hashtags.len()<6{
+            for word in self.topic.split_whitespace().filter(|w|w.chars().count()>=4&&!["with","from","that","this","about","your","have","what","when"].contains(&w.to_ascii_lowercase().as_str())){
+                let tag=format!("#{}",word.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>());
+                if tag.len()>1&&seen_hash.insert(tag.to_lowercase()){hashtags.push(tag);}
+                if hashtags.len()>=6{break;}
+            }
+        }
+        for fallback in ["#learnsomething","#didyouknow","#interestingfacts","#explained"]{
+            if hashtags.len()>=6{break;}
+            if self.style!="longform"&&seen_hash.insert(fallback.to_owned()){hashtags.push(fallback.into());}
+        }
         self.hashtags=hashtags;
         self.validate()
     }
@@ -141,6 +177,17 @@ impl ScriptDocument {
 }
 #[cfg(test)] mod tests {
  use super::*;
+ #[test] fn normalize_restores_python_metadata_and_tag_contract(){
+  let mut d=ScriptDocument::from_json(r#"{"title":"#shorts \"A <Great> Title\"","hook_text":"","topic":"Ocean Animals","category":"not-a-category","tags":["ocean facts"],"hashtags":["#ocean"],"scenes":[{"narration":"The ocean is HUGE and blue.","emphasis":["HUGE","notspoken","HUGE"]}]}"#).unwrap();
+  d.normalize("Ocean Animals","hybrid","en",40).unwrap();
+  assert_eq!(d.title,"A Great Title");
+  assert_eq!(d.hook_text,"A Great Title");
+  assert_eq!(d.category,"education");
+  assert_eq!(d.scenes[0].emphasis,vec!["huge"]);
+  assert!(d.tags.iter().any(|v|v=="Ocean Animals"));
+  assert!(d.tags.iter().any(|v|v=="shorts"));
+  assert!(d.hashtags.iter().any(|v|v=="#shorts"));
+ }
  #[test] fn preserves_unknown_metadata() {
   let d=ScriptDocument::from_json(r#"{"title":"x","scenes":[{"narration":"hello","new_field":7}],"custom":{"x":1}}"#).unwrap();
   assert_eq!(d.scenes[0].extra["new_field"],7);
