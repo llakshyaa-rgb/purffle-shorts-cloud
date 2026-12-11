@@ -35,8 +35,44 @@ pub struct ZoomPoint {
 }
 
 fn is_filler(text: &str) -> bool {
-    matches!(text.trim().to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()).as_str(),
-        "um" | "uh" | "erm" | "hmm" | "ah" | "eh" | "like" | "youknow")
+    let clean=text.to_lowercase().chars().filter(|c|c.is_alphanumeric()).collect::<String>();
+    matches!(clean.as_str(),"um"|"umm"|"uh"|"uhh"|"uhm"|"erm"|"er"|"hmm"|"mm"|"mhm"|"eh"|"ehm"|"äh"|"ähm"|"euh"|"hum")
+}
+
+/// Match Python clipper keep_ranges: trim dead lead/tail, shrink long pauses, and remove
+/// filler words together with their surrounding pause. Every edge is snapped to a frame.
+pub fn keep_ranges(words:&[TimedWord],duration:f64,fps:u32,max_pause:f64,pad:f64)->Vec<(f64,f64)>{
+    if !duration.is_finite()||duration<=0.0{return Vec::new();}
+    if words.is_empty()||fps==0{return vec![(0.0,duration)];}
+    let mut ordered=words.iter().filter(|w|w.start.is_finite()&&w.end.is_finite()&&w.start>=0.0&&w.end>w.start)
+        .cloned().collect::<Vec<_>>();
+    ordered.sort_by(|a,b|a.start.total_cmp(&b.start));
+    let spoken=ordered.iter().filter(|w|!is_filler(&w.text)).collect::<Vec<_>>();
+    if spoken.is_empty(){return vec![(0.0,duration)];}
+    let max_pause=if max_pause.is_finite(){max_pause.max(0.2)}else{0.6};
+    let pad=if pad.is_finite(){pad.max(0.0)}else{0.15};
+    let mut cuts=Vec::<(f64,f64)>::new();
+    if spoken[0].start>2.0*pad{cuts.push((0.0,spoken[0].start-pad));}
+    for pair in spoken.windows(2){
+        let a=pair[0];let b=pair[1];let gap=b.start-a.end;
+        let has_filler=ordered.iter().any(|w|is_filler(&w.text)&&a.end<=w.start&&w.start<b.start);
+        if gap>max_pause||(has_filler&&gap>2.0*pad){cuts.push((a.end+pad,b.start-pad));}
+    }
+    let tail=(spoken.last().unwrap().end+0.25).min(duration);
+    if duration-tail>1.0/fps as f64{cuts.push((tail,duration));}
+    if cuts.is_empty(){return vec![(0.0,duration)];}
+    let snap=|t:f64|(t*fps as f64).round()/fps as f64;
+    let end=((duration*fps as f64+1e-6).floor()/fps as f64).max(0.0);
+    let mut kept=Vec::new();let mut cursor=0.0;
+    cuts.sort_by(|a,b|a.0.total_cmp(&b.0));
+    for (a,b) in cuts{
+        let a=snap(a).clamp(0.0,end);let b=snap(b).clamp(a,end);
+        if b-a<1.0/fps as f64||a<cursor{continue;}
+        if a-cursor>=2.0/fps as f64{kept.push((cursor,a));}
+        cursor=b;
+    }
+    if end-cursor>=2.0/fps as f64{kept.push((cursor,end));}
+    if kept.is_empty(){vec![(0.0,duration)]}else{kept}
 }
 
 /// Build sentence boundaries from word timestamps, splitting on punctuation, pauses,
@@ -158,6 +194,18 @@ pub fn piecewise_zoom_plan(samples: &[(f64,f64,f64)], duration: f64, base_scale:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keep_ranges_remove_filler_and_long_pauses_on_frame_boundaries(){
+        let words=vec![
+            TimedWord{start:0.4,end:0.8,text:"Hello".into()},
+            TimedWord{start:1.0,end:1.2,text:"um".into()},
+            TimedWord{start:1.7,end:2.0,text:"there.".into()},
+            TimedWord{start:3.2,end:3.5,text:"Again.".into()},
+        ];
+        let ranges=keep_ranges(&words,4.0,30,0.6,0.15);
+        assert!(ranges.len()>=2);
+        assert!(ranges.iter().all(|(a,b)|((a*30.0).round()-a*30.0).abs()<1e-6&&b>a));
+    }
     #[test]
     fn sentence_split_and_snap() {
         let words = vec![
