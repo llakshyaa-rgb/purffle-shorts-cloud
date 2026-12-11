@@ -46,6 +46,17 @@ pub async fn track(events:&[(f64,String)],total:f64,dest:&Path,volume:f64,seed:u
  let mut bytes=Vec::with_capacity(44+pcm.len()*2);bytes.extend_from_slice(b"RIFF");bytes.extend_from_slice(&((36+pcm.len()*2) as u32).to_le_bytes());bytes.extend_from_slice(b"WAVEfmt ");bytes.extend_from_slice(&16u32.to_le_bytes());bytes.extend_from_slice(&1u16.to_le_bytes());bytes.extend_from_slice(&1u16.to_le_bytes());bytes.extend_from_slice(&RATE.to_le_bytes());bytes.extend_from_slice(&(RATE*2).to_le_bytes());bytes.extend_from_slice(&2u16.to_le_bytes());bytes.extend_from_slice(&16u16.to_le_bytes());bytes.extend_from_slice(b"data");bytes.extend_from_slice(&((pcm.len()*2) as u32).to_le_bytes());for v in pcm{bytes.extend_from_slice(&v.to_le_bytes());}
  if let Some(parent)=dest.parent(){fs::create_dir_all(parent).await?;}fs::write(dest,bytes).await?;Ok(Some(dest.display().to_string()))
 }
+pub async fn build_with_director(scene_starts:&[f64],sounds:&[String],total:f64,dest:&Path,enabled:bool,volume:f64,chat_timeline:bool)->Result<Option<String>>{
+ if !enabled{return Ok(None);}
+ if chat_timeline{return build(scene_starts,total,dest,enabled,volume,true).await;}
+ let mut events=Vec::new();let mut last=-10.0f64;
+ for (time,kind) in scene_starts.iter().copied().zip(sounds.iter()){
+  if !time.is_finite()||time-last<1.4||!matches!(kind.as_str(),"hit"|"pop"|"whoosh"){continue;}
+  events.push((time,kind.clone()));last=time;
+ }
+ if events.is_empty(){return build(scene_starts,total,dest,enabled,volume,false).await;}
+ track(&events,total,dest,volume,scene_starts.len() as u64+29).await
+}
 pub async fn build(scene_starts:&[f64],total:f64,dest:&Path,enabled:bool,volume:f64,chat_timeline:bool)->Result<Option<String>>{
  if !enabled{return Ok(None);}
  // Chat scenes are individual message beats: land a pop on every message instead of
