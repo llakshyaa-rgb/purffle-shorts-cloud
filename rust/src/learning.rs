@@ -69,12 +69,12 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
   let mut line=format!("- {label}: \"{}\" | format={} | topic={} | {:.0} views | {:.2}% likes+comments per view | {}",
    if title.is_empty(){"Untitled"}else{&title},if style.is_empty(){"unknown"}else{&style},if topic.is_empty(){"unknown"}else{&topic},views,engagement,retention_text);
   for (label,key) in [("Opening","hook"),("Ending","ending")]{
-   if let Some(value)=item.get(key).and_then(Value::as_str).filter(|v|!v.is_empty()){line.push_str(&format!("\\n  {label}: \"{value}\""));}
+   if let Some(value)=item.get(key).and_then(Value::as_str).filter(|v|!v.is_empty()){line.push_str(&format!("\n  {label}: \"{value}\""));}
   }
-  let scenes=item["scene_count"].as_u64().unwrap_or(0);if scenes>0{line.push_str(&format!("\\n  Saved creative plan: {scenes} scenes"));}
+  let scenes=item["scene_count"].as_u64().unwrap_or(0);if scenes>0{line.push_str(&format!("\n  Saved creative plan: {scenes} scenes"));}
   if let Some(coverage)=item.get("visual_coverage").filter(|v|!v.is_null()){line.push_str(&format!("; visual coverage {coverage}%"));}
   for (label,key) in [("Visual search examples","visual_queries"),("Visual prompt examples","visual_prompts")]{
-   if let Some(values)=item.get(key).and_then(Value::as_array){let values=values.iter().filter_map(Value::as_str).take(4).collect::<Vec<_>>();if !values.is_empty(){line.push_str(&format!("\\n  {label}: {}",values.join("; ")));}}
+   if let Some(values)=item.get(key).and_then(Value::as_array){let values=values.iter().filter_map(Value::as_str).take(4).collect::<Vec<_>>();if !values.is_empty(){line.push_str(&format!("\n  {label}: {}",values.join("; ")));}}
   }
   line
  };
@@ -83,7 +83,7 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
  out.extend(best.iter().map(|r|describe(r,"Higher performer")));
  if !lower.is_empty(){out.push("Lower-performing examples for contrast:".into());out.extend(lower.iter().map(|r|describe(r,"Lower performer")));}
  out.push("How to use this evidence: compare like with like (same format, topic family and similar runtime); look for patterns repeated across multiple videos; use strong openings as craft examples, never copy their wording or subject. A high average-view percentage with modest views makes title, packaging and first-frame testing a hypothesis, not a proven swipe-away diagnosis. Low average-view percentage warrants checking pacing, clarity and payoff, but only a Studio retention graph can identify the exact second viewers leave. Visual evidence is saved scene search/prompt and asset-coverage metadata, not direct inspection of image pixels. Treat one-video conclusions as hypotheses and preserve factual accuracy and novelty.".into());
- out.join("\\n")
+ out.join("\n")
 }
 
 /// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
@@ -126,7 +126,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.{}",
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
   score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict,
-  if creative_notes.is_empty(){String::new()}else{format!("\\n\\n{creative_notes}")});
+  if creative_notes.is_empty(){String::new()}else{format!("\n\n{creative_notes}")});
  let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),
   "videos_with_stats":mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
