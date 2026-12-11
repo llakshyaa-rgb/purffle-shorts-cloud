@@ -598,8 +598,10 @@ asyncio.run(main())"#;
             else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}).to_owned();
         let _=fs::write(output.with_extension("words.json"),serde_json::to_vec(&words).unwrap_or_default()).await;
         let _=fs::write(output.with_extension("timing"),timing.as_bytes()).await;
-        Ok(SpeechResult{audio_path:output.display().to_string(),engine:actual_engine,
-            voice:voice_labels.join(" / "),duration,words,timing})
+        let mut result=SpeechResult{audio_path:output.display().to_string(),engine:actual_engine,
+            voice:voice_labels.join(" / "),duration,words,timing};
+        trim_trailing_voice_silence(&mut result,out_dir).await;
+        Ok(result)
     }
 }
 
@@ -728,6 +730,25 @@ print(json.dumps(words,ensure_ascii=False))
         None
     };
     tokio::time::timeout(Duration::from_secs(240),run).await.ok().flatten()
+}
+
+/// Remove only a confirmed trailing silence, preserving a short natural breath after speech.
+pub async fn trim_trailing_voice_silence(speech:&mut SpeechResult,work:&Path){
+ if speech.engine=="silent"||speech.words.is_empty()||speech.duration<=0.0{return;}
+ let pauses=crate::process::silences(Path::new(&speech.audio_path),-42.0,0.35).await.unwrap_or_default();
+ let Some((start,end))=pauses.into_iter().max_by(|a,b|a.1.total_cmp(&b.1))else{return;};
+ if end<speech.duration-0.12||speech.duration-start<0.35{return;}
+ let cut=(start+0.10).clamp(0.0,speech.duration);
+ if cut>=speech.duration-0.20{return;}
+ let output=work.join("voice-trimmed.wav");
+ let Ok(ffmpeg)=crate::process::ffmpeg_bin()else{return;};
+ let result=Command::new(ffmpeg).args(["-y","-i",&speech.audio_path,"-af",&format!("atrim=end={cut:.3},asetpts=PTS-STARTPTS"),"-c:a","pcm_s16le"]).arg(&output)
+  .stdout(Stdio::null()).stderr(Stdio::piped()).status().await;
+ if !result.is_ok_and(|s|s.success())||!fs::metadata(&output).await.is_ok_and(|m|m.len()>0){return;}
+ if let Ok(duration)=probe_duration(&output).await{
+  tracing::info!("Removed {:.2}s of trailing narration silence",speech.duration-duration);
+  speech.audio_path=output.display().to_string();speech.duration=duration;
+ }
 }
 
 async fn prune_voice_cache(directory:&Path,limit_mb:u64)->Result<()>{
