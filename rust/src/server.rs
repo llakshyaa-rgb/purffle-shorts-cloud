@@ -1053,6 +1053,23 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         tracing::info!("Measured runtime correction {}: {:.1}s for {:.0}s target",attempt+1,audio.duration+0.6,target);
        }
       }
+      // Match Python's final runtime gate. A generated long-form script outside
+      // ±15% is rejected instead of silently publishing a materially wrong length.
+      // Shorts keep their complete story and only report unusual duration variance.
+      if generated_script&&!offline_mode{
+       let target=seconds.max(1) as f64;
+       let measured=audio.duration+runtime_end_pad;
+       if project.script.style.eq_ignore_ascii_case("longform"){
+        let lower=target*0.85;let upper=target*1.15;
+        anyhow::ensure!(measured>=lower&&measured<=upper,
+         "Long-form narration runtime is {measured:.1}s, outside the allowed {lower:.0}–{upper:.0}s range for the requested {target:.0}s. The video was not rendered; regenerate or edit the narration.");
+       }else{
+        let allowed=(target*0.15).max(7.0);
+        if (measured-target).abs()>allowed{
+         tracing::warn!("Keeping complete Short: measured voice runtime is {:.1}s, {:.1}s from the {:.0}s target (allowed ±{:.0}s)",measured,(measured-target).abs(),target,allowed);
+        }
+       }
+      }
       jobs.update(id,"running",58,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
       let mut rendered_scene_indices=Vec::new();
