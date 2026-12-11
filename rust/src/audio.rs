@@ -247,12 +247,18 @@ asyncio.run(main())"#;
     async fn openai(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
         let key = std::env::var("OPENAI_API_KEY").or_else(|_|self.config.string("OPENAI_API_KEY").map(str::to_owned))
             .context("OPENAI_API_KEY is required for OpenAI TTS")?;
-        let model = self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("tts-1-hd");
-        let voice = if voice.is_empty() {"nova"} else {voice};
-        let response = self.client.post("https://api.openai.com/v1/audio/speech")
-            .bearer_auth(key).json(&json!({"model":model,"voice":voice,"input":text,"response_format":"mp3",
-                "instructions":self.config.string("TTS_INSTRUCTIONS").unwrap_or("Natural expressive narration")}))
-            .send().await.context("OpenAI speech request failed")?;
+        let model = self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("gpt-4o-mini-tts");
+        let voice = if voice.is_empty() {"onyx"} else {voice};
+        let mut body = json!({"model":model,"voice":voice,"input":text,"response_format":"mp3"});
+        if model.starts_with("gpt-4o") {
+            body["instructions"] = json!(self.config.string("TTS_INSTRUCTIONS").unwrap_or("Energetic, curious storyteller voice for a YouTube Short. Natural pacing."));
+        } else {
+            let rate = self.config.string("TTS_RATE").unwrap_or("+8%").trim_end_matches('%').parse::<f64>().unwrap_or(8.0);
+            body["speed"] = json!((1.0 + rate / 100.0).clamp(0.25, 4.0));
+        }
+        let request = self.client.post("https://api.openai.com/v1/audio/speech")
+            .bearer_auth(key).json(&body);
+        let response = send_retry(request, "OpenAI TTS").await?;
         save_response(response, path).await
     }
 
@@ -263,8 +269,8 @@ asyncio.run(main())"#;
         let model=self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("eleven_multilingual_v2");
         let body=json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.35,"use_speaker_boost":true}});
         let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128");
-        let response=self.client.post(url).header("xi-api-key",&key).json(&body).send().await
-            .context("ElevenLabs speech request failed")?;
+        let request=self.client.post(url).header("xi-api-key",&key).json(&body);
+        let response=send_retry(request,"ElevenLabs timestamp TTS").await?;
         let status=response.status();
         if status.is_success(){
             let value:serde_json::Value=response.json().await.context("ElevenLabs timestamp response was invalid JSON")?;
@@ -301,10 +307,8 @@ asyncio.run(main())"#;
         anyhow::ensure!(status!=reqwest::StatusCode::UNAUTHORIZED&&status!=reqwest::StatusCode::FORBIDDEN,
             "ElevenLabs returned HTTP {status}; check ELEVENLABS_API_KEY and voice access");
         let fallback_url=format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128");
-        let fallback=self.client.post(fallback_url).header("xi-api-key",&key).json(&body).send().await
-            .context("ElevenLabs fallback speech request failed")?;
-        let fallback_status=fallback.status();
-        anyhow::ensure!(fallback_status.is_success(),"ElevenLabs returned HTTP {fallback_status}");
+        let fallback_request=self.client.post(fallback_url).header("xi-api-key",&key).json(&body);
+        let fallback=send_retry(fallback_request,"ElevenLabs fallback TTS").await?;
         let bytes=fallback.bytes().await?;anyhow::ensure!(!bytes.is_empty(),"ElevenLabs returned empty audio");
         fs::write(path,bytes).await?;Ok(None)
     }
