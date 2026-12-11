@@ -211,7 +211,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
    "caption_font":request.caption_font,"caption_fontsize":request.caption_fontsize,"caption_max_words":request.caption_max_words,
    "caption_uppercase":request.caption_uppercase,"caption_emphasis":request.caption_emphasis,
    "caption_emphasis_words":&request.caption_emphasis_words,"script_style":request.script_style,"fps":request.fps,
-   "chat_timeline":request.overlays.iter().any(|o|o.kind.eq_ignore_ascii_case("chat")),"narrator_topic":request.narrator_topic});
+   "chat_timeline":request.overlays.iter().any(|o|o.kind.eq_ignore_ascii_case("chat")),"narrator_topic":request.narrator_topic.clone()});
   let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
   let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
   if helper.is_file(){
