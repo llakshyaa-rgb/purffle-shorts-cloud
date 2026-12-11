@@ -197,3 +197,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - The Rust Studio System/Doctor endpoint now mirrors the Python setup checklist across FFmpeg and required filters, FFprobe, yt-dlp, provider resolution, TTS and Python bridge modules, visual-source credentials, Cloudflare, background footage, music, script review, retention/SEO settings, clipping dependencies, face framing, notifications, learning, idea queue, YouTube OAuth/connection and cross-post destinations.
+
+
+- Rust Studio jobs now emit persisted 15-second heartbeat log entries with current stage, percentage and seconds without progress, matching Python Studio's long-running-job visibility without falsely advancing progress.
