@@ -1187,16 +1187,40 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let mut seen=avoid.iter().map(|v|v.trim().to_lowercase()).collect::<std::collections::HashSet<_>>();
   let niche_text=if niche.is_empty(){let configured=config.list("NICHES");if configured.is_empty(){"interesting science, true stories, mysteries and surprising real-world topics".to_owned()}else{configured.join("; ")}}else{niche};
   let avoid_text=avoid.iter().take(80).map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n");
+  // Feed the same real YouTube autocomplete demand and saved creator-learning evidence
+  // used by the Python planner into Rust planning, without making either a hard dependency.
+  let mut searches=Vec::<String>::new();
+  if config.boolean("SEO_KEYWORDS")&&!config.boolean("OFFLINE"){
+   let search_niches=if niches.is_empty(){config.list("NICHES")}else{niches.clone()};
+   for item in search_niches.iter().take(8){
+    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+    for phrase in crate::topic::youtube_keywords(item,&config).await{
+     if searches.len()>=30{break;}
+     if !searches.iter().any(|v|v.eq_ignore_ascii_case(&phrase)){searches.push(phrase);}
+    }
+    if searches.len()>=30{break;}
+   }
+  }
+  let learning=if config.boolean("LEARN_FROM_STATS"){crate::learning::read(&history)}else{json!({})};
+  let learning_notes=learning.get("prompt_notes").and_then(Value::as_str).unwrap_or("").chars().take(5000).collect::<String>();
+  let search_text=searches.iter().take(30).map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n");
   let styles=["fantasy","facts","gaming","story","listicle","myth","quiz","motivational","news","explainer","dialogue","chat","reddit","mystery","comedy","whatif","adventure","longform"];
   let style_text=styles.join(", ");
-  let prompt=format!("Plan exactly {count} distinct YouTube Shorts ideas for these channel niches: {niche_text}.\nAudience: {}. Write idea subjects and angles in English.\nEach idea must be a specific, surprising, searchable topic, not a broad theme. Return fields subject, style and angle. Choose the best-fitting style from: {style_text}. Mix styles; use no style more than {} times unless count is small. The angle is one sentence describing the hook or twist.\nIdeas must be truthful and checkable: real events, science, places and people for factual styles. No miracle health, diet or money claims, conspiracies, or invented facts. Fictional chat/Reddit/story ideas must be clearly fictional.\nNever repeat or closely paraphrase these previously made or pending topics:\n{}\nReturn ONLY valid JSON in the form {{\"ideas\":[{{\"subject\":\"...\",\"style\":\"...\",\"angle\":\"...\"}}]}}. Return at least {count} candidates so duplicates can be discarded.",config.string("AUDIENCE").unwrap_or("general audience"),(count/3).max(2),if avoid_text.is_empty(){"(none)"}else{&avoid_text});
+  let prompt=format!("Plan exactly {count} distinct YouTube Shorts ideas for these channel niches: {niche_text}.\nAudience: {}. Write idea subjects and angles in English.\nEach idea must be a specific, surprising, searchable topic, not a broad theme. Return fields subject, style and angle. Choose the best-fitting style from: {style_text}. Mix formats; use each at most {} times unless count is small. The angle is one sentence describing the hook or twist.\nPrefer answering a real question people search for, and naturally reuse its exact wording in the subject when relevant. Do not force unrelated keywords.\nIdeas must be truthful and checkable: real events, science, places and people for factual styles. No miracle health, diet or money claims, conspiracies, or invented facts. Fictional chat/Reddit/story ideas must be clearly fictional.\nCreator performance evidence and prior learning (use as guidance, never as a reason to repeat a topic):\n{}\nReal YouTube autocomplete searches, roughly in provider relevance order:\n{}\nNever repeat or closely paraphrase these previously made or pending topics:\n{}\nReturn ONLY valid JSON in the form {{\"ideas\":[{{\"subject\":\"...\",\"style\":\"...\",\"angle\":\"...\"}}]}}. Return at least {count} candidates so duplicates can be discarded.",config.string("AUDIENCE").unwrap_or("general audience"),(count/3).max(2),if learning_notes.is_empty(){"(no saved learning evidence yet)"}else{&learning_notes},if search_text.is_empty(){"(autocomplete unavailable or disabled)"}else{&search_text},if avoid_text.is_empty(){"(none)"}else{&avoid_text});
   let provider=match providers::resolve_provider(&config){Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Idea planning needs a configured LLM provider: {e:#}"));return;}};
   let llm=match ProviderClient::new(config.http_timeout(),8){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Could not initialize planning client: {e:#}"));return;}};
   let messages=[ChatMessage{role:"system".into(),content:"You are a careful YouTube content strategist. Output one valid JSON object only; do not use markdown fences.".into()},ChatMessage{role:"user".into(),content:prompt}];
   let raw=tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},r=llm.complete_with_fallback(&config,&provider,&messages,0.65,6000)=>r};
   let raw=match raw{Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Idea planning failed: {e:#}"));return;}};
   let cleaned=raw.trim().trim_start_matches("\x60\x60\x60json").trim_start_matches("\x60\x60\x60").trim_end_matches("\x60\x60\x60").trim();
-  let data=match serde_json::from_str::<Value>(cleaned){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Planner returned invalid JSON: {e}"));return;}};
+  // Providers occasionally wrap otherwise valid JSON in commentary. Accept the
+  // complete object when present, but never attempt to salvage partial/malformed JSON.
+  let parsed=serde_json::from_str::<Value>(cleaned).or_else(|_|{
+   let start=cleaned.find('{')?;let end=cleaned.rfind('}')?;
+   if end<start{return Err(serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData,"no complete JSON object")));}
+   serde_json::from_str::<Value>(&cleaned[start..=end])
+  });
+  let data=match parsed{Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Planner returned invalid JSON: {e}"));return;}};
   let candidates=match data.get("ideas").and_then(Value::as_array){Some(v)=>v,None=>{jobs.fail(id,"Planner response did not contain an ideas array".into());return;}};
   let mut saved=Vec::new();
   for idea in candidates{
