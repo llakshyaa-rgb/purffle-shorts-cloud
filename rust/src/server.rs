@@ -1030,7 +1030,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
           let media_keys=project.visuals.iter().filter_map(|v|if v.media_key.is_empty(){None}else{Some(v.media_key.clone())}).collect::<Vec<_>>();
           let _=history.mark_media(&media_keys);
           let shot_plan=director::direct(&saved_script);
-          let (animation_key,animation_prompt)=director::animation_style(&saved_script);\n          let director_notes=director::notes_markdown(&saved_script,&shot_plan);\n          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt}});
+          let (animation_key,animation_prompt)=director::animation_style(&saved_script);
+          let director_notes=director::notes_markdown(&saved_script,&shot_plan);
+          let director_payload=json!({"version":1,"title":saved_script.title,"topic":saved_script.topic,"mode":"local_advisory","visual_treatment":shot_plan.first().and_then(|v|v.get("visual_treatment")).cloned().unwrap_or(json!("none")),"scenes":shot_plan});
+          let _=tokio::fs::write(out_dir.join("director.json"),serde_json::to_vec_pretty(&director_payload).unwrap_or_default()).await;
+          let _=tokio::fs::write(out_dir.join("director_notes.md"),director_notes.as_bytes()).await;
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt}});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
