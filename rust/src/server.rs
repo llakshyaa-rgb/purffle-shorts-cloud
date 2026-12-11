@@ -2018,7 +2018,16 @@ fn default_asset_limit()->usize{120}
 async fn asset_library_list(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<AssetLibraryFilter>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
  match crate::asset_library::list(&root,filter.limit){
-  Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
+  Ok(items)=>{
+   let rows=items.iter().map(|item|{
+    let mut value=json!(item);
+    if let Some(name)=Path::new(&item.path).file_name().and_then(|v|v.to_str()){
+     value["url"]=json!(format!("/library-assets/{}",urlencoding::encode(name)));
+    }
+    value
+   }).collect::<Vec<_>>();
+   Ok(Json(json!({"items":rows,"count":rows.len()})))
+  },
   Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
  }
 }
@@ -2203,7 +2212,8 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/render",post(render))
         .nest_service("/static", ServeDir::new("rust/web"))
         .nest_service("/assets", ServeDir::new(asset_dir))
-        .nest_service("/character-assets", ServeDir::new(character_asset_dir))
+        .nest_service("/character-assets", ServeDir::new(character_asset_dir.clone()))
+        .nest_service("/library-assets", ServeDir::new(character_asset_dir))
         .nest_service("/files", ServeDir::new(output_dir))
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
