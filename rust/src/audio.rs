@@ -202,7 +202,7 @@ impl SpeechEngine {
             "openai" => { self.openai(&req.text, &voice, &path).await?; None },
             "elevenlabs" => self.elevenlabs(&req.text,&language,&voice,&path).await?,
             "system" => { self.system_tts(&req.text, &path).await?; None },
-            "silent" => { self.silence(&req.text, &path).await?; None },
+            "silent" => { self.silence(&req.text,&language,&path).await?; None },
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
             "kokoro" | "coqui" => { self.python_tts(&engine,&req.text,&language,&voice,&path).await?; None },
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
@@ -488,8 +488,8 @@ asyncio.run(main())"#;
         Ok(())
     }
 
-    async fn silence(&self, text: &str, path: &Path) -> Result<()> {
-        let duration = estimate_duration(text).max(0.2);
+    async fn silence(&self,text:&str,language:&str,path:&Path)->Result<()> {
+        let duration=(tokenize(text,language).len() as f64/2.6).max(5.0);
         let status = Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).kill_on_drop(true).args(["-y","-f","lavfi","-i"])
             .arg(format!("anullsrc=r=44100:cl=stereo:d={duration:.3}"))
             .args(["-codec:a","libmp3lame","-q:a","9"]).arg(path)
