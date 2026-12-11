@@ -353,3 +353,15 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - The existing Rust clipper already performs transcript/semantic and native-visual selection, scene-change fallback, optional face framing, synchronized pause removal, captions, per-clip metadata and optional YouTube upload. Remaining differences include Python's full multimodal `pick_visual_clips` schema/variable-duration candidate ranking and finer face-tracking/jump-cut timeline parity. Provider and Studio request/response edge cases plus build/runtime certification also remain open.
 
 - Corrected Rust analytics calibration to use mature (48+ hour) uploads only, matching Python's `History.results()` evidence window; new uploads no longer distort format/topic/hour medians or score correlations.
+
+
+## Follow-through batch — clipper, TTS cache, providers, YouTube and cross-posting
+
+- Fixed multimodal clip selection's overlap check: it now compares candidate start/end intervals rather than accidentally treating the model score as the interval end. Candidate ranking still uses the model score.
+- Fixed generated SRT output to contain actual line breaks rather than literal backslash-n text, and updated the clip-caption fixture to assert real SRT lines.
+- Hardened the local TTS cache against zero-byte MP3 artifacts so an empty interrupted cache file is not treated as a successful cache hit. This does not yet keep Kokoro/Coqui models resident across separate Python subprocesses.
+- Added bounded retries with exponential backoff for transient HTTP failures from multimodal vision providers (429, server errors and transport failures).
+- YouTube uploads now log playlist-attachment failures with the provider response instead of silently discarding them; the successfully uploaded video remains successful.
+- Instagram direct publishing now reports a still-processing Reel as `submitted` rather than incorrectly marking it failed at the polling deadline. Upload-Post idempotency keys now follow the Python reference's created-at/folder/platform identity.
+
+These are source-level changes only. No Rust build, runtime publishing, or device verification was performed in this environment.
