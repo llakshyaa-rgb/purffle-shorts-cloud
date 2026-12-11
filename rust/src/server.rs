@@ -1431,7 +1431,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",5,"source","Preparing source video");
   let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
-  let source_path=if source.starts_with("https://"){
+  let source_path=if source.starts_with("https://")||source.starts_with("http://"){
    let dir=output_root.join("assets");let _=tokio::fs::create_dir_all(&dir).await;
    let template=dir.join(format!("clip-source-{id}.%(ext)s"));
    let downloaded=tokio::process::Command::new("yt-dlp")
