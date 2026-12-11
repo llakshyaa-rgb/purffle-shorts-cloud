@@ -69,7 +69,6 @@ def main() -> int:
                 x=int(width*.05) if side=="left" else int(width-bw-width*.05) if side=="right" else (width-bw)//2
                 assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":x,"y":int(height*.17)}
             elif kind=="chat":
-            if kind=="chat":
                 messages=item.get("messages") or []
                 speakers=item.get("message_speakers") or []
                 times=item.get("message_times") or []
