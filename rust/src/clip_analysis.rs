@@ -514,5 +514,5 @@ pub async fn enrich_clip_metadata(config:&EngineConfig,transcript:&str,starts:&[
    "hashtags":hashtags,"tags":tags,"score":item["score"].as_i64().unwrap_or(0).clamp(0,100),
    "reason":clean("reason",500)});
  }
- Ok(out.into_iter().filter(|v|!v.is_null()).collect())
+ Ok(out)
 }
