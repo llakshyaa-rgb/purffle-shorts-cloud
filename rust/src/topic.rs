@@ -54,29 +54,17 @@ pub async fn pick_from(cfg:&EngineConfig,h:&History,source_override:Option<&str>
  let list=if let Some(name)=source_override.filter(|v|!v.trim().is_empty()){vec![format!("{}:1",name.trim().to_ascii_lowercase())]}else{let configured=cfg.list("TOPIC_SOURCES");if configured.is_empty(){vec!["niche".into()]}else{configured}};let parsed=list.iter().map(|s|{let mut p=s.splitn(2,':');(p.next().unwrap_or("niche").trim().to_lowercase(),p.next().and_then(|v|v.parse::<f64>().ok()).unwrap_or(1.0).max(0.0))}).collect::<Vec<_>>();let total=parsed.iter().map(|x|x.1).sum::<f64>();let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()%1_000_000_000;let mut target=seed as f64/1_000_000_000.0*total;let mut selected="niche";for (name,w) in &parsed{if *w>0.0{if target<*w{selected=name.as_str();break}target-=*w}}if selected=="niche"{return niche(cfg,h)}match source(selected,cfg,h,&c).await{Ok(Some(v))=>v,Ok(None)=>niche(cfg,h),Err(e)=>{tracing::warn!("Topic source {selected} failed: {e:#}; using niche");niche(cfg,h)}}}
 
 pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
- let query=query.trim().chars().take(180).collect::<String>();
- if query.is_empty(){return Vec::new();}
+ let core=query.split_whitespace().take(6).collect::<Vec<_>>().join(" ");
+ if core.is_empty(){return Vec::new();}
  let language=cfg.string("LANGUAGE").unwrap_or("en");
  let lang=language.split('-').next().unwrap_or("en");
  let geo=cfg.string("TRENDS_GEO").unwrap_or("US");
  let Ok(client)=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).user_agent("PurffleEngine/0.1").build()else{return Vec::new();};
- let words=regex::Regex::new(r"[^\W\d_][\w'-]*").unwrap();
- let generic=["facts","fact","mind","blowing","strange","true","tips","stories","story","things","about","world","weird","famous","amazing","interesting","random","cool","fun","best","top","with","how","why","what","the","and","for"];
- let stems=|s:&str|->std::collections::HashSet<String>{
-  let lower=s.to_lowercase();
-  words.find_iter(&lower).map(|m|m.as_str().trim_matches(['-','\'']).to_owned())
-   .filter(|w|w.len()>2&&!generic.contains(&w.as_str())).map(|w|{
-    if w.ends_with("ies")&&w.len()>4{format!("{}y",&w[..w.len()-3])}
-    else if w.ends_with("es")&&w.len()>4{w[..w.len()-2].to_owned()}
-    else if w.ends_with('s')&&w.len()>3{w[..w.len()-1].to_owned()}else{w}
-   }).collect()
- };
- let subject=stems(&query);if subject.is_empty(){return Vec::new();}
+ let subject=crate::seo::subject_terms(&core);if subject.is_empty(){return Vec::new();}
  let need=2.min(subject.len());
- let mut seeds=vec![query.clone()];
+ let mut seeds=vec![core.clone()];
  if lang=="en"{
-  let query_lower=query.to_lowercase();
-  if let Some(main)=words.find_iter(&query_lower).map(|m|m.as_str()).find(|w|!generic.contains(w)){ 
+  if let Some(main)=core.split_whitespace().find(|w|!crate::seo::subject_terms(w).is_empty()){
    seeds.extend([format!("why do {main}"),format!("why is {main}"),format!("how do {main}")]);
   }
  }
@@ -88,9 +76,8 @@ pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
   let Ok(response)=response else{continue;};let Ok(value)=response.json::<Value>().await else{continue;};
   for phrase in value.get(1).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str){
    let cleaned=crate::seo::clean_phrase(phrase);
-   if cleaned==crate::seo::clean_phrase(&seed)||!crate::seo::usable_phrase(&cleaned){continue;}
-   let candidate=stems(&cleaned);
-   if candidate.intersection(&subject).count()<need||!seen.insert(cleaned.clone()){continue;}
+   if cleaned==crate::seo::clean_phrase(&seed)||!crate::seo::usable_phrase(&cleaned)
+    ||!crate::seo::matches_subject(&cleaned,&subject,need)||!seen.insert(cleaned.clone()){continue;}
    out.push(cleaned);if out.len()>=limit{return out;}
   }
  }
