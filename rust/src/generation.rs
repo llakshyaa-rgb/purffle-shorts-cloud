@@ -143,9 +143,9 @@ impl GenerationEngine {
         if review_mode=="score"{
             match self.grade_script(&provider_config,&provider,&script,seconds).await{
                 Ok((score,rubric,issues))=>{
-                    script.extra.insert("score".into(),json!(score));
-                    script.extra.insert("rubric".into(),rubric.clone());
-                    script.extra.insert("review".into(),json!(issues));
+                    script.score=Some(score);
+                    script.rubric=rubric.as_object().cloned().unwrap_or_default();
+                    script.review=issues.clone();
                     script.extra.insert("script_doctor".into(),json!({"score":score,"rubric":rubric,"feedback":issues,"advisory_checks":lint_checks}));
                 }
                 Err(error)=>tracing::warn!("Script Doctor scoring skipped; keeping original draft: {error:#}"),
@@ -196,10 +196,10 @@ impl GenerationEngine {
                             }
                         }
                         let final_score=if rewrite_kept{rewrite_score.or(draft_score)}else{draft_score};
-                        if let Some(score)=final_score{script.extra.insert("score".into(),json!(score));}
+                        if let Some(score)=final_score{script.score=Some(score);}
                         let final_rubric=if rewrite_kept&&!rewrite_rubric.is_null(){rewrite_rubric.clone()}else{draft_rubric.clone()};
-                        if !final_rubric.is_null(){script.extra.insert("rubric".into(),final_rubric);}
-                        script.extra.insert("review".into(),json!(feedback));
+                        if let Some(rubric)=final_rubric.as_object(){script.rubric=rubric.clone();}
+                        script.review=feedback.clone();
                         script.extra.insert("script_doctor".into(),json!({
                             "draft_score":draft_score,"rewrite_score":rewrite_score,"final_score":final_score,
                             "feedback":feedback,"draft_rubric":draft_rubric,"rewrite_rubric":rewrite_rubric,
