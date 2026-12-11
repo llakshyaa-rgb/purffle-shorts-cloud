@@ -486,7 +486,7 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let sources=config.list("VISUAL_SOURCES");let mut usable=0usize;
  for source in &sources{
   let key=match source.as_str(){"pexels"=>"PEXELS_API_KEY","pixabay"=>"PIXABAY_API_KEY","openai-images"=>"OPENAI_API_KEY","pollinations"=>"POLLINATIONS_API_KEY","cloudflare"=>"CLOUDFLARE_API_TOKEN",_=>""};
-  let ready=if key.is_empty(){true}else{config.string(key).is_some_and(|v|!v.trim().is_empty())};
+  let ready=if source=="cloudflare"{config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty())}else if key.is_empty(){true}else{config.string(key).is_some_and(|v|!v.trim().is_empty())};
   if ready{usable+=1;}
   let status=if ready{Some(true)}else if source=="pollinations"{None}else{Some(false)};
   let detail=if ready{if key.is_empty(){"no key needed".into()}else{"key found".into()}}else if source=="pollinations"{"no key: anonymous use is rate-limited; set POLLINATIONS_API_KEY".into()}else{format!("{key} missing")};
@@ -500,6 +500,9 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  }
  let full_background=!background.is_empty()&&config.string("BACKGROUND_LAYOUT")==Some("full");
  if usable==0&&!full_background{add(Some(false),"Footage","no usable visual source — add a Pexels/Pixabay key or place clips in MEDIA_DIR".into());}
+ let pillow=python_has_module("PIL");add(Some(pillow),"Pillow (visual assets and caption cards)",if pillow{"installed".into()}else{"missing; local illustrations, narrator sprites and Pillow captions fall back".into()});
+ let cloudflare_ready=config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty());
+ add(if sources.iter().any(|v|v=="cloudflare"){Some(cloudflare_ready)}else{None},"Cloudflare Images",if cloudflare_ready{config.string("CLOUDFLARE_IMAGE_MODEL").unwrap_or("auto").into()}else{"account ID/token not both configured".into()});
  let music_dir=PathBuf::from(config.string("MUSIC_DIR").unwrap_or("music"));
  let music=std::fs::read_dir(&music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).any(|e|e.path().extension().and_then(|v|v.to_str()).is_some_and(|v|["mp3","wav","m4a","aac","ogg"].contains(&v.to_ascii_lowercase().as_str())));
  add(None,"Music",if music{format!("tracks found in {}",music_dir.display())}else{format!("none (add tracks to {}/)",music_dir.display())});
@@ -524,6 +527,7 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let pending=state.history.ideas("pending",100).map(|v|v.len()).unwrap_or(0);
  add(None,"Idea queue",if pending>0{format!("{pending} planned idea(s)")}else{"empty (fill it with the plan tool)".into()});
  if config.boolean("UPLOAD"){
+  let yt_status=youtube::status(config).await;add(Some(yt_status.connected),"YouTube connection",if yt_status.connected{"OAuth token available".into()}else{"not authorized; complete the YouTube auth flow".into()});
   let secrets=PathBuf::from(config.string("CLIENT_SECRETS").unwrap_or("credentials.json")).is_file();
   let token=PathBuf::from(config.string("TOKEN_FILE").unwrap_or("token.json")).is_file()||PathBuf::from("token.pickle").is_file();
   add(Some(secrets||token),"YouTube OAuth client",if secrets{config.string("CLIENT_SECRETS").unwrap_or("credentials.json").into()}else{"credentials.json missing".into()});
