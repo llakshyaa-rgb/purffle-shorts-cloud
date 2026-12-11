@@ -65,7 +65,7 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
  let presentation=media_terms("beautiful amazing surprising photo picture photograph image images illustration video clip");
  let subject=want.difference(&presentation).cloned().collect::<std::collections::HashSet<_>>();
  if subject.is_empty(){return 0.0;}
- let searchable=format!("{} {}",item.title,item.text);
+ let searchable=item.text.clone();
  if item.source!="commons"&&searchable.trim().is_empty(){return 0.5;}
  if item.source=="commons"{
   let filename=media_terms(&item.title);
@@ -286,5 +286,16 @@ mod tests{
   let terms=media_terms("Octopuses are swimming through cities");
   assert!(terms.contains("octopus"));assert!(terms.contains("swim"));assert!(terms.contains("city"));
   assert!(!media_terms("how to show the image").contains("show"));
+ }
+ #[test]fn media_score_uses_python_relevance_rank_shape_and_duration(){
+  let request=MediaSearch{query:"octopus swimming".into(),kind:"video".into(),orientation:"portrait".into(),limit:10,need_seconds:10.0,sources:vec![]};
+  let make=|rank,duration|MediaAsset{source:"pexels".into(),id:rank.to_string(),title:"Octopus swimming".into(),url:"https://example.com/a.mp4".into(),preview:String::new(),width:1080,height:1920,duration:Some(duration),attribution:String::new(),rank,text:"Octopus swimming underwater".into(),description:String::new(),categories:String::new()};
+  assert!(media_score(&make(0,12.0),&request)>media_score(&make(4,2.0),&request));
+ }
+ #[test]fn commons_relevance_requires_filename_and_uses_category_evidence(){
+  let base=MediaAsset{source:"commons".into(),id:"1".into(),title:"File:Octopus.jpg".into(),url:"https://example.com/a.jpg".into(),preview:String::new(),width:1600,height:900,duration:None,attribution:String::new(),rank:0,text:String::new(),description:"marine animal".into(),categories:"Octopus".into()};
+  assert!(media_relevance(&base,"octopus marine animal")>0.0);
+  let mut unrelated=base.clone();unrelated.title="File:Ocean.jpg".into();
+  assert_eq!(media_relevance(&unrelated,"octopus marine animal"),0.0);
  }
 }
