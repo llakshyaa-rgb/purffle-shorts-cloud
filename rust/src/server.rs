@@ -1458,8 +1458,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let duration=match probe{Ok(o)if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),Ok(o)=>{jobs.fail(id,format!("ffprobe failed: {}",String::from_utf8_lossy(&o.stderr)));return;},Err(e)=>{jobs.fail(id,format!("Could not run ffprobe: {e}"));return;}};
   if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
   let actual=count.min((duration/5.0).floor().max(1.0) as usize);
-  let min_seconds=body.get("min_seconds").and_then(Value::as_f64).unwrap_or(20.0).clamp(5.0,60.0);
-  let max_seconds=body.get("max_seconds").and_then(Value::as_f64).unwrap_or(58.0).clamp(min_seconds,60.0);
+  let min_seconds=body.get("min_seconds").and_then(Value::as_f64).unwrap_or(20.0).clamp(5.0,170.0);
+  let max_seconds=body.get("max_seconds").and_then(Value::as_f64).unwrap_or(58.0).clamp(min_seconds,170.0);
   let clip_len=(duration/actual as f64).clamp(min_seconds,max_seconds).min(duration);
   jobs.update(id,"running",18,"analyse_scenes","Finding scene-change boundaries");
   let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
@@ -1524,10 +1524,10 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }
   }
   chosen_starts.sort_by(f64::total_cmp);
-  let brief=body.get("brief").and_then(Value::as_str).unwrap_or("");
+  let brief=body.get("brief").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim();
   let clip_metadata=crate::clip_analysis::enrich_clip_metadata(&config,transcript_raw.as_deref().unwrap_or(""),&chosen_starts,clip_len,brief,config.string("LANGUAGE").unwrap_or("und"),&token).await.unwrap_or_default();
-  let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
-  let style=body.get("edit_style").and_then(Value::as_str).unwrap_or("auto");
+  let crop=match body.get("crop").and_then(Value::as_str).unwrap_or("center"){"center"|"blur"|"face"=>body.get("crop").and_then(Value::as_str).unwrap_or("center"),_=>"center"};
+  let style=match body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"){"auto"|"cinematic"|"hype"|"manga"=>body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"),_=>"auto"};
   let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
   let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true)&&crop!="face";
   let mut results=Vec::new();
