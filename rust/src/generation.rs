@@ -443,7 +443,9 @@ impl GenerationEngine {
                     match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
                 }else if local_requested{
-                    match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>{
+                    let remote_result=remote().await;
+                    drop(remote);
+                    match remote_result{Ok(asset)=>Ok(asset),Err(remote_error)=>{
                         match self.generate_local_media(&scene.search_query,index+1,avoid_media_ids,&mut used_media_in_job).await{
                             Ok(asset)=>Ok(asset),
                             Err(media_error) if local_assets=>local().await.map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local media failed ({media_error:#}); local artwork fallback failed ({local_error:#})")),
