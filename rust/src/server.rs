@@ -1542,9 +1542,10 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let mut all_scenes=Vec::<Value>::new();
   for (chunk_index,chunk) in source_script.scenes.chunks(6).enumerate(){
    if token.is_cancelled(){jobs.fail(job_id,"Cancelled".into());return;}
-   let payload=json!({"title":source_script.title,"description":source_script.description,"hashtags":source_script.hashtags,"tags":source_script.tags,
+   let payload=json!({"title":source_script.title,"hook_text":source_script.hook_text,"cast":source_script.cast,"category":source_script.category,
+    "description":source_script.description,"hashtags":source_script.hashtags,"tags":source_script.tags,
     "scenes":chunk,"overlays":if chunk_index==0{source_script.extra.get("overlays").cloned().unwrap_or(json!([]))}else{json!([])}});
-   let prompt=format!("Translate this script segment into language {language}. Return ONLY JSON with title, description, hashtags, tags, scenes and overlays. This segment contains exactly {} scenes: return exactly that many in the same order. Translate narration and dialogue naturally while preserving meaning, jokes, tone, names and factual details. Preserve speaker labels, scene duration, search_query, visual_prompt and all non-language metadata unchanged. Translate visible overlay text/secondary/body in the first segment. Do not summarize, omit, add or merge scenes. Preserve numbers and proper nouns. Segment {}/{}:\n{}",
+   let prompt=format!("Translate this script segment into language {language}. Return ONLY JSON with title, hook_text, cast, category, description, hashtags, tags, scenes and overlays. Translate title, hook_text, cast names and descriptive text naturally; for Reddit-style handles keep the exact r/ and u/ identifiers. This segment contains exactly {} scenes: return exactly that many in the same order. Translate narration and dialogue naturally while preserving meaning, jokes, tone, names and factual details. Preserve speaker labels, scene duration, search_query, visual_prompt and all non-language metadata unchanged. Translate visible overlay text/secondary/body in the first segment. Do not summarize, omit, add or merge scenes. Preserve numbers and proper nouns. Segment {}/{}:\n{}",
     chunk.len(),chunk_index+1,source_script.scenes.len().div_ceil(6),serde_json::to_string(&payload).unwrap_or_default());
    let messages=[ChatMessage{role:"system".into(),content:"You are a professional audiovisual localization translator. Translate faithfully, naturally and completely. Output valid JSON only.".into()},ChatMessage{role:"user".into(),content:prompt}];
    let translated=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=llm.complete(&provider,&messages,0.2,4200)=>r};
@@ -1553,7 +1554,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    let part=match serde_json::from_str::<Value>(cleaned){Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Translator returned invalid JSON in segment {}: {e}",chunk_index+1));return;}};
    let scenes=match part["scenes"].as_array(){Some(rows) if rows.len()==chunk.len()=>rows,_=>{jobs.fail(job_id,format!("Translation segment {} did not preserve its {} source scenes.",chunk_index+1,chunk.len()));return;}};
    if chunk_index==0{
-    for key in ["title","description","hashtags","tags","overlays"]{if !part[key].is_null(){value[key]=part[key].clone();}}
+    for key in ["title","hook_text","cast","category","description","hashtags","tags","overlays"]{if !part[key].is_null(){value[key]=part[key].clone();}}
    }
    all_scenes.extend(scenes.iter().cloned());
    let pct=8+((chunk_index+1)*18/source_script.scenes.len().div_ceil(6)) as u8;
@@ -1562,6 +1563,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   value["scenes"]=json!(all_scenes);
   let mut script=source_script.clone();
   if let Some(v)=value["title"].as_str(){script.title=v.to_owned();}
+  if let Some(v)=value["hook_text"].as_str(){script.hook_text=v.to_owned();}
+  if let Some(v)=value["cast"].as_array(){if script.style!="reddit"{script.cast=v.iter().filter_map(Value::as_str).map(str::to_owned).collect();}}
+  if let Some(v)=value["category"].as_str(){script.category=v.to_owned();}
   if let Some(v)=value["description"].as_str(){script.description=v.to_owned();}
   if let Some(v)=value["hashtags"].as_array(){script.hashtags=v.iter().filter_map(Value::as_str).map(str::to_owned).collect();}
   if let Some(v)=value["tags"].as_array(){script.tags=v.iter().filter_map(Value::as_str).map(str::to_owned).collect();}
@@ -1573,6 +1577,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     jobs.fail(job_id,"Translation omitted narration or dialogue from a scene; no partial variant was created.".into());return;
    }
    scene.narration=narration.to_owned();scene.dialogue=dialogue.to_owned();
+   if let Some(emphasis)=item["emphasis"].as_array(){scene.emphasis=emphasis.iter().filter_map(Value::as_str).map(str::to_owned).collect();}
   }
   if let Some(overlays)=value["overlays"].as_array(){script.extra.insert("overlays".into(),json!(overlays));}
   script.language=language.clone();script.extra.insert("translation_of".into(),json!(source_id));
