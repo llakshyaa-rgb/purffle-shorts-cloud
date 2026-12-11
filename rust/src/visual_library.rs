@@ -24,7 +24,7 @@ pub fn character_kind(text:&str)-> &'static str{
 }
 fn subject_kind(text:&str)->&'static str{
  let w=words(text);
- let map:[(&[&str],&str);48]=[
+ let map:[(&[&str],&str);49]=[
   (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door"],"door"),(&["room"],"room"),(&["bedroom","bed"],"bedroom"),
   (&["boy","girl","person","man","woman"],"person"),(&["ghost","shadow","monster","creature"],"ghost"),
   (&["house"],"house"),(&["phone","message"],"phone"),(&["clock","time"],"clock"),(&["eye","watching"],"eye"),
@@ -63,7 +63,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
  let character_mode=spec.mode.eq_ignore_ascii_case("character");
  if character_mode && !spec.style_key.trim().is_empty(){hash.update(b"character:");hash.update(spec.style_key.to_lowercase().as_bytes());}
  else {hash.update(spec.query.as_bytes());hash.update(b"|");hash.update(spec.prompt.as_bytes());hash.update(b"|style:");hash.update(spec.style_key.to_lowercase().as_bytes());hash.update(b"|variation:");hash.update(spec.variation.to_string().as_bytes());}
- hash.update(spec.seed.to_be_bytes());let digest=hash.finalize();
+ if !character_mode{hash.update(spec.seed.to_be_bytes());}let digest=hash.finalize();
  let seed=u64::from_be_bytes(digest[..8].try_into().unwrap_or([0;8]));let (bg,accent,secondary)=palette(seed);
  let title=esc(&spec.query.chars().take(90).collect::<String>());
  let kind=if character_mode{"character"}else if !spec.mode.trim().is_empty(){spec.mode.as_str()}else{visual_type(&spec.query,&spec.prompt)};
