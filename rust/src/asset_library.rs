@@ -52,8 +52,10 @@ pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecor
  let supplied=Path::new(&record.path);
  let absolute=if supplied.is_absolute(){supplied.to_path_buf()}else{root.join(supplied)};
  anyhow::ensure!(absolute.is_file(),"asset file does not exist: {}",absolute.display());
- anyhow::ensure!(absolute.parent()==Some(root),"asset file must be stored directly inside the asset library");
- record.path=absolute.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned();
+ let canonical_root=fs::canonicalize(root)?;
+ let canonical_file=fs::canonicalize(&absolute)?;
+ anyhow::ensure!(canonical_file.parent()==Some(canonical_root.as_path()),"asset file must be stored directly inside the asset library");
+ record.path=canonical_file.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned();
  let mut index=read_index(root)?;index.insert(record.key.clone(),record.clone());write_index(root,&index)?;Ok(record)
 }
 pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
