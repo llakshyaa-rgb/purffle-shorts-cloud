@@ -241,7 +241,7 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 
 - Cross-post result normalization now preserves Upload-Post job IDs and platform post IDs, maps skipped/success/inbox-fallback/submitted/failed outcomes to Python's statuses, and supplies the TikTok inbox instruction when a successful post requires manual publishing. Caption truncation now also removes trailing punctuation before the ellipsis, matching Python's caption helper.
 - Rust CLI history output now includes creation time, status, YouTube Shorts links, and per-status totals, matching the useful information in Python's history command. A source comparison also confirms that every Python CLI command name (run, make, clip, plan, ideas, stats, mcp, demo, upload, auth, doctor, providers, history, voices, studio) has a Rust counterpart; this does not imply identical flags or console progress.
-- Cross-post destination-specific API retry/cancellation details, local TTS model download/availability lifecycle, Studio UI/API payload-by-payload parity, and final compile/runtime verification remain open. Python `main` remains untouched; no GitHub Actions or pull requests were used.
+- Cross-post destination-specific retry/cancellation, local TTS readiness reporting, and Studio clipper UI parity are implemented. Studio route comparison found the Rust API includes the Python route surface plus Rust-specific endpoints. Final compile/runtime verification remains open because no Rust toolchain is available in this editing environment. Python `main` remains untouched; no GitHub Actions or pull requests were used.
 
 
 - Final cleanup pass: automatic local Whisper alignment now follows Python Studio's Android/CPU policy and returns to fast audio-based timing instead of unexpectedly loading a model on CPU; explicitly forcing `ALIGN=faster-whisper` still enables local alignment. Studio's info totals now aggregate the complete video history rather than only the latest 5,000 records. Webhook delivery now has Python's 15-second request timeout so a stalled endpoint cannot hold a job open indefinitely.
@@ -253,7 +253,7 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - The planner now uses configured niches, recent video titles and the pending idea queue as exclusions; accepts the Python 1–50 count range; requests a complete candidate slate; validates the style catalogue; filters exact and high-overlap near-duplicates; persists each accepted idea and its angle; and returns the saved items in the job result.
 - Cancellation is checked before provider work and while persisting candidates. Provider resolution and the configured/automatic fallback path are used; provider or malformed-JSON failures fail the planning job instead of silently creating script-scene substitutes.
 - Follow-up planner parity pass: Rust now enriches planning with up to 30 live YouTube autocomplete phrases across configured/requested niches when SEO keywords are enabled; includes saved learning report and manual prompt notes when learning is enabled; explicitly prioritizes real search questions without forcing unrelated keywords; rotates question-discovery seed order between runs; and recovers a complete JSON object when a provider wraps it in commentary. Existing candidate deduplication, style catalogue, count range, persistence and cancellation remain in place.
-- Remaining planner differences: the Rust autocomplete helper is shared with generation and topic discovery but is not yet a byte-for-byte port of Python's separate search_phrases ranking/word-stemming implementation. Runtime/build verification remains outstanding.
+- Planner SEO matching now ports Python's subject stemming, whole-word overlap and main-subject relevance ranking, while sharing the autocomplete helper with generation and topic discovery. Runtime/build verification remains outstanding.
 
 
 ## Script Doctor and SEO parity pass — 2026-12-11
@@ -278,3 +278,12 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Upload retries now read previously stored platform outcomes from either Rust's `crosspost` metadata or Python's `published` metadata and skip destinations already in a terminal success-like state (`posted`, `scheduled`, `submitted`, or `draft`). Only unfinished destinations are sent to Upload-Post/Instagram again.
 - Results are merged rather than replacing successful earlier destinations, and Rust writes both metadata keys so Python and Rust runs can resume the same publishing record without losing platform outcomes.
 - Combined with the prior cancellation pass, cross-post jobs now support cooperative cancellation and destination-specific retry. A remote platform may still finish a request already accepted before cancellation; idempotency keys remain enabled.
+
+## Local TTS lifecycle, Script Doctor and Studio clipper parity — 2026-12-11
+
+- Added `/api/tts/status`, reporting the active engine, credential readiness, installed local Python modules, model-cache location/presence, and explicit install commands for Edge, Kokoro and Coqui. It does not silently install packages or download model weights merely by opening Studio.
+- System Doctor now reports Kokoro and Coqui availability; the Create form explains missing packages and first-use model downloads.
+- Rust Script Doctor now has a dedicated story-payoff pass for story, Reddit and chat scripts. It checks payoff, specificity, pacing and curiosity, requests a targeted final-two-scene rewrite when weak, and keeps it only when the combined quality dimensions improve (or tie with a non-regressing overall score).
+- Generated scripts receive measured-voice runtime correction before rendering: one correction for Shorts and up to four for Long Form. Replacement scripts must preserve the scene count so the existing visual storyboard remains aligned; failed or worse replacements never discard the usable original narration.
+- Rust Studio's clipper page now describes transcript/vision ranking and native visual fallbacks accurately, enables the implemented pause-removal control, and no longer claims clip publishing is unavailable.
+
