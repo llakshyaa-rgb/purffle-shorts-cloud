@@ -129,9 +129,10 @@ pub fn report_with_timezone(rows:&[Value],timezone:&str)->Value{
  let mut best=mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).map(|r|ranked_row(r)).collect::<Vec<_>>();
  best.sort_by(|a,b|b["performance_score"].as_f64().unwrap_or(0.0).total_cmp(&a["performance_score"].as_f64().unwrap_or(0.0)));
  let mut worst=best.clone();worst.sort_by(|a,b|a["performance_score"].as_f64().unwrap_or(0.0).total_cmp(&b["performance_score"].as_f64().unwrap_or(0.0)));
- let best_ids=best.iter().take(5).filter_map(|r|r["id"].as_i64()).collect::<std::collections::HashSet<_>>();
- let low=worst.iter().filter(|r|r["id"].as_i64().map_or(true,|id|!best_ids.contains(&id))).take(3).cloned().collect::<Vec<_>>();
- best.truncate(5);
+ let best_count=5.min((best.len()/2).max(1));
+ let best_ids=best.iter().take(best_count).filter_map(|r|r["id"].as_i64()).collect::<std::collections::HashSet<_>>();
+ let low=worst.iter().filter(|r|r["id"].as_i64().map_or(true,|id|!best_ids.contains(&id))).take(5).cloned().collect::<Vec<_>>();
+ best.truncate(best_count);
  let views=uploaded.iter().map(|r|n(r,"views")).sum::<f64>();
  let likes=uploaded.iter().map(|r|n(r,"likes")).sum::<f64>();
  let comments=uploaded.iter().map(|r|n(r,"comments")).sum::<f64>();
