@@ -194,3 +194,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - When word-level timings are available, clip captions are now regenerated as short, readable groups (configurable word count, sentence/pause breaks) on the retimed output clock; source SRT cues remain the fallback when no word aligner is available.
+
+
+- The Rust Studio System/Doctor endpoint now mirrors the Python setup checklist across FFmpeg and required filters, FFprobe, yt-dlp, provider resolution, TTS and Python bridge modules, visual-source credentials, Cloudflare, background footage, music, script review, retention/SEO settings, clipping dependencies, face framing, notifications, learning, idea queue, YouTube OAuth/connection and cross-post destinations.
