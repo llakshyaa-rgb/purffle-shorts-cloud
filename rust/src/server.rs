@@ -763,23 +763,41 @@ mod mature_record_tests{
 
 
 fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f64)->String{
- if !script.style.eq_ignore_ascii_case("longform")||script.scenes.len()<3||total<60.0{return description.to_owned();}
- let weights=script.scenes.iter().map(|scene|scene.duration.filter(|v|*v>0.0).unwrap_or(total/script.scenes.len() as f64)).collect::<Vec<_>>();
- let supplied=weights.iter().sum::<f64>();
- let durations=weights.iter().map(|v|*v*total/supplied.max(f64::EPSILON)).collect::<Vec<_>>();
- let mut elapsed=0.0;let mut chapters=Vec::new();
- for (index,scene) in script.scenes.iter().enumerate(){
-  if index>0&&elapsed<10.0{elapsed+=durations[index];continue;}
-  let raw=if scene.search_query.trim().is_empty(){scene.narration.trim()}else{scene.search_query.trim()};
-  let label=raw.split_whitespace().take(7).collect::<Vec<_>>().join(" ").trim_matches(|c:char|",.;:!?-".contains(c)).chars().take(58).collect::<String>();
-  if label.is_empty(){elapsed+=durations[index];continue;}
-  let seconds=elapsed.floor() as u64;let stamp=format!("{:02}:{:02}",seconds/60,seconds%60);
-  chapters.push(format!("{stamp} {label}"));elapsed+=durations[index];
+ let weights=script.scenes.iter().map(|scene|scene.duration.filter(|v|v.is_finite()&&*v>0.0).unwrap_or(total/script.scenes.len().max(1) as f64)).collect::<Vec<_>>();
+ let sum=weights.iter().sum::<f64>().max(f64::EPSILON);
+ let mut elapsed=0.0;let timeline=weights.iter().enumerate().map(|(index,weight)|{
+  let start=elapsed;elapsed+=*weight*total/sum;
+  crate::timing::SceneTiming{index,start,end:elapsed,part:0}
+ }).collect::<Vec<_>>();
+ longform_chapter_description_timed(description,script,total,&timeline)
+}
+fn longform_chapter_description_timed(description:&str,script:&ScriptDocument,total:f64,timeline:&[crate::timing::SceneTiming])->String{
+ if !script.style.eq_ignore_ascii_case("longform")||total<180.0||timeline.len()<3{return description.to_owned();}
+ let count=6usize.min(3usize.max((total/120.0).round() as usize));
+ let mut selected=vec![0usize];
+ for slot in 1..count{
+  let target=total*slot as f64/count as f64;
+  let previous=timeline[selected[selected.len()-1]].start;
+  let candidate=timeline.iter().enumerate().filter(|(_,scene)|scene.start>=10.0&&scene.start-previous>=10.0&&total-scene.start>=10.0)
+   .min_by(|(_,a),(_,b)|(a.start-target).abs().total_cmp(&(b.start-target).abs())).map(|(index,_)|index);
+  if let Some(index)=candidate{if !selected.contains(&index){selected.push(index);}}
+ }
+ selected.sort_unstable();
+ const STOP:&[&str]=&["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will"];
+ let mut chapters=Vec::new();
+ for (position,index) in selected.iter().enumerate(){
+  let scene=&timeline[*index];
+  let narration=script.scenes.get(scene.index).map(|s|s.narration.as_str()).unwrap_or("");
+  let useful=narration.split_whitespace().map(|word|word.trim_matches(|c:char|",.:;!?—-()[]{}\"'".contains(c)))
+   .filter(|word|word.chars().count()>2&&!STOP.contains(&word.to_ascii_lowercase().as_str())).take(5).collect::<Vec<_>>();
+  let label=if useful.is_empty(){format!("Chapter {}",position+1)}else{useful.join(" ")}.chars().take(65).collect::<String>();
+  let seconds=scene.start.floor().max(0.0) as u64;
+  chapters.push(format!("{:02}:{:02} {label}",seconds/60,seconds%60));
  }
  if chapters.len()<3{return description.to_owned();}
- format!("{}\n\nChapters\n{}",description.trim(),chapters.join("\n"))
+ chapters[0]=format!("00:00 {}",chapters[0].split_once(' ').map(|(_,v)|v).unwrap_or("Chapter 1"));
+ format!("{}{}Chapters\n{}",description.trim(),if description.trim().is_empty(){""}else{"\n\n"},chapters.join("\n"))
 }
-
 
 #[cfg(test)]
 mod parity_regression_tests{
@@ -798,11 +816,11 @@ mod parity_regression_tests{
    crate::story::Scene{narration:"Why it matters".into(),search_query:"Why it matters".into(),duration:Some(30.0),..Default::default()},
    crate::story::Scene{narration:"The conclusion".into(),search_query:"The conclusion".into(),duration:Some(30.0),..Default::default()}
   ],..Default::default()};
-  let text=longform_chapter_description("Video description",&script,120.0);
+  let text=longform_chapter_description("Video description",&script,240.0);
   assert!(text.contains("Chapters"));
   assert!(text.contains("00:00"));
-  assert!(text.contains("00:30"));
   assert!(text.contains("01:00"));
+  assert!(text.contains("02:00"));
  }
  #[test]fn short_videos_do_not_get_chapter_noise(){
   let script=ScriptDocument{style:"hybrid".into(),scenes:vec![crate::story::Scene{narration:"Opening".into(),..Default::default()}],..Default::default()};
@@ -1198,7 +1216,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
         fields.insert("title".into(),json!(project.script.title));
-        let mut description=longform_chapter_description(&project.script.description,&project.script,result.duration);
+        let mut description=longform_chapter_description_timed(&project.script.description,&project.script,result.duration,&timeline);
         let source_url=body.get("url").and_then(Value::as_str).filter(|v|v.starts_with("http://")||v.starts_with("https://"));
         if let Some(url)=source_url{description.push_str(&format!("\n\nSource: {url}"));}
         fields.insert("description".into(),json!(description));
