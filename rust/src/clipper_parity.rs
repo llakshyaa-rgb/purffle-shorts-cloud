@@ -86,6 +86,30 @@ pub fn sentence_zoom_plan(words:&[TimedWord],duration:f64,zoom:f64,min_seconds:f
  }
  plan
 }
+fn srt_timestamp(seconds:f64)->String{
+ let millis=(seconds.max(0.0)*1000.0).round() as u64;
+ format!("{:02}:{:02}:{:02},{:03}",millis/3_600_000,(millis/60_000)%60,(millis/1000)%60,millis%1000)
+}
+/// Word-aligned clip captions in short, readable groups, using the post-cut timeline.
+pub fn captions_srt_from_words(words:&[TimedWord],max_words:usize)->String{
+ let limit=max_words.clamp(1,6);let mut groups=Vec::<Vec<&TimedWord>>::new();let mut current=Vec::new();
+ for word in words{
+  if word.text.trim().is_empty(){continue;}
+  let split=current.last().is_some_and(|previous:&&TimedWord|{
+   let punctuation=previous.text.trim_end().chars().last().is_some_and(|c|".!?".contains(c));
+   punctuation||word.start-previous.end>0.75||word.end-current[0].start>2.8
+  });
+  if split||current.len()>=limit{if !current.is_empty(){groups.push(std::mem::take(&mut current));}}
+  current.push(word);
+ }
+ if !current.is_empty(){groups.push(current);}
+ let mut out=String::new();
+ for (index,group) in groups.iter().enumerate(){
+  let text=group.iter().map(|w|w.text.trim()).collect::<Vec<_>>().join(" ");
+  out.push_str(&format!("{}\\n{} --> {}\\n{}\\n\\n",index+1,srt_timestamp(group[0].start),srt_timestamp(group.last().unwrap().end),text));
+ }
+ out
+}
 /// FFmpeg zoompan filter expression matching the Python clipper's piecewise sentence zoom.
 pub fn sentence_zoom_filter(plan:&[(f64,f64)],width:u32,height:u32,fps:u32)->String{
  if plan.len()<2{return String::new();}
