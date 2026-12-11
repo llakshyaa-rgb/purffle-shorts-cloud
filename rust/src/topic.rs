@@ -20,7 +20,11 @@ async fn question_topics(cfg:&EngineConfig,h:&History,c:&reqwest::Client,niche:&
  let niche_words=words.find_iter(&lower).map(|m|m.as_str().to_owned()).filter(|w|w.len()>2&&!generic.contains(&w.as_str())).take(3).collect::<Vec<_>>();
  if niche_words.is_empty(){return Ok(Vec::new());}
  let stems=|s:&str|->std::collections::HashSet<String>{let lower=s.to_lowercase();words.find_iter(&lower).map(|m|m.as_str().trim_matches(['-','\'']).to_owned()).filter(|w|w.len()>2&&!generic.contains(&w.as_str())).map(|w|if w.ends_with("ies")&&w.len()>4{format!("{}y",&w[..w.len()-3])}else if w.ends_with('s')&&w.len()>3{w[..w.len()-1].to_owned()}else{w}).collect()};
- let starts=["why do","why is","how do","how does","what if","what happens when","can","does"];
+ let mut starts=vec!["why do","why is","how do","how does","what if","what happens when","can","does"];
+ // Rotate question stems between runs so discovery does not always favour the
+ // same first autocomplete seeds while keeping one run internally deterministic.
+ let rotation=(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as usize)%starts.len();
+ starts.rotate_left(rotation);
  let lang=cfg.string("LANGUAGE").unwrap_or("en").split('-').next().unwrap_or("en");let geo=cfg.string("TRENDS_GEO").unwrap_or("US");
  let mut scored=Vec::<(usize,usize,String)>::new();let mut seen=std::collections::HashSet::new();
  for (word_index,word) in niche_words.iter().take(2).enumerate(){let word_stems=stems(word);for (seed_index,start) in starts.iter().enumerate(){
