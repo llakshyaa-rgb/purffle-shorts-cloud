@@ -188,3 +188,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - YouTube resumable uploads now resume from the server's acknowledged Range header on HTTP 308 responses. A missing Range resets the byte offset to zero instead of assuming the entire chunk arrived, preventing silent corruption after interrupted/partial chunk transfers.
+
+
+- YouTube upload metadata now maps each normalized script category to Python's matching YouTube category ID instead of hardcoding People & Blogs for every video. Quota-aware Pacific reset/retry and acknowledged resumable byte-range recovery are also implemented.
