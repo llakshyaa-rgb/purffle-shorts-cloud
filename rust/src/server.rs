@@ -474,9 +474,9 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let ytdlp_ok=ytdlp.as_ref().is_some_and(|o|o.status.success());
  let ytdlp_version=ytdlp.and_then(|o|String::from_utf8(o.stdout).ok()).unwrap_or_else(||"not installed (direct HTTPS media URLs still work)".into()).trim().to_owned();
  add(Some(ytdlp_ok),"yt-dlp",ytdlp_version);
- let llm=providers::resolve_provider(config);
+ let llm=providers::resolve_provider(config);let llm_ok=llm.is_ok();
  let llm_detail=match llm{Ok(p)=>format!("{} · {}",p.name,p.model),Err(e)=>format!("{e:#}")};
- add(Some(!llm_detail.starts_with("no ")&&!llm_detail.contains("missing")),"LLM provider",llm_detail);
+ add(Some(llm_ok),"LLM provider",llm_detail);
  let engine=config.string("TTS_ENGINE").unwrap_or("edge");
  let voice_ok=match engine{"openai"=>config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()),"elevenlabs"=>config.string("ELEVENLABS_API_KEY").or_else(||config.string("XI_API_KEY")).is_some_and(|v|!v.trim().is_empty()),_=>true};
  add(Some(voice_ok),"Voice",format!("{engine}{}",config.string("TTS_VOICE").map(|v|format!(" / {v}")).unwrap_or_default()));
@@ -495,13 +495,13 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let background=config.string("BACKGROUND_VIDEO").unwrap_or("");
  let bg_path=PathBuf::from(background);let mut bg_count=0usize;
  if !background.trim().is_empty(){
-  if bg_path.is_file(){bg_count=1;}else if bg_path.is_dir(){collect_background_files(&bg_path,&mut Vec::new(),0);bg_count=std::fs::read_dir(&bg_path).ok().into_iter().flatten().filter_map(Result::ok).filter(|e|e.path().is_file()).count();}
+  if bg_path.is_file(){bg_count=1;}else if bg_path.is_dir(){let mut found=Vec::new();collect_background_files(&bg_path,&mut found,0);bg_count=found.len();}
   add(Some(bg_count>0),"Background video",format!("{} layout, {bg_count} video file(s) in {}",config.string("BACKGROUND_LAYOUT").unwrap_or("full"),background));
  }
  let full_background=!background.is_empty()&&config.string("BACKGROUND_LAYOUT")==Some("full");
  if usable==0&&!full_background{add(Some(false),"Footage","no usable visual source — add a Pexels/Pixabay key or place clips in MEDIA_DIR".into());}
  let music_dir=PathBuf::from(config.string("MUSIC_DIR").unwrap_or("music"));
- let music=std::fs::read_dir(&music_dir).ok().into_iter().flatten().filter_map(Result::ok).any(|e|e.path().extension().and_then(|v|v.to_str()).is_some_and(|v|["mp3","wav","m4a","aac","ogg"].contains(&v.to_ascii_lowercase().as_str())));
+ let music=std::fs::read_dir(&music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).any(|e|e.path().extension().and_then(|v|v.to_str()).is_some_and(|v|["mp3","wav","m4a","aac","ogg"].contains(&v.to_ascii_lowercase().as_str())));
  add(None,"Music",if music{format!("tracks found in {}",music_dir.display())}else{format!("none (add tracks to {}/)",music_dir.display())});
  let review=config.string("SCRIPT_REVIEW").unwrap_or("rewrite");
  let doctor=match review{"off"=>"off","score"=>"grades scripts (six-part rubric)","rewrite"=>"grades, rewrites and re-grades; keeps the better script",other=>other};
@@ -530,10 +530,10 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
   add(if secrets{Some(token)}else{None},"YouTube token",if token{"found".into()}else{"run the YouTube auth flow".into()});
   let platforms=config.list("PUBLISH_TO");let others=platforms.iter().filter(|v|v.as_str()!="youtube").cloned().collect::<Vec<_>>();
   let relay=config.string("UPLOAD_POST_API_KEY").is_some_and(|v|!v.trim().is_empty())&&config.string("UPLOAD_POST_USER").is_some_and(|v|!v.trim().is_empty());
-  if others.contains(&"instagram".into())&&config.string("INSTAGRAM_USER_ID").is_some_and(|v|!v.trim().is_empty())&&config.string("INSTAGRAM_ACCESS_TOKEN").is_some_and(|v|!v.trim().is_empty()){
+  if others.iter().any(|p|p=="instagram")&&config.string("INSTAGRAM_USER_ID").is_some_and(|v|!v.trim().is_empty())&&config.string("INSTAGRAM_ACCESS_TOKEN").is_some_and(|v|!v.trim().is_empty()){
    add(Some(true),"Instagram","official Graph API credentials configured".into());
   }
-  if !others.is_empty(){add(Some(relay||others.iter().all(|p|p=="instagram"&&config.string("INSTAGRAM_USER_ID").is_some())), "Cross-post destinations",if relay{format!("Upload-Post profile {}",config.string("UPLOAD_POST_USER").unwrap_or(""))}else{"destination credentials missing".into()});}
+  if !others.is_empty(){add(Some(relay||others.iter().all(|p|p=="instagram"&&config.string("INSTAGRAM_USER_ID").is_some()&&config.string("INSTAGRAM_ACCESS_TOKEN").is_some())), "Cross-post destinations",if relay{format!("Upload-Post profile {}",config.string("UPLOAD_POST_USER").unwrap_or(""))}else{"destination credentials missing".into()});}
   add(None,"Publishing",format!("to {}; {}, max {}/day",platforms.join(", "),config.string("PRIVACY").unwrap_or("private"),config.number("YT_DAILY_LIMIT").unwrap_or(6.0)));
  }else{add(None,"Upload","disabled (UPLOAD=false)".into());}
  Json(Value::Array(checks))
