@@ -441,7 +441,7 @@ print(json.dumps(out))
 pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:usize,min_seconds:f64,max_seconds:f64)->Vec<VisualMoment>{
  if features.len()<2||duration<=0.0||count==0{return Vec::new();}
  let mut span=max_seconds.min(duration);if span<min_seconds.min(1.0){return Vec::new();}
- span=span.max(min_seconds.min(duration));
+ span=span.min(min_seconds.max(32.0)).max(min_seconds.min(duration));
  let step=5.0_f64.max(span*0.45);let mut starts=Vec::new();let mut cursor=0.0;
  while cursor+span<=duration+0.01&&starts.len()<240{starts.push(cursor);cursor+=step;}
  if starts.is_empty(){starts.push(((duration-span)/2.0).max(0.0));}
@@ -457,7 +457,7 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
   let animation=inside.iter().map(|f|f.animation_texture).sum::<f64>()/inside.len() as f64;
   let ocr=inside.iter().map(|f|f.ocr_signal).sum::<f64>()/inside.len() as f64;
   let cuts=inside.iter().filter(|f|f.scene_cut).count();
-  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.24*(motion*2.2).min(1.0)+0.15*detail+0.10*contrast+0.06*colour+0.06*faces+0.02*eyes+0.04*animation+0.03*ocr)).round().clamp(0.0,100.0) as u8;
+  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.25*(motion*2.2).min(1.0)+0.16*detail+0.10*contrast+0.07*colour+0.06*faces+0.02*eyes+0.04*animation)).clamp(0.0,100.0) as u8;
   if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes, {cuts} scene cuts; motion {motion:.2}, detail {detail:.2}, face signal {faces:.2}, animation texture {animation:.2}, OCR signal {ocr:.2}")});}
  }
  candidates.sort_by(|a,b|b.score.cmp(&a.score));let mut selected:Vec<VisualMoment>=Vec::new();
