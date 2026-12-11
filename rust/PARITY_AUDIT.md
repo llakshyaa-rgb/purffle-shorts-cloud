@@ -333,3 +333,12 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Rust `make` and `run` accept `--background` as an alias for `--background-video`, and `--layout` as an alias for `--background-layout`.
 - Rust autopilot `run` now exposes the Python common `--no-jump-cuts` and `--no-zoom` switches and forwards both overrides into each queued generation request.
 - The Rust CLI still intentionally has additional engine-native commands and does not yet reproduce every Python command's exact text output or every argument validation rule.
+
+
+## Shared visual-asset cache interoperability — 2026-12-11
+
+- Rust asset-library records now deserialize the Python index schema (id, file, style_key, visual_type, usage timestamps and optional fields) instead of silently treating the entire Python cache as empty.
+- Character asset keys now use the same compact JSON/SHA-256 identity contract as Python, so the Rust character gallery can find existing Python-generated reusable character PNGs instead of creating duplicate pending entries.
+- Rust asset listing resolves files relative to the configured library root, sorts by last use, applies Python's 300-item bound, and returns a served /library-assets/... URL. Deletion is constrained to files inside the library directory.
+- Added source-level regression coverage for Python character-key identity and Python index-record deserialization. The Rust visual preview also opportunistically returns the original Pillow-rendered PNG when Python/Pillow is available, retaining native SVG as its fallback.
+- These changes improve cross-language cache and preview interoperability. They do not complete the remaining local TTS model-lifecycle, full clipper orchestration, provider/publishing edge cases, exact CLI semantics, Studio payload/mobile parity, or build/runtime certification.
