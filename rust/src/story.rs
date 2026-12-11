@@ -41,6 +41,31 @@ fn strip_emoji_text(value:&str)->String{
    &&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
  }).collect()
 }
+fn normalized_speaker(value:&str)->String{
+ let first=value.trim().chars().next().unwrap_or('A').to_ascii_uppercase();
+ if ('A'..='F').contains(&first){first.to_string()}else{"A".into()}
+}
+fn reddit_handle(name:&str,prefix:&str)->String{
+ let core=name.trim().trim_start_matches('/').trim_start_matches("r/").trim_start_matches("u/")
+  .split_whitespace().collect::<Vec<_>>().join("_").trim_matches('_').to_owned();
+ let core=if core.is_empty(){"anonymous"}else{core.as_str()};
+ format!("{prefix}{}",core.chars().take(22).collect::<String>())
+}
+fn first_emoji(value:&str)->String{
+ let chars=value.chars().collect::<Vec<_>>();
+ let start=chars.iter().position(|ch|{
+  let n=*ch as u32;(0x1F000..=0x1FAFF).contains(&n)||(0x2600..=0x27BF).contains(&n)||(0x2B00..=0x2BFF).contains(&n)
+ });
+ let Some(index)=start else{return String::new();};
+ let mut out=String::new();let mut joined=false;
+ for ch in chars.into_iter().skip(index){
+  let n=ch as u32;
+  if out.is_empty()||(0xFE00..=0xFE0F).contains(&n)||ch=='\\u{200D}'||(0x1F3FB..=0x1F3FF).contains(&n)||joined{
+   out.push(ch);joined=ch=='\\u{200D}';
+  }else{break;}
+ }
+ out.trim_end_matches('\\u{200D}').to_owned()
+}
 impl ScriptDocument {
     pub fn from_json(input: &str) -> Result<Self> {
         let mut value: Value = serde_json::from_str(input).context("script is not valid JSON")?;
@@ -66,8 +91,10 @@ impl ScriptDocument {
     /// Apply the core Python normalize() contract without rejecting merely imperfect editorial output.
     pub fn normalize(&mut self,subject:&str,style:&str,language:&str,target_seconds:u32)->Result<()>{
         if self.topic.trim().is_empty(){self.topic=subject.trim().to_owned();}
-        if self.style.trim().is_empty(){self.style=style.to_owned();}
-        if self.language.trim().is_empty(){self.language=language.to_owned();}
+        // Requested format and language are authoritative; never let a model response
+        // silently turn Hybrid into Character Film or Long Form into a Short.
+        self.style=style.to_owned();
+        self.language=language.to_owned();
         self.title=strip_emoji_text(&self.title).split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
@@ -77,7 +104,20 @@ impl ScriptDocument {
         self.category=self.category.to_ascii_lowercase();
         if !["education","science","entertainment","people","howto","news","gaming","autos","sports","travel","comedy","film","music","pets"].contains(&self.category.as_str()){self.category="education".into();}
         let mut cast=Vec::new();let mut cast_seen=std::collections::HashSet::new();
-        for name in self.cast.drain(..){let name=name.split_whitespace().collect::<Vec<_>>().join(" ");if !name.is_empty()&&cast_seen.insert(name.to_lowercase()){cast.push(name.chars().take(48).collect());}}
+        for name in self.cast.drain(..){
+            let name=strip_emoji_text(&name).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'{'|'}'|'['|']')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+            let name=name.chars().take(24).collect::<String>();
+            if !name.is_empty()&&cast_seen.insert(name.to_lowercase()){cast.push(name);}
+        }
+        let defaults:Vec<&str>=match self.style.as_str(){"dialogue"=>vec!["Alex","Sam"],"chat"=>vec!["Unknown","Me"],"reddit"=>vec!["r/stories","u/throwaway"],"fantasy"=>vec!["Mira","Kael"],_=>Vec::new()};
+        if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"|"reddit"){
+            if self.style=="fantasy"{cast.truncate(6);}
+            else{
+                cast.truncate(2);
+                while cast.len()<2{cast.push(defaults.get(cast.len()).copied().unwrap_or("Character").into());}
+            }
+            if self.style=="reddit"&&cast.len()>=2{cast=vec![reddit_handle(&cast[0],"r/"),reddit_handle(&cast[1],"u/")];}
+        }else{cast.clear();}
         self.cast=cast;
         if let Some(score)=self.score.as_mut(){*score=(*score).min(100);}
         let mut clean=Vec::new();
@@ -99,9 +139,9 @@ impl ScriptDocument {
             let mut seen_emphasis=std::collections::HashSet::new();
             scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
                 .filter(|v|v.chars().count()>1&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
-            scene.emoji=scene.emoji.trim().chars().take(8).collect();
-            if !matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy") { scene.speaker="A".into(); }
-            else if !matches!(scene.speaker.as_str(),"A"|"B"|"C"|"D"|"E"|"F") { scene.speaker="A".into(); }
+            scene.emoji=first_emoji(&scene.emoji);
+            if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"|"reddit"){scene.speaker=normalized_speaker(&scene.speaker);}
+            else{scene.speaker="A".into();}
             if scene.visual_prompt.trim().is_empty(){
                 scene.visual_prompt=format!("A clear, specific cinematic shot showing {} in a relevant real-world setting, vertical composition, no text.",scene.search_query);
             }
