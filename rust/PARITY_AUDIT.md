@@ -121,6 +121,17 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - Native visual moment ranking now supplements transcript-semantic clip candidates when the semantic selector returns too few usable starts, filling sparse selections with non-overlapping visually active windows rather than immediately dropping to uniform placement.
 
 
+## Full parity work continued — 2026-12-11
+
+The latest implementation pass adds the following committed work:
+
+- `clipper_parity.rs` provides native sentence segmentation from timed words, sentence-boundary snapping, filler-aware edit decision lists with a continuous output clock, and bounded/interpolated piecewise zoom keyframes. Semantic clip picks now snap to nearby transcript sentence boundaries.
+- `director.rs` now runs an editorial shot-rhythm pass over every planned scene: role-based shot sizing, framing/angle/lens instructions, camera-move variation, subject-repeat warnings, and mode-specific human/editorial visual treatment. It also exposes format-aware animation-style selection, stable episode character-bible generation, and complete user-facing Director's Notes Markdown.
+- Generated-video metadata now persists the complete director plan, Director's Notes, and selected animation-style descriptor alongside the script and visual metadata.
+- `analytics.rs` now uses Python's log-views + capped-engagement + average-view-percentage performance signal, separates all-upload totals from mature-video rankings, adds style summaries, repeated-topic medians, top/lower performer samples, and Spearman score correlations.
+
+These additions are committed source changes. They do not close the remaining full clipper rendering/sidecar integration, full media-provider/reference-image parity, all Python script/creative passes, complete Studio UI/API schema comparison, or publishing/TTS/configuration parity. No compile/runtime certification is implied.
+ 
 ## Continued parity implementation — 2026-12-11
 
 The following concrete additions are now committed on `rust-rewrite`:
