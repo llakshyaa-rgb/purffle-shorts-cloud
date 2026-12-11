@@ -244,7 +244,6 @@ async def main():
 asyncio.run(main())"#;
         let mut python_available = false;
         for attempt in 0..2 {
-            let mut succeeded = false;
             for python in ["python3","python"] {
                 match Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar).output().await {
                     Ok(output) => {
@@ -257,13 +256,11 @@ asyncio.run(main())"#;
                         let detail=String::from_utf8_lossy(&output.stderr);
                         tracing::warn!("Edge TTS attempt {} failed: {}",attempt+1,detail.chars().take(300).collect::<String>());
                         let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
-                        succeeded = false;
                         break;
                     }
                     Err(_) => continue,
                 }
             }
-            if succeeded { break; }
             if !python_available { break; }
             if attempt == 0 { tokio::time::sleep(Duration::from_secs(2)).await; }
         }
