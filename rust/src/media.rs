@@ -291,7 +291,7 @@ mod tests{
   assert!(!media_terms("how to show the image").contains("show"));
  }
  #[test]fn media_score_uses_python_relevance_rank_shape_and_duration(){
-  let request=MediaSearch{query:"octopus swimming".into(),kind:"video".into(),orientation:"portrait".into(),limit:10,need_seconds:10.0,sources:vec![]};
+  let request=MediaSearch{query:"octopus swimming".into(),kind:"video".into(),orientation:"portrait".into(),limit:10,need_seconds:10.0,prefer_4k:false,sources:vec![]};
   let make=|rank,duration|MediaAsset{source:"pexels".into(),id:rank.to_string(),title:"Octopus swimming".into(),url:"https://example.com/a.mp4".into(),preview:String::new(),width:1080,height:1920,duration:Some(duration),attribution:String::new(),rank,text:"Octopus swimming underwater".into(),description:String::new(),categories:String::new()};
   assert!(media_score(&make(0,12.0),&request)>media_score(&make(4,2.0),&request));
  }
