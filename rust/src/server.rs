@@ -1656,7 +1656,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    };
    match rendered{
     Ok(o)if o.status.success()&&temp_output.is_file()=>{
-     let brief=body.get("brief").and_then(Value::as_str).unwrap_or("").trim();
+
      let planned=clip_metadata.get(index).filter(|v|!v.is_null()).cloned().unwrap_or(Value::Null);
      let transcript_title=crate::clipper_parity::title_from_words(&retimed_words);
      let fallback_title=if transcript_title.is_empty(){format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))}else{transcript_title};
