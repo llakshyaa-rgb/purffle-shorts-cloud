@@ -50,6 +50,42 @@ fn creative(row:&Value,history:&History)->Value{
   "visual_sources":sources.into_iter().take(8).collect::<Vec<_>>(),"visual_queries":queries,"visual_prompts":prompts})
 }
 
+fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
+ let mut ranked=rows.iter().copied().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ if ranked.len()<3{return String::new();}
+ ranked.sort_by(|a,b|crate::analytics::score(b).total_cmp(&crate::analytics::score(a)));
+ let best_count=limit.min((ranked.len()/2).max(1));
+ let best=ranked.iter().take(best_count).copied().collect::<Vec<_>>();
+ let best_ids=best.iter().filter_map(|r|r["id"].as_i64()).collect::<std::collections::HashSet<_>>();
+ let lower=ranked.iter().rev().filter(|r|r["id"].as_i64().map_or(true,|id|!best_ids.contains(&id))).take(limit).copied().collect::<Vec<_>>();
+ let describe=|row:&&Value,label:&str|{
+  let item=creative(row,history);let views=num(row,"views").max(0.0);let likes=num(row,"likes").max(0.0);let comments=num(row,"comments").max(0.0);
+  let engagement=if views>0.0{100.0*(likes+comments)/views}else{0.0};
+  let retention=row.get("average_view_percentage").and_then(Value::as_f64);
+  let retention_text=retention.map(|v|format!("avg viewed {v:.1}%{}{}",row.get("average_view_duration").and_then(Value::as_f64).map(|d|format!(" ({d:.1}s average view)")).unwrap_or_default(),
+   if v>=75.0{" — strong average consumption among viewers, not proof of low swipe-away"}else if v<45.0{" — investigate pacing and clarity; drop-off point unknown"}else{""}))
+   .unwrap_or_else(||"average-view metrics unavailable".into());
+  let title=text(row,"title");let topic=text(row,"topic");let style=text(row,"style");
+  let mut line=format!("- {label}: \"{}\" | format={} | topic={} | {:.0} views | {:.2}% likes+comments per view | {}",
+   if title.is_empty(){"Untitled"}else{&title},if style.is_empty(){"unknown"}else{&style},if topic.is_empty(){"unknown"}else{&topic},views,engagement,retention_text);
+  for (label,key) in [("Opening","hook"),("Ending","ending")]{
+   if let Some(value)=item.get(key).and_then(Value::as_str).filter(|v|!v.is_empty()){line.push_str(&format!("\\n  {label}: \"{value}\""));}
+  }
+  let scenes=item["scene_count"].as_u64().unwrap_or(0);if scenes>0{line.push_str(&format!("\\n  Saved creative plan: {scenes} scenes"));}
+  if let Some(coverage)=item.get("visual_coverage").filter(|v|!v.is_null()){line.push_str(&format!("; visual coverage {coverage}%"));}
+  for (label,key) in [("Visual search examples","visual_queries"),("Visual prompt examples","visual_prompts")]{
+   if let Some(values)=item.get(key).and_then(Value::as_array){let values=values.iter().filter_map(Value::as_str).take(4).collect::<Vec<_>>();if !values.is_empty(){line.push_str(&format!("\\n  {label}: {}",values.join("; ")));}}
+  }
+  line
+ };
+ let mut out=vec!["CHANNEL CREATIVE EVIDENCE (mature videos with saved performance data):".to_owned(),
+  "Higher-performing examples by the existing channel performance signal:".to_owned()];
+ out.extend(best.iter().map(|r|describe(r,"Higher performer")));
+ if !lower.is_empty(){out.push("Lower-performing examples for contrast:".into());out.extend(lower.iter().map(|r|describe(r,"Lower performer")));}
+ out.push("How to use this evidence: compare like with like (same format, topic family and similar runtime); look for patterns repeated across multiple videos; use strong openings as craft examples, never copy their wording or subject. A high average-view percentage with modest views makes title, packaging and first-frame testing a hypothesis, not a proven swipe-away diagnosis. Low average-view percentage warrants checking pacing, clarity and payoff, but only a Studio retention graph can identify the exact second viewers leave. Visual evidence is saved scene search/prompt and asset-coverage metadata, not direct inspection of image pixels. Treat one-video conclusions as hypotheses and preserve factual accuracy and novelty.".into());
+ out.join("\\n")
+}
+
 /// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
 pub fn refresh(history:&History,timezone:&str)->Value{
  let rows=history.all_videos().unwrap_or_default();
@@ -86,15 +122,17 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let mut low=ranked;low.sort_by(|a,b|crate::analytics::score(a).total_cmp(&crate::analytics::score(b)));low.retain(|r|r["id"].as_i64().map_or(true,|id|!best_ids.contains(&id)));low.truncate(5);
  let examples=|items:Vec<&Value>|items.into_iter().map(|r|json!({"id":r["id"],"title":r["title"],"topic":r["topic"],"style":r["style"],"views":r["views"],"likes":r["likes"],"comments":r["comments"],"average_view_percentage":r["average_view_percentage"],"creative":creative(r,history)})).collect::<Vec<_>>();
  let verdict=match score_views{None=>format!("needs at least 3 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
- let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.",
+ let creative_notes=creative_insights(&mature.iter().copied().collect::<Vec<_>>(),history,3);
+ let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.{}",
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
-  score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict);
+  score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict,
+  if creative_notes.is_empty(){String::new()}else{format!("\\n\\n{creative_notes}")});
  let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),
   "videos_with_stats":mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
   "videos_with_retention":mature.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
-  "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"notes":notes});
+  "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"notes":notes});
  let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
 }
 pub fn read(history:&History)->Value{
