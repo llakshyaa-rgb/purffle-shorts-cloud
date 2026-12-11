@@ -1351,7 +1351,11 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     filters.push_str(&dynamic_zoom_filter);
    }
    let captions_path=temp_folder.join("captions.srt");
-   let caption_text=transcript_raw.as_ref().map(|raw|crate::clip_analysis::clip_captions_srt(raw,start,&keep_ranges)).unwrap_or_default();
+   let caption_text=if !retimed_words.is_empty(){
+    crate::clipper_parity::captions_srt_from_words(&retimed_words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize)
+   }else{
+    transcript_raw.as_ref().map(|raw|crate::clip_analysis::clip_captions_srt(raw,start,&keep_ranges)).unwrap_or_default()
+   };
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let subtitle_filter=if has_captions{
     let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
