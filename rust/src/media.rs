@@ -177,7 +177,7 @@ impl MediaClient {
     async fn pexels_search(&self,r:&MediaSearch,key:&str,limit:usize)->Result<Vec<MediaAsset>>{
         let endpoint=if r.kind=="photo"{"https://api.pexels.com/v1/search"}else{"https://api.pexels.com/videos/search"};
         let body=self.http.get(endpoint).header("Authorization",key)
-            .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",&limit.to_string()),("size","medium")])
+            .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",&limit.min(15).max(1).to_string()),("size","medium")])
             .send().await.context("Pexels search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
         for (rank,item) in body.get(if r.kind=="photo"{"photos"}else{"videos"}).and_then(Value::as_array).into_iter().flatten().enumerate(){
