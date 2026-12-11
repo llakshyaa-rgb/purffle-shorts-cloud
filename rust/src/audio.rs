@@ -182,6 +182,7 @@ impl SpeechEngine {
         let cache_path=cache_dir.join(format!("{cache_key}.mp3"));
         let cache_words=cache_path.with_extension("words.json");
         let cache_timing=cache_path.with_extension("timing");
+        let cache_access=cache_path.with_extension("access");
         let output_words=path.with_extension("words.json");
         let output_timing=path.with_extension("timing");
         if cache_enabled && fs::metadata(&cache_path).await.is_ok_and(|meta|meta.len()>0) {
@@ -192,7 +193,7 @@ impl SpeechEngine {
             let aligned=fs::read(&cache_words).await.ok().and_then(|raw|serde_json::from_slice::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
             let words=aligned.unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
             let timing=fs::read_to_string(&cache_timing).await.unwrap_or_else(|_|"estimated".into());
-            let _=fs::write(&cache_timing,timing.as_bytes()).await; // refresh access timestamp for least-recently-used eviction
+            let _=fs::write(&cache_access,chrono::Utc::now().timestamp().to_string()).await;
             let _=fs::write(&output_words,serde_json::to_vec(&words).unwrap_or_default()).await;
             let _=fs::write(&output_timing,timing.as_bytes()).await;
             return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words,timing});
@@ -238,12 +239,17 @@ impl SpeechEngine {
                 let tmp=output_words.with_extension("words.json.tmp");
                 if fs::write(&tmp,encoded).await.is_ok(){let _=fs::rename(&tmp,&output_words).await;}
                 let _=fs::write(&output_timing,&timing).await;
-                let cache_tmp=cache_words.with_extension("words.json.tmp");
-                if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
-                let _=fs::write(&cache_timing,timing.as_bytes()).await;
+                if cache_enabled {
+                    let cache_tmp=cache_words.with_extension("words.json.tmp");
+                    if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
+                    let _=fs::write(&cache_timing,timing.as_bytes()).await;
+                    let _=fs::write(&cache_access,chrono::Utc::now().timestamp().to_string()).await;
+                }
             }
-            let writes=VOICE_CACHE_WRITES.fetch_add(1,Ordering::Relaxed)+1;
-            if writes%24==0{let max_mb=self.config.number("VOICE_CACHE_LIMIT_MB").unwrap_or(400.0).max(16.0) as u64;let _=prune_voice_cache(&cache_dir,max_mb).await;}
+            if cache_enabled {
+                let writes=VOICE_CACHE_WRITES.fetch_add(1,Ordering::Relaxed)+1;
+                if writes%24==0{let max_mb=self.config.number("VOICE_CACHE_LIMIT_MB").unwrap_or(400.0).max(1.0) as u64;let _=prune_voice_cache(&cache_dir,max_mb).await;}
+            }
         }
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words, timing })
     }
@@ -732,13 +738,16 @@ async fn prune_voice_cache(directory:&Path,limit_mb:u64)->Result<()>{
  let mut files=Vec::<(std::time::SystemTime,u64,PathBuf)>::new();
  while let Some(entry)=entries.next_entry().await?{
   let path=entry.path();if path.extension().and_then(|v|v.to_str())!=Some("mp3"){continue;}
-  let meta=entry.metadata().await?;let modified=meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-  let mut size=meta.len();for ext in ["words.json","timing"]{if let Ok(m)=fs::metadata(path.with_extension(ext)).await{size=size.saturating_add(m.len());}}
+  let meta=entry.metadata().await?;let fallback=meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+  let access=path.with_extension("access");
+  let modified=fs::metadata(&access).await.ok().and_then(|m|m.modified().ok()).unwrap_or(fallback);
+  let mut size=meta.len();
+  for ext in ["words.json","timing","access"]{if let Ok(m)=fs::metadata(path.with_extension(ext)).await{size=size.saturating_add(m.len());}}
   files.push((modified,size,path));
  }
  let mut total=files.iter().map(|v|v.1).sum::<u64>();let limit=limit_mb.saturating_mul(1024*1024);
  if total>limit{files.sort_by_key(|v|v.0);for(_,size,path)in files{if total<=limit{break;}
-  for ext in ["mp3","words.json","timing"]{let _=fs::remove_file(path.with_extension(ext)).await;}
+  for ext in ["mp3","words.json","timing","access"]{let _=fs::remove_file(path.with_extension(ext)).await;}
   total=total.saturating_sub(size);
  }}
  Ok(())
@@ -791,5 +800,6 @@ mod tests {
     use super::*;
     #[test] fn estimate_speech_duration_has_floor(){assert!(estimate_duration("")>=0.4);}
     #[test] fn filenames_are_sanitized(){assert_eq!(safe_stem("../../my voice!.mp3"),"my_voice_");}
-    #[test] fn voice_cache_separates_voice_and_language(){assert_ne!(voice_cache_key("hello","edge","en","aria","","+8%",""),voice_cache_key("hello","edge","hi","swara","","+8%",""));}
+    #[test] fn voice_cache_separates_voice_and_language(){assert_ne!(voice_cache_key("hello","edge","en","aria","","+8%","","auto"),voice_cache_key("hello","edge","hi","swara","","+8%","","auto"));}
+    #[test] fn voice_cache_key_matches_python_identity_width(){assert_eq!(voice_cache_key("hello","edge","en","aria","","+8%","","auto").len(),32);}
 }
