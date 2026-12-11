@@ -437,6 +437,12 @@ asyncio.run(main())"#;
 
 
 
+/// Reuse the configured local/OpenAI aligner to transcribe source clips into word timings.
+/// The clipper never downloads model weights as a side effect.
+pub async fn transcribe_words_for_clipper(path:&Path,language:&str,config:&EngineConfig)->Option<Vec<Word>>{
+    align_audio_words(path,language,"",config).await
+}
+
 /// Optional true audio-to-text forced alignment for providers that do not return
 /// word timestamps. Requires whisper_timestamped plus an existing local model file.
 async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineConfig)->Option<Vec<Word>> {
