@@ -18,6 +18,7 @@ fn default_orientation()->String{"portrait".into()}
 pub struct MediaAsset {
     pub source:String,pub id:String,pub title:String,pub url:String,pub preview:String,
     pub width:u32,pub height:u32,pub duration:Option<f64>,pub attribution:String,
+    #[serde(default)] pub rank:usize, #[serde(default)] pub text:String,
 }
 
 
@@ -58,17 +59,41 @@ fn commons_license_allowed(meta:&Value)->bool{
   &&(combined.contains("creative commons")||combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by"))
 }
 
+fn media_relevance(item:&MediaAsset,query:&str)->f64{
+ let want=media_terms(query);
+ if want.is_empty(){return 0.0;}
+ let presentation=media_terms("beautiful amazing surprising photo picture photograph image images illustration video clip");
+ let subject=want.difference(&presentation).cloned().collect::<std::collections::HashSet<_>>();
+ if subject.is_empty(){return 0.0;}
+ let searchable=format!("{} {}",item.title,item.text);
+ if item.source!="commons"&&searchable.trim().is_empty(){return 0.5;}
+ if item.source=="commons"{
+  let filename=media_terms(&item.title);
+  let categories=media_terms(&item.text);
+  let filename_hits=subject.intersection(&filename).count();
+  let category_hits=subject.intersection(&categories).count();
+  let strong_hits=filename_hits+category_hits;
+  if filename_hits==0{return 0.0;}
+  let missing=subject.iter().filter(|w|!filename.contains(*w)&&!categories.contains(*w)).map(String::as_str).collect::<std::collections::HashSet<_>>();
+  if missing.iter().any(|w|["antarctica","arctic","moon","mars","earth"].contains(w)){return 0.0;}
+  if subject.len()>=3&&strong_hits<2{return 0.0;}
+  let filename_score=filename_hits as f64/subject.len() as f64;
+  let category_score=category_hits as f64/subject.len() as f64;
+  return (0.70*filename_score+0.20*category_score+0.10*0.0).min(1.0);
+ }
+ let evidence=media_terms(&searchable);
+ let hits=subject.intersection(&evidence).count();
+ if hits==0{return 0.0;}
+ hits as f64/subject.len() as f64
+}
 fn media_score(item:&MediaAsset,request:&MediaSearch)->f64{
- let query=media_terms(&request.query);let title=media_terms(&format!("{} {}",item.title,item.attribution));
- let overlap=query.intersection(&title).count() as f64;
- let relevance=if query.is_empty(){0.0}else{overlap/query.len() as f64};
- let ratio=if item.height==0{1.0}else{item.width as f64/item.height as f64};
- let target=match request.orientation.as_str(){"portrait"=>9.0/16.0,"square"=>1.0,_=>16.0/9.0};
- let aspect=(1.0-(ratio/target).ln().abs().min(2.0)/2.0).max(0.0);
- let pixels=(item.width as f64*item.height as f64).max(1.0);
- let quality=(pixels.log10()/7.0).clamp(0.0,1.0);
- let source=match item.source.as_str(){"pexels"=>0.025,"pixabay"=>0.02,_=>0.0};
- relevance*0.78+aspect*0.14+quality*0.055+source
+ let relevance=media_relevance(item,&request.query);
+ let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
+ let mut score=4.0*relevance+2.0/(1.0+0.25*item.rank as f64);
+ if shape==request.orientation||(request.orientation=="square"&&item.width>0&&item.height>0){score+=2.5;}
+ if request.kind!="photo"{let duration=item.duration.unwrap_or(0.0);let need=request.limit.max(1) as f64;let _=need;if duration>0.0{score+=if duration>=5.0{2.0}else if duration>=3.0{1.0}else{0.0};}}
+ if item.width.min(item.height)>=1080{score+=1.0;}
+ score
 }
 
 #[derive(Clone,Serialize,Deserialize)]
@@ -143,7 +168,7 @@ impl MediaClient {
             .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",&limit.to_string())])
             .send().await.context("Pexels search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
-        for item in body.get(if r.kind=="photo"{"photos"}else{"videos"}).and_then(Value::as_array).into_iter().flatten(){
+        for (rank,item) in body.get(if r.kind=="photo"{"photos"}else{"videos"}).and_then(Value::as_array).into_iter().flatten().enumerate(){
             let files=if r.kind=="photo"{vec![item.get("src").cloned().unwrap_or(Value::Null)]}else{item.get("video_files").and_then(Value::as_array).cloned().unwrap_or_default()};
             let selected=files.iter().filter_map(|f|{
                 let url=f.get("link").or_else(||f.get("large")).or_else(||f.get("original")).and_then(Value::as_str)?;
@@ -159,7 +184,7 @@ impl MediaClient {
                 out.push(MediaAsset{source:"pexels".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:item.get("alt").and_then(Value::as_str).unwrap_or(&r.query).into(),preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
                     url,width,height,duration:item.get("duration").and_then(Value::as_f64),
-                    attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator"))});
+                    attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("alt").and_then(Value::as_str).unwrap_or("").to_owned()});
             }
         }
         Ok(out)
@@ -169,7 +194,7 @@ impl MediaClient {
         let body=self.http.get(endpoint).query(&[("key",key),("q",r.query.as_str()),("orientation",if r.orientation=="portrait"{"vertical"}else{"horizontal"}),("per_page",&limit.to_string())])
             .send().await.context("Pixabay search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
-        for item in body.get("hits").and_then(Value::as_array).into_iter().flatten(){
+        for (rank,item) in body.get("hits").and_then(Value::as_array).into_iter().flatten().enumerate(){
             let (url,width,height,preview)=if r.kind=="photo"{
                 (item.pointer("/largeImageURL").and_then(Value::as_str),item.get("imageWidth").and_then(Value::as_u64),item.get("imageHeight").and_then(Value::as_u64),item.pointer("/previewURL").and_then(Value::as_str))
             }else{
@@ -180,7 +205,7 @@ impl MediaClient {
                 out.push(MediaAsset{source:"pixabay".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:item.get("tags").and_then(Value::as_str).unwrap_or(&r.query).into(),url:url.into(),preview:preview.unwrap_or("").into(),
                     width:width.unwrap_or(0) as u32,height:height.unwrap_or(0) as u32,duration:item.get("duration").and_then(Value::as_f64),
-                    attribution:format!("Pixabay: {}",item.get("user").and_then(Value::as_str).unwrap_or("creator"))});
+                    attribution:format!("Pixabay: {}",item.get("user").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("tags").and_then(Value::as_str).unwrap_or("").to_owned()});
             }
         }
         Ok(out)
@@ -193,7 +218,7 @@ impl MediaClient {
             .send().await.context("Wikimedia Commons search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
         if let Some(pages)=body.pointer("/query/pages").and_then(Value::as_object){
-            for (id,item) in pages{
+            for (rank,(id,item)) in pages.iter().enumerate(){
                 let info=item.pointer("/imageinfo/0").unwrap_or(&Value::Null);
                 let url=info.get("url").and_then(Value::as_str).unwrap_or("");
                 if url.is_empty(){continue;}
@@ -206,7 +231,7 @@ impl MediaClient {
                 out.push(MediaAsset{source:"commons".into(),id:id.clone(),title:item.get("title").and_then(Value::as_str).unwrap_or(&r.query).into(),
                     url:url.into(),preview:info.get("thumburl").and_then(Value::as_str).unwrap_or(url).into(),
                     width:info.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,height:info.get("height").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    duration:None,attribution:attribution.chars().take(300).collect()});
+                    duration:None,attribution:attribution.chars().take(300).collect(),rank,text:item.get("title").and_then(Value::as_str).unwrap_or("").to_owned()});
             }
         }
         Ok(out)
