@@ -179,8 +179,8 @@ impl GenerationEngine {
                                             Ok((score,rubric,_issues))=>{
                                                 rewrite_score=Some(score);rewrite_rubric=rubric;
                                                 if draft_score.is_none_or(|old|score>=old){
-                                                    candidate.extra.insert("score".into(),json!(score));
-                                                    candidate.extra.insert("rubric".into(),rewrite_rubric.clone());
+                                                    candidate.score=Some(score);
+                                                    candidate.rubric=rewrite_rubric.as_object().cloned().unwrap_or_default();
                                                     script=candidate;rewrite_kept=true;
                                                 }
                                             }
