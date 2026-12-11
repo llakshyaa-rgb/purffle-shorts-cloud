@@ -74,7 +74,7 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
  let presentation=media_terms("beautiful amazing surprising photo picture photograph image images illustration video clip");
  let subject=want.difference(&presentation).cloned().collect::<std::collections::HashSet<_>>();
  if subject.is_empty(){return 0.0;}
- let searchable=item.text.clone();
+ let searchable=format!("{} {} {}",item.text,item.description,item.categories);
  if item.source!="commons"&&searchable.trim().is_empty(){return 0.5;}
  if item.source=="commons"{
   let filename=media_terms(&item.title);
@@ -103,7 +103,7 @@ fn media_score(item:&MediaAsset,request:&MediaSearch)->f64{
  let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
  let mut score=4.0*relevance+2.0/(1.0+0.25*item.rank as f64);
  if shape==request.orientation||(request.orientation=="square"&&item.width>0&&item.height>0){score+=2.5;}
- if request.kind!="photo"{let duration=item.duration.unwrap_or(0.0);let need=request.need_seconds.max(0.0);if need>0.0{score+=if duration>=need{2.0}else if duration>=need*0.6{1.0}else{0.0};}}
+ if request.kind!="photo"&&item.duration.is_some(){let duration=item.duration.unwrap_or(0.0);let need=request.need_seconds.max(0.0);if need>0.0{score+=if duration>=need{2.0}else if duration>=need*0.6{1.0}else{0.0};}}
  if item.width.min(item.height)>=1080{score+=1.0;}
  score
 }
@@ -140,8 +140,26 @@ impl MediaClient {
         let mut out=Vec::new();
         let allow=if request.sources.is_empty(){vec!["commons".to_owned(),"pixabay".to_owned(),"pexels".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
-        if allow.iter().any(|v|v=="pixabay"||v=="pixabay-photos"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
-        if allow.iter().any(|v|v=="pexels"||v=="pexels-photos"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
+        if allow.iter().any(|v|v=="pixabay"||v=="pixabay-photos"){
+            if let Some(key)=&self.pixabay{
+                let mut found=self.pixabay_search(&request,key,limit).await.unwrap_or_default();
+                if found.is_empty()&&request.kind!="photo"&&allow.iter().any(|v|v=="pixabay"){
+                    let mut photos=request.clone();photos.kind="photo".into();
+                    found=self.pixabay_search(&photos,key,limit).await.unwrap_or_default();
+                }
+                out.extend(found);
+            }
+        }
+        if allow.iter().any(|v|v=="pexels"||v=="pexels-photos"){
+            if let Some(key)=&self.pexels{
+                let mut found=self.pexels_search(&request,key,limit).await.unwrap_or_default();
+                if found.is_empty()&&request.kind!="photo"&&allow.iter().any(|v|v=="pexels"){
+                    let mut photos=request.clone();photos.kind="photo".into();
+                    found=self.pexels_search(&photos,key,limit).await.unwrap_or_default();
+                }
+                out.extend(found);
+            }
+        }
         // Expand only when the exact query produced no candidates; retain its subject nouns.
         if out.is_empty(){
             for variant in query_variants(&request.query){
@@ -202,7 +220,7 @@ impl MediaClient {
                 let slug=item.get("url").and_then(Value::as_str).map(media_url_slug).unwrap_or_default();
                 let tags=item.get("tags").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default();
                 let searchable=format!("{slug} {alt} {tags}");
-                out.push(MediaAsset{source:"pexels".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
+                out.push(MediaAsset{source:if r.kind=="photo"{"pexels-photo"}else{"pexels"}.into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:if alt.is_empty(){r.query.clone()}else{alt.into()},preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
                     url,width,height,duration:item.get("duration").and_then(Value::as_f64),
                     attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:searchable,description:String::new(),categories:String::new()});
@@ -230,7 +248,7 @@ impl MediaClient {
                 (v.and_then(|x|x.get("url")).and_then(Value::as_str),v.and_then(|x|x.get("width")).and_then(Value::as_u64),v.and_then(|x|x.get("height")).and_then(Value::as_u64),v.and_then(|x|x.get("thumbnail")).and_then(Value::as_str))
             };
             if let Some(url)=url{
-                out.push(MediaAsset{source:"pixabay".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
+                out.push(MediaAsset{source:if r.kind=="photo"{"pixabay-photo"}else{"pixabay"}.into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:item.get("tags").and_then(Value::as_str).unwrap_or(&r.query).into(),url:url.into(),preview:preview.unwrap_or("").into(),
                     width:width.unwrap_or(0) as u32,height:height.unwrap_or(0) as u32,duration:item.get("duration").and_then(Value::as_f64),
                     attribution:format!("Pixabay: {}",item.get("user").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("tags").and_then(Value::as_str).unwrap_or("").to_owned(),description:String::new(),categories:String::new()});
@@ -253,8 +271,7 @@ impl MediaClient {
                 let meta=info.get("extmetadata").unwrap_or(&Value::Null);
                 if !commons_license_allowed(meta){continue;}
                 let mime=info.get("mime").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-                if r.kind=="photo"&&!["image/jpeg","image/png"].contains(&mime.as_str()){continue;}
-                if r.kind!="photo"&&!["video/webm","video/ogg","video/mp4"].contains(&mime.as_str()){continue;}
+                if !["image/jpeg","image/png","video/webm","video/ogg","video/mp4"].contains(&mime.as_str()){continue;}
                 let page_title=item.get("title").and_then(Value::as_str).unwrap_or(&r.query);
                 let filename=page_title.strip_prefix("File:").unwrap_or(page_title).replace('_'," ");
                 let categories=item.get("categories").and_then(Value::as_array).map(|a|a.iter().filter_map(|v|v.get("title").and_then(Value::as_str)).map(|v|v.strip_prefix("Category:").unwrap_or(v)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
@@ -317,6 +334,16 @@ mod tests{
   let terms=media_terms("Octopuses are swimming through cities");
   assert!(terms.contains("octopus"));assert!(terms.contains("swim"));assert!(terms.contains("city"));
   assert!(!media_terms("how to show the image").contains("show"));
+ }
+ #[test]fn photo_fallback_is_not_penalized_for_missing_duration(){
+  let request=MediaSearch{query:"octopus".into(),kind:"video".into(),orientation:"portrait".into(),limit:10,need_seconds:20.0,prefer_4k:false,sources:vec![]};
+  let item=MediaAsset{source:"pexels-photo".into(),id:"1".into(),title:"Octopus".into(),url:"https://example.com/a.jpg".into(),preview:String::new(),width:1080,height:1920,duration:None,attribution:String::new(),rank:0,text:"octopus".into(),description:String::new(),categories:String::new()};
+  assert!(media_score(&item,&request)>8.0);
+ }
+ #[test]fn noncommons_relevance_uses_description_and_categories(){
+  let mut item=MediaAsset{source:"pexels".into(),id:"1".into(),title:"".into(),url:"https://example.com/a.mp4".into(),preview:String::new(),width:1080,height:1920,duration:Some(20.0),attribution:String::new(),rank:0,text:String::new(),description:"octopus underwater".into(),categories:String::new()};
+  assert!(media_relevance(&item,"octopus underwater")>0.9);
+  item.description.clear();item.categories.clear();assert_eq!(media_relevance(&item,"octopus underwater"),0.5);
  }
  #[test]fn media_score_uses_python_relevance_rank_shape_and_duration(){
   let request=MediaSearch{query:"octopus swimming".into(),kind:"video".into(),orientation:"portrait".into(),limit:10,need_seconds:10.0,prefer_4k:false,sources:vec![]};
