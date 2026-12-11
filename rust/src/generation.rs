@@ -323,6 +323,42 @@ impl GenerationEngine {
         Ok((score,rubric,issues))
     }
 
+    /// Rewrite a generated script against the actual synthesized voice duration.
+    /// Scene count is fixed so the already-selected visual storyboard remains aligned.
+    pub async fn fit_measured_runtime(&self,script:&ScriptDocument,target_seconds:u32,measured_seconds:f64)->Result<ScriptDocument>{
+        anyhow::ensure!(measured_seconds.is_finite()&&measured_seconds>0.0,"measured voice duration is invalid");
+        let provider=providers::resolve_provider(&self.config)?;
+        let mut provider_config=(*self.config).clone();
+        let current=script.narration_text();
+        let language=script.language.split('-').next().unwrap_or("en");
+        let count=if ["ja","zh","ko","th"].contains(&language){current.chars().filter(|c|c.is_alphanumeric()).count()}else{current.split_whitespace().count()};
+        anyhow::ensure!(count>0,"script contains no spoken words");
+        let target=((count as f64/measured_seconds)*(target_seconds.saturating_sub(1).max(1) as f64)).round().max(12.0) as usize;
+        let system=if script.style=="longform"{
+            "You are a precise long-form documentary editor. Return ONLY a complete JSON script object. Rewrite the supplied horizontal episode to the requested measured spoken runtime. Preserve its thesis, factual accuracy, examples, chapter progression, character identities and satisfying conclusion. Keep exactly the same number of scenes so the visual storyboard remains aligned. Expand or condense with useful substance; never pad, repeat or summarize away the episode. Maintain approximately the same visual beat boundaries."
+        }else{
+            "You are a precise spoken-video script editor. Return ONLY a complete JSON script object. Rewrite the supplied script to the requested measured spoken runtime. Preserve topic, selected format, premise, factual accuracy, plot logic, characters and satisfying ending. Keep exactly the same number of scenes so the visual storyboard remains aligned. Never pad, repeat or add filler; keep dialogue natural."
+        };
+        let messages=[
+            ChatMessage{role:"system".into(),content:system.into()},
+            ChatMessage{role:"user".into(),content:format!(
+                "Target spoken units: about {target}. Current measured voice duration: {measured_seconds:.2}s. Requested video duration: {target_seconds}s. Current spoken units: {count}. Language: {}. Style: {}. Keep exactly {} scenes. Script:\n{}",
+                script.language,script.style,script.scenes.len(),serde_json::to_string(script)?
+            )}
+        ];
+        let raw=self.llm.complete_with_fallback(&provider_config,&provider,&messages,0.35,9000).await?;
+        let cleaned=strip_fence(&raw);
+        let value=serde_json::from_str::<Value>(&cleaned).context("runtime correction returned invalid JSON")?;
+        let mut candidate=ScriptDocument::from_json(&value.to_string())?;
+        candidate.normalize(&script.topic,&script.style,&script.language,target_seconds)?;
+        anyhow::ensure!(candidate.scenes.len()==script.scenes.len(),"runtime correction changed the scene count; visual storyboard retained");
+        let spoken=candidate.narration_text();
+        let candidate_count=if ["ja","zh","ko","th"].contains(&language){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
+        anyhow::ensure!(candidate_count as f64>=target as f64*0.75&&candidate_count as f64<=target as f64*1.25,
+            "runtime correction returned {candidate_count} spoken units for a {target}-unit target");
+        Ok(candidate)
+    }
+
     pub async fn prepare_project(&self,script:ScriptDocument,generate_visuals:bool)->Result<GeneratedProject>{
         self.prepare_project_with_options(script,generate_visuals,&[],&[],false).await
     }
