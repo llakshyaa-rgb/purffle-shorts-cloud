@@ -182,3 +182,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - When word timings are available, clip records now derive a readable title from the first spoken sentence (dropping leading fillers), a description fallback, searchable tags, a short hook and Shorts hashtags instead of always using a generic “Clip N — source” title.
+
+
+- YouTube quota failures (quotaExceeded / uploadLimitExceeded) now enter the queued state rather than becoming permanent failures. The quota window is calculated at Pacific midnight, the retry timestamp is persisted, and the background scheduler resumes approved queued uploads after the next Pacific reset; successful retry clears the pending marker. Cross-posting is not duplicated while the YouTube upload is quota-blocked.
