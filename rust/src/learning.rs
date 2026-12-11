@@ -94,8 +94,8 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let mature=uploaded.iter().filter(|r|is_mature(r,&now)).collect::<Vec<_>>();
  let scored=mature.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
- let score_views=spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>());
- let score_retention=spearman(&retention.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&retention.iter().map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>());
+ let score_views=if scored.len()>=5{spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>())}else{None};
+ let score_retention=if retention.len()>=5{spearman(&retention.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&retention.iter().map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>())}else{None};
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
  for r in &mature{
   styles.entry(if text(r,"style").is_empty(){"other".into()}else{text(r,"style")}).or_default().push(r);
