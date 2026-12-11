@@ -1235,7 +1235,7 @@ async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum:
   for reserved in state.history.scheduled_times().unwrap_or_default(){
    if let Ok(dt)=chrono::DateTime::parse_from_rfc3339(&reserved){
     let dt=dt.with_timezone(&chrono::Utc);
-    if dt.timestamp()==parsed.timestamp()&&current.map(|v|v.timestamp())!=Some(dt.timestamp()){
+    if dt.timestamp()==parsed.timestamp()&&current.as_ref().map(|v|v.timestamp())!=Some(dt.timestamp()){
      return Err((StatusCode::CONFLICT,Json(json!({"error":"Another video already reserves that publish time. Choose a different slot."}))));
     }
    }
