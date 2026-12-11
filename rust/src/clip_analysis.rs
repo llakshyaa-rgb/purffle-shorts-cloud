@@ -373,32 +373,39 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
   .args(["-vf",&format!("fps={:.6},scale=320:180:flags=area",1.0/interval),"-frames:v",&max_samples.to_string(),"-q:v","7"])
   .arg(&pattern).output().await?;
  if !extracted.status.success(){return Ok(result);}
- let py=r#"import cv2,json,os,sys,subprocess,glob
+ let py=r#"import json,os,sys,subprocess,glob
+try:
+ import cv2
+except Exception:
+ cv2=None
 folder,interval,duration=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
 out={"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"face_track_spans":[],"frame_signals":[]}
-try:
- face=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
- eye=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_eye_tree_eyeglasses.xml")
- if face.empty(): face=None
- if eye.empty(): eye=None
-except Exception: face=eye=None
+face=eye=None
+if cv2 is not None:
+ try:
+  face=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
+  eye=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_eye_tree_eyeglasses.xml")
+  if face.empty(): face=None
+  if eye.empty(): eye=None
+ except Exception: face=eye=None
 tracks=[]
 for index,path in enumerate(sorted(glob.glob(os.path.join(folder,"context-*.jpg")))):
- frame=cv2.imread(path)
- if frame is None: continue
- gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
- faces=face.detectMultiScale(gray,scaleFactor=1.12,minNeighbors=4,minSize=(22,22)) if face is not None else []
- has_face=len(faces)>0
- has_eye=False
- if has_face:
-  out["face_frames"]+=1
-  for x,y,w,h in faces[:5]:
-   centre=((x+w/2)/max(1,frame.shape[1]),(y+h/2)/max(1,frame.shape[0]))
-   match=next((t for t in tracks if index*interval-t["last"]<=5.0 and ((t["centre"][0]-centre[0])**2+(t["centre"][1]-centre[1])**2)**0.5<0.22),None)
-   if match is None: tracks.append({"first":index*interval,"last":index*interval,"centre":centre,"hits":1})
-   else: match["last"]=index*interval;match["centre"]=centre;match["hits"]+=1
-   if eye is not None and len(eye.detectMultiScale(gray[y:y+h,x:x+w],scaleFactor=1.1,minNeighbors=3,minSize=(5,5)))>=1: has_eye=True;out["eye_frames"]+=1
- animation_like=cv2.Canny(gray,80,160).mean()/255.0>0.16 and cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)[:,:,1].mean()/255.0>0.42
+ has_face=False;has_eye=False;animation_like=False
+ if cv2 is not None:
+  frame=cv2.imread(path)
+  if frame is not None:
+   gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+   faces=face.detectMultiScale(gray,scaleFactor=1.12,minNeighbors=4,minSize=(22,22)) if face is not None else []
+   has_face=len(faces)>0
+   if has_face:
+    out["face_frames"]+=1
+    for x,y,w,h in faces[:5]:
+     centre=((x+w/2)/max(1,frame.shape[1]),(y+h/2)/max(1,frame.shape[0]))
+     match=next((t for t in tracks if index*interval-t["last"]<=5.0 and ((t["centre"][0]-centre[0])**2+(t["centre"][1]-centre[1])**2)**0.5<0.22),None)
+     if match is None: tracks.append({"first":index*interval,"last":index*interval,"centre":centre,"hits":1})
+     else: match["last"]=index*interval;match["centre"]=centre;match["hits"]+=1
+     if eye is not None and len(eye.detectMultiScale(gray[y:y+h,x:x+w],scaleFactor=1.1,minNeighbors=3,minSize=(5,5)))>=1: has_eye=True;out["eye_frames"]+=1
+   animation_like=cv2.Canny(gray,80,160).mean()/255.0>0.16 and cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)[:,:,1].mean()/255.0>0.42
  if animation_like: out["animation_like_frames"]+=1
  has_ocr=False
  if index%3==0:
