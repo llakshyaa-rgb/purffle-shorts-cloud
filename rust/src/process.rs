@@ -164,13 +164,16 @@ pub fn loudnorm_report(stderr:&str)->Option<Value>{
     let end=stderr.rfind('}')?;let start=stderr[..end].rfind('{')?;
     serde_json::from_str(&stderr[start..=end]).ok()
 }
-pub async fn loudness(path:&Path)->Option<f64>{
+pub async fn measure_loudness(path:&Path,filters:&str)->Option<f64>{
     let ff=ffmpeg_bin().ok()?;
-    let out=run(ff.to_string_lossy().as_ref(),["-hide_banner","-loglevel","info","-i",path.to_string_lossy().as_ref(),"-vn","-af","loudnorm=print_format=json","-f","null","-"],None,180).await.ok()?;
+    let chain=if filters.trim().is_empty(){ "aformat=channel_layouts=stereo,loudnorm=print_format=json".to_owned() }
+        else{format!("aformat=channel_layouts=stereo,{},loudnorm=print_format=json",filters.trim().trim_matches(','))};
+    let out=run(ff.to_string_lossy().as_ref(),["-hide_banner","-loglevel","info","-i",path.to_string_lossy().as_ref(),"-vn","-af",chain.as_str(),"-f","null","-"],None,180).await.ok()?;
     let report=loudnorm_report(&String::from_utf8_lossy(&out.stderr))?;
     let value=report.get("input_i")?.as_str()?.parse::<f64>().ok()?;
     (value>-70.0).then_some(value)
 }
+pub async fn loudness(path:&Path)->Option<f64>{measure_loudness(path,"").await}
 #[derive(Debug,Clone,Default,PartialEq)]
 pub struct MediaProbe{pub duration:f64,pub width:u32,pub height:u32,pub has_audio:bool,pub has_video:bool}
 pub async fn probe(path:&Path)->Result<MediaProbe>{
