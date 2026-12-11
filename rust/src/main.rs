@@ -318,12 +318,23 @@ async fn main() -> Result<()> {
             let rows = db.recent(limit.clamp(1, 1000))?;
             if as_json { print_json(&json!(rows), false)?; }
             else {
-                println!("Recent videos ({})", rows.len());
-                for row in rows {
-                    println!("#{:<5} {:<12} {}",
-                        row["id"].as_i64().unwrap_or_default(),
-                        row["status"].as_str().unwrap_or("unknown"),
-                        row["title"].as_str().or(row["subject"].as_str()).unwrap_or("(untitled)"));
+                if rows.is_empty() { println!("No videos yet."); }
+                else {
+                    println!("{:>4}  {:19}  {:9}  TITLE", "ID", "CREATED", "STATUS");
+                    for row in &rows {
+                        let created=row["created_at"].as_str().unwrap_or("").chars().take(19).collect::<String>();
+                        let title=row["title"].as_str().or(row["subject"].as_str()).unwrap_or("(untitled)");
+                        let link=row["youtube_id"].as_str().filter(|v|!v.is_empty())
+                            .map(|id|format!("  https://youtube.com/shorts/{id}")).unwrap_or_default();
+                        println!("{:>4}  {:19}  {:9}  {}{}",row["id"].as_i64().unwrap_or_default(),
+                            created,row["status"].as_str().unwrap_or("unknown"),title,link);
+                    }
+                    let stats=db.stats()?;
+                    if !stats.is_empty() {
+                        let summary=stats.iter().map(|(key,value)|format!("{key}: {}",value.as_i64().unwrap_or_default()))
+                            .collect::<Vec<_>>().join(", ");
+                        println!("\n{summary}");
+                    }
                 }
             }
         }
