@@ -26,6 +26,21 @@ pub struct EngineConfig {
 impl EngineConfig {
     pub fn from_env() -> Result<Self> {
         let mut settings = defaults();
+        // Match Python's eager numeric validation: invalid .env values should fail
+        // once at startup instead of silently reverting to a default mid-job.
+        let numeric:&[(&str,&[&str])]=&[
+            ("TARGET_SECONDS",&[]),("LLM_TEMPERATURE",&[]),("SCRIPT_REVIEW_ROUNDS",&[]),("SCRIPT_TARGET_SCORE",&[]),
+            ("FPS",&["SHORTS_FPS"]),("CRF",&[]),("TRANSITION_SECONDS",&[]),("MAX_SHOT_SECONDS",&[]),
+            ("CLIP_MAX_PAUSE",&[]),("CAPTION_FONTSIZE",&["SHORTS_CAPTION_FONTSIZE"]),("CAPTION_MAX_WORDS",&[]),
+            ("MUSIC_VOLUME",&["SHORTS_MUSIC_VOLUME"]),("LOUDNESS_LUFS",&[]),("SFX_VOLUME",&[]),
+            ("YT_DAILY_LIMIT",&[]),("BATCH_SIZE",&["SHORTS_BATCH_SIZE"]),("BATCH_DELAY",&["SHORTS_BATCH_DELAY"]),("WORKERS",&[])
+        ];
+        for (key,aliases) in numeric{
+            if let Some(raw)=first_env(key,aliases){
+                let parsed=raw.parse::<f64>().with_context(||format!("{key}={raw:?} is not a valid number"))?;
+                anyhow::ensure!(parsed.is_finite(),"{key}={raw:?} must be finite");
+            }
+        }
         // Canonical environment names and legacy aliases are intentionally
         // explicit: a typo must not silently alter a different setting.
         let aliases: &[(&str, &[&str])] = &[
@@ -267,7 +282,9 @@ fn list_setting(m:&BTreeMap<String,Value>,key:&str)->Vec<String> {
 }
 fn number_setting<T:std::str::FromStr+Copy>(m:&BTreeMap<String,Value>,key:&str,default:T)->T {
     m.get(key).and_then(Value::as_i64).and_then(|n|n.to_string().parse().ok())
-        .or_else(||m.get(key).and_then(Value::as_f64).and_then(|n|n.to_string().parse().ok())).unwrap_or(default)
+        .or_else(||m.get(key).and_then(Value::as_f64).and_then(|n|n.to_string().parse().ok())
+            .or_else(||m.get(key).and_then(Value::as_f64).and_then(|n|n.trunc().to_string().parse().ok())))
+        .unwrap_or(default)
 }
 fn env_number<T:std::str::FromStr+Copy>(key:&str,default:T)->Result<T> where T::Err:std::fmt::Display {
     match env::var(key) { Ok(v)=>v.parse().map_err(|e|anyhow::anyhow!("{key} must be a valid number: {e}")),Err(_)=>Ok(default) }
@@ -290,6 +307,10 @@ pub fn parse_resolution(value:&str)->(u32,u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn integer_settings_truncate_decimal_env_values(){
+        let mut map=defaults();map.insert("FPS".into(),json!(29.9));
+        assert_eq!(number_setting(&map,"FPS",30u32),29);
+    }
     #[test] fn language_codes_match_python_localization_filter(){
         assert!(valid_language_code("en"));
         assert!(valid_language_code("zh-Hant"));
