@@ -517,11 +517,11 @@ impl GenerationEngine {
                     let shot_prompt=format!("{base_prompt}\n\nAdditional shot {}/{}: {}. Use a clearly different camera angle, framing or action from the previous shot while preserving the same subject, character identity, art direction and visual continuity. Do not repeat the previous composition.",part+1,parts,query);
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
-                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
+                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
                     let visual=if character_film&&scene_sources.is_empty(){
                         Err(anyhow::anyhow!("Character Film requires a configured AI image provider for every shot"))
                     }else if offline{
-                        self.generate_offline_visual(&shot_prompt,index+1).await
+                        self.generate_offline_visual(&shot_prompt,index+1+part*1000).await
                     }else if local_assets&&local_first{
                         match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await.map_err(|remote_error|anyhow::anyhow!("local shot artwork failed ({local_error:#}); remote shot failed ({remote_error:#})"))}
                     }else if local_requested{
@@ -536,7 +536,7 @@ impl GenerationEngine {
                     }else if local_assets&&!character_film{
                         match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await.map_err(|local_error|anyhow::anyhow!("remote shot failed ({remote_error:#}); local artwork failed ({local_error:#})"))}
                     }else{remote().await};
-                    match visual{Ok(mut asset)=>{asset.part=part;visuals.push(asset);},Err(error)=>warnings.push(format!("Scene {} shot {} visual: {error:#}",index+1,part+1))}
+                    match visual{Ok(mut asset)=>{asset.scene=index+1;asset.part=part;visuals.push(asset);},Err(error)=>warnings.push(format!("Scene {} shot {} visual: {error:#}",index+1,part+1))}
                 }
             }
         }
