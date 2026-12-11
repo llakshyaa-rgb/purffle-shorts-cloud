@@ -17,7 +17,7 @@ fn caption(row:&Value,platform:&str)->String{
  let description=description_re.replace_all(description_raw,"$1").trim().to_owned();
  let full=if description.is_empty(){title}else{format!("{}\n\n{}",title,description)};
  let max=cap(platform);if full.chars().count()<=max{return full;}
- let mut cut=full.chars().take(max.saturating_sub(1)).collect::<String>();if let Some(i)=cut.rfind(' '){cut.truncate(i);}cut.push('…');cut
+ let mut cut=full.chars().take(max.saturating_sub(1)).collect::<String>();if let Some(i)=cut.rfind(' '){cut.truncate(i);}while cut.ends_with([' ', ',', '.', ';', ':']){cut.pop();}cut.push('…');cut
 }
 fn auth(key:&str)->HeaderValue{HeaderValue::from_str(&format!("Apikey {key}")).unwrap_or(HeaderValue::from_static("Apikey"))}
 pub async fn publish(config:&crate::config::EngineConfig,row:&Value)->Value{
