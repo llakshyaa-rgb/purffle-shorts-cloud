@@ -1167,40 +1167,47 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
 }
 
 async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(3,30) as usize;
+ let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(1,50) as usize;
  let niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).collect::<Vec<_>>()).unwrap_or_default();
- let niche=if niches.is_empty(){body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned()}else{niches.join(", ")};
+ let niche=if niches.is_empty(){body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned()}else{niches.join("; ")};
  let (id,token)=state.jobs.create_with_input("plan",&format!("Plan {count} ideas"),body.clone());
- let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let history=state.history.clone();
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
-  let permit=tokio::select!{
-   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
-   p=slots.acquire()=>p,
-  };
+  let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},p=slots.acquire()=>p};
   let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
-  jobs.update(id,"running",10,"research","Generating a varied idea slate");
+  jobs.update(id,"running",8,"research","Collecting existing topics and preparing a non-repeating idea slate");
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-  let niche_text=if niche.is_empty(){"the configured channel niches".to_owned()}else{niche};
-  let prompt=format!("Create {count} distinct, highly clickable video concepts about {niche_text}. Make every scene a separate standalone idea with a one-sentence premise in narration and a concise searchable subject in search_query. Avoid duplicates and generic topics. Return at least {count} scenes.");
-  let request=GenerateRequest{prompt,style:"auto".into(),language:"en".into(),target_seconds:Some((count as u32*12).clamp(60,360)),generate_visuals:false,avoid_media_ids:Vec::new(),offline_demo:false,skip_review:false,provider_override:None,model_override:None,visual_sources:Vec::new()};
-  let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=engine.generate(request)=>result};
-  match generated{
-   Ok(project)=>{
-    let mut added=0usize;
-    for scene in project.script.scenes.iter().take(count){
-     if token.is_cancelled(){break;}
-     let subject=if !scene.search_query.trim().is_empty(){scene.search_query.trim()}else{scene.narration.trim()};
-     if subject.is_empty(){continue;}
-     if !history.topic_used(subject).unwrap_or(false)&&history.mark_topic_used(subject).unwrap_or(false)&&history.add_idea(subject,&project.script.style,&scene.narration).is_ok(){added+=1;}
-    }
-    jobs.finish(id,json!({"ideas":added,"title":project.script.title}));
-   },
-   Err(e)=>jobs.fail(id,format!("Idea planning failed: {e:#}"))
+  let mut avoid=history.recent_titles(60).unwrap_or_default();
+  avoid.extend(history.ideas("pending",10000).unwrap_or_default().into_iter().map(|i|i.subject));
+  let mut seen=avoid.iter().map(|v|v.trim().to_lowercase()).collect::<std::collections::HashSet<_>>();
+  let niche_text=if niche.is_empty(){let configured=config.list("NICHES");if configured.is_empty(){"interesting science, true stories, mysteries and surprising real-world topics".to_owned()}else{configured.join("; ")}}else{niche};
+  let avoid_text=avoid.iter().take(80).map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n");
+  let styles=["facts","gaming","story","listicle","myth","quiz","motivational","news","explainer","dialogue","chat","reddit","mystery","comedy","whatif","adventure"];
+  let style_text=styles.join(", ");
+  let prompt=format!("Plan exactly {count} distinct YouTube Shorts ideas for these channel niches: {niche_text}.\nAudience: {}. Write idea subjects and angles in English.\nEach idea must be a specific, surprising, searchable topic, not a broad theme. Return fields subject, style and angle. Choose the best-fitting style from: {style_text}. Mix styles; use no style more than {} times unless count is small. The angle is one sentence describing the hook or twist.\nIdeas must be truthful and checkable: real events, science, places and people for factual styles. No miracle health, diet or money claims, conspiracies, or invented facts. Fictional chat/Reddit/story ideas must be clearly fictional.\nNever repeat or closely paraphrase these previously made or pending topics:\n{}\nReturn ONLY valid JSON in the form {{\"ideas\":[{{\"subject\":\"...\",\"style\":\"...\",\"angle\":\"...\"}}]}}. Return at least {count} candidates so duplicates can be discarded.",config.string("AUDIENCE").unwrap_or("general audience"),(count/3).max(2),if avoid_text.is_empty(){"(none)"}else{&avoid_text});
+  let provider=match providers::resolve_provider(&config){Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Idea planning needs a configured LLM provider: {e:#}"));return;}};
+  let llm=match ProviderClient::new(config.http_timeout(),8){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Could not initialize planning client: {e:#}"));return;}};
+  let messages=[ChatMessage{role:"system".into(),content:"You are a careful YouTube content strategist. Output one valid JSON object only; do not use markdown fences.".into()},ChatMessage{role:"user".into(),content:prompt}];
+  let raw=tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},r=llm.complete_with_fallback(&config,&provider,&messages,0.65,6000)=>r};
+  let raw=match raw{Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Idea planning failed: {e:#}"));return;}};
+  let cleaned=raw.trim().trim_start_matches("\x60\x60\x60json").trim_start_matches("\x60\x60\x60").trim_end_matches("\x60\x60\x60").trim();
+  let data=match serde_json::from_str::<Value>(cleaned){Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Planner returned invalid JSON: {e}"));return;}};
+  let candidates=match data.get("ideas").and_then(Value::as_array){Some(v)=>v,None=>{jobs.fail(id,"Planner response did not contain an ideas array".into());return;}};
+  let mut saved=Vec::new();
+  for idea in candidates{
+   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+   if saved.len()>=count{break;}
+   let subject=idea.get("subject").and_then(Value::as_str).unwrap_or("").trim();
+   if subject.chars().count()<4||subject.chars().count()>300||!seen.insert(subject.to_lowercase()){continue;}
+   let style=idea.get("style").and_then(Value::as_str).filter(|v|styles.contains(v)).unwrap_or("");
+   let angle=idea.get("angle").and_then(Value::as_str).unwrap_or("").trim();
+   let notes=angle.chars().take(500).collect::<String>();
+   match history.add_idea(subject,style,&notes){Ok(idea_id)=>{let _=history.mark_topic_used(subject);saved.push(json!({"id":idea_id,"subject":subject,"style":style,"notes":notes}));},Err(e)=>{jobs.fail(id,format!("Could not save planned idea: {e:#}"));return;}}
   }
+  jobs.finish(id,json!({"ideas":saved.len(),"items":saved,"requested":count,"niches":niche_text}));
  });
  Ok(Json(json!({"job":id})))
 }
-
 async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let approved=body.get("approved").and_then(Value::as_bool).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"approved must be a boolean"}))))?;
  match state.history.get_video(id){
