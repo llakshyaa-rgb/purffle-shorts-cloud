@@ -206,3 +206,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Script normalization now treats an explicitly requested style and language as authoritative (while preserving a validated model-selected style only when the requested style is auto, preventing format drift between explicit Hybrid/Character Film/Long Form), restores Python's two-person dialogue/chat/Reddit cast defaults and Reddit handle prefixes, remaps fantasy speakers to only the actual speaking cast with a closed-cast visual lock, cleans narration/dialogue before TTS, strips non-spoken markup/URLs/hashtags, normalizes one emoji per scene, and merges emphasis/emoji across merged scenes.
+
+
+- Script Doctor's score, rubric and feedback are now stored in the typed script fields rather than duplicated in the flattened extension map, keeping generated JSON schema-stable across save/reload and translation.
