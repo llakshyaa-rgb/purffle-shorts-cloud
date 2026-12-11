@@ -47,6 +47,7 @@ pub struct RenderRequest {
     #[serde(default="default_caption_emphasis")] pub caption_emphasis:bool,
     #[serde(default)] pub caption_emphasis_words:Vec<String>,
     #[serde(default)] pub script_style:String,
+    #[serde(default)] pub narrator_topic:Option<String>,
     #[serde(default)] pub music_path:Option<String>,
     #[serde(default)] pub music_volume:f32,
     #[serde(default)] pub sfx_path:Option<String>,
@@ -175,17 +176,42 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
   let duration=1.6_f64.min(total*0.16);let start=(total-duration).max(0.0);
   request.overlays.push(RenderOverlay{kind:"callout".into(),text:request.end_cta.clone(),secondary:String::new(),body:String::new(),start,duration,position:"top".into(),accent:String::new(),animation:"fade".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
  }
+ // Port the Python narrator's sparse recurring mascot and topic callouts. The
+ // transparent sprites are local Pillow assets, never a generated/paid image.
+ if let Some(topic)=request.narrator_topic.clone().filter(|v|!v.trim().is_empty()){
+  let windows=[
+   (0.8_f64,(total.min(3.4)),"observe","right"),
+   ((total*0.19).max(0.0),(total.min(total*0.19+2.2)),"point","left"),
+   ((total*0.39).max(0.0),(total.min(total*0.39+1.8)),"startled","right"),
+   ((total*0.61).max(0.0),(total.min(total*0.61+2.6)),"explain","left"),
+   ((total*0.83).max(0.0),(total.min(total*0.83+1.8)),"observe","right"),
+  ];
+  for (start,end,pose,side) in windows{
+   if end-start>=0.45{
+    request.overlays.push(RenderOverlay{kind:"mascot".into(),text:String::new(),secondary:pose.into(),body:String::new(),start,duration:end-start,position:side.into(),accent:String::new(),animation:"fade".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
+   }
+  }
+  if total>8.0{
+   let label=topic.split_whitespace().take(5).collect::<Vec<_>>().join(" ").chars().take(48).collect::<String>();
+   for start in [(total*0.32).max(2.8),(total*0.70).max(4.5)]{
+    let end=(start+1.65).min(total);
+    if end-start>=0.45{
+     request.overlays.push(RenderOverlay{kind:"narrator_callout".into(),text:label.clone(),secondary:String::new(),body:String::new(),start,duration:end-start,position:if start<total*0.5{"left"}else{"right"}.into(),accent:String::new(),animation:"fade".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
+    }
+   }
+  }
+ }
  #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
  let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
  let mut caption_asset:Option<PillowAsset>=None;
- if !request.caption_words.is_empty()||request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge"|"hook"|"callout"|"watermark")){
+ if !request.caption_words.is_empty()||request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge"|"hook"|"callout"|"watermark"|"mascot"|"narrator_callout")){
   let asset_dir=std::env::current_dir()?.join(output.parent().unwrap_or_else(||Path::new(".")).join(format!(".purffle-overlays-{}",std::process::id())));
   let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":&request.overlays,
    "caption_words":&request.caption_words,"caption_style":request.caption_style,"caption_position":request.caption_position,
    "caption_font":request.caption_font,"caption_fontsize":request.caption_fontsize,"caption_max_words":request.caption_max_words,
    "caption_uppercase":request.caption_uppercase,"caption_emphasis":request.caption_emphasis,
    "caption_emphasis_words":&request.caption_emphasis_words,"script_style":request.script_style,"fps":request.fps,
-   "chat_timeline":request.overlays.iter().any(|o|o.kind.eq_ignore_ascii_case("chat"))});
+   "chat_timeline":request.overlays.iter().any(|o|o.kind.eq_ignore_ascii_case("chat")),"narrator_topic":request.narrator_topic});
   let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
   let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
   if helper.is_file(){
