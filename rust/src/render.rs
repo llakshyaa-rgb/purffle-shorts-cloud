@@ -67,6 +67,7 @@ pub struct RenderRequest {
     #[serde(default="default_voice_volume")] pub voice_volume:f32,
     #[serde(default="default_voice_enhance")] pub voice_enhance:bool,
     #[serde(default)] pub music_ducking:bool,
+    #[serde(default="default_loudness_lufs")] pub loudness_lufs:f32,
     #[serde(default)] pub overlays:Vec<RenderOverlay>,
     #[serde(default)] pub background_path:Option<String>,
     #[serde(default)] pub background_layout:String,
@@ -75,7 +76,7 @@ pub struct RenderRequest {
 }
 fn split_heights(height:u32)->(u32,u32){let top=(height/2/2)*2;(top,height-top)}
 fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"veryfast".into()} fn default_language()->String{"en".into()}
-fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true} fn default_caption_words()->usize{4} fn default_caption_uppercase()->bool{true} fn default_caption_emphasis()->bool{true}
+fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_loudness_lufs()->f32{-14.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true} fn default_caption_words()->usize{4} fn default_caption_uppercase()->bool{true} fn default_caption_emphasis()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n',"\\n")}
@@ -129,6 +130,72 @@ async fn audio_duration(path:&str)->Result<f64>{
  anyhow::ensure!(duration.is_finite()&&duration>0.05,"narration audio has invalid duration");
  Ok(duration)
 }
+async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>{
+ tokio::fs::create_dir_all(work).await?;
+ let mix=work.join("mix.wav");let normalized=work.join("soundtrack.wav");
+ let mut voice_filters=Vec::<String>::new();
+ if request.voice_enhance{
+  for (name,filter) in [("highpass","highpass=f=75"),("deesser","deesser=i=0.35"),("acompressor","acompressor=threshold=0.08:ratio=2.5:attack=8:release=140:makeup=1.6")]{
+   if crate::process::has_filter(name).await.unwrap_or(false){voice_filters.push(filter.into());}
+  }
+ }
+ let voice_chain=voice_filters.join(",");
+ let voice_path=Path::new(&request.audio_path);
+ let mut args=vec!["-i".to_owned(),voice_path.to_string_lossy().into_owned()];
+ let mut graph=Vec::<String>::new();
+ graph.push(format!("[0:a]aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{}{ }apad=whole_dur={total:.3},atrim=0:{total:.3}[v0]",
+  request.voice_volume.clamp(0.1,2.0),
+  if voice_chain.is_empty(){String::new()}else{format!(",{voice_chain}")},
+  ""));
+ let mut beds=Vec::<String>::new();let mut input=1usize;
+ if let Some(music)=request.music_path.as_ref().filter(|p|request.music_volume>0.0&&Path::new(p).is_file()){
+  args.extend(["-stream_loop".into(),"-1".into(),"-i".into(),music.clone()]);
+  let fade_out=(total-1.5).max(0.0);
+  graph.push(format!("[{input}:a]aresample=48000,aformat=channel_layouts=stereo,volume={:.3},afade=t=in:d=0.8,afade=t=out:st={fade_out:.3}:d=1.5,atrim=0:{total:.3}[mus]",request.music_volume.clamp(0.0,1.5)*0.75));
+  if request.music_ducking{
+   graph.push("[v0]asplit=2[voice][sc]".into());
+   graph.push("[mus][sc]sidechaincompress=threshold=0.020:ratio=4:attack=20:release=280:makeup=1[duck]".into());
+   beds.push("duck".into());
+  }else{
+   graph.push("[v0]anull[voice]".into());beds.push("mus".into());
+  }
+  input+=1;
+ }else{graph.push("[v0]anull[voice]".into());}
+ if let Some(effects)=request.sfx_path.as_ref().filter(|p|request.sfx_volume>0.0&&Path::new(p).is_file()){
+  let (voice_loudness,effect_loudness)=tokio::join!(
+   crate::process::measure_loudness(voice_path,&voice_chain),
+   crate::process::measure_loudness(Path::new(effects),"")
+  );
+  let gain=match (voice_loudness,effect_loudness){
+   (Some(voice),Some(effect))=>request.sfx_volume.clamp(0.0,2.0)*10.0_f64.powf((voice-11.0-effect).clamp(-30.0,12.0)/20.0),
+   _=>0.25*request.sfx_volume.clamp(0.0,2.0)
+  };
+  args.extend(["-i".into(),effects.clone()]);
+  graph.push(format!("[{input}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain:.4},apad=whole_dur={total:.3},atrim=0:{total:.3}[fx]"));
+  beds.push("fx".into());
+ }
+ if beds.is_empty(){graph.push("[voice]anull[mix]".into());}
+ else{
+  let inputs=std::iter::once("voice".to_owned()).chain(beds.iter().cloned()).map(|v|format!("[{v}]")).collect::<String>();
+  graph.push(format!("{inputs}amix=inputs={}:duration=first:dropout_transition=0:normalize=0[mix]",1+beds.len()));
+ }
+ let target=format!("I={}:TP=-1.5:LRA=11",request.loudness_lufs.clamp(-30.0,-5.0));
+ graph.push(format!("[mix]asplit=2[keep][probe];[probe]loudnorm={target}:print_format=json[m]"));
+ args.extend(["-filter_complex".into(),graph.join(";"),"-map".into(),"[keep]".into(),"-c:a".into(),"pcm_s16le".into(),mix.to_string_lossy().into_owned(),"-map".into(),"[m]".into(),"-f".into(),"null".into(),"-".into()]);
+ let ffmpeg=crate::process::ffmpeg_bin()?;
+ let first=crate::process::run(ffmpeg.to_string_lossy().as_ref(),args.iter(),None,900).await.context("first-pass audio mix failed")?;
+ let report=crate::process::loudnorm_report(&String::from_utf8_lossy(&first.stderr)).unwrap_or_default();
+ let measured=["input_i","input_tp","input_lra","input_thresh","target_offset"].iter().map(|key|{
+  report.get(*key).and_then(serde_json::Value::as_str).and_then(|v|v.parse::<f64>().ok()).map(|v|(*key,v))
+ }).collect::<Option<std::collections::HashMap<_,_>>>();
+ let Some(measured)=measured.filter(|m|m.get("input_i").is_some_and(|v|*v>-70.0))else{return Ok(mix);};
+ let filter=format!("loudnorm={target}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=true,aresample=48000",
+  measured["input_i"],measured["input_tp"],measured["input_lra"],measured["input_thresh"],measured["target_offset"]);
+ let second=crate::process::run(ffmpeg.to_string_lossy().as_ref(),["-i",mix.to_string_lossy().as_ref(),"-af",filter.as_str(),"-c:a","pcm_s16le",normalized.to_string_lossy().as_ref()],None,600).await.context("second-pass loudness normalization failed")?;
+ let _=second;
+ Ok(normalized)
+}
+
 pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(request.scenes.len()<=300,"render is limited to 300 shots per job");
  anyhow::ensure!(request.width>=144&&request.height>=144&&request.width<=3840&&request.height<=3840,"invalid render dimensions");
