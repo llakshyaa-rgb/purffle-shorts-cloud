@@ -446,26 +446,99 @@ async fn events(State(state):State<AppState>)->Sse<impl futures::Stream<Item=Res
  let stream=rx.filter_map(|item|async move{item.ok().map(|data|Ok(Event::default().event("jobs").data(data)))});
  Sse::new(stream).keep_alive(KeepAlive::default())
 }
+fn python_has_module(module:&str)->bool{
+ for python in ["python3","python"]{
+  if std::process::Command::new(python).args(["-c","import importlib.util,sys;sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)",module]).status().is_ok_and(|s|s.success()){return true;}
+ }
+ false
+}
 async fn doctor(State(state):State<AppState>)->Json<Value>{
- let version=std::process::Command::new("ffmpeg").arg("-version").output().ok();
- let ffmpeg_ok=version.as_ref().is_some_and(|o|o.status.success());
- let ffmpeg_version=version.and_then(|o|String::from_utf8(o.stdout).ok()).and_then(|v|v.lines().next().map(str::to_owned)).unwrap_or_else(||"not found".into());
- let ffprobe_ok=std::process::Command::new("ffprobe").arg("-version").output().is_ok_and(|o|o.status.success());
+ let config=&state.config;let mut checks=Vec::<Value>::new();
+ let mut add=|ok:Option<bool>,label:&str,detail:String|checks.push(json!({"ok":ok,"label":label,"detail":detail}));
+ add(Some(true),"Rust engine",VERSION.to_owned());
+ let ffmpeg=std::process::Command::new(config.string("FFMPEG_BIN").unwrap_or("ffmpeg")).arg("-version").output().ok();
+ let ffmpeg_ok=ffmpeg.as_ref().is_some_and(|o|o.status.success());
+ let ffmpeg_version=ffmpeg.and_then(|o|String::from_utf8(o.stdout).ok()).and_then(|v|v.lines().next().map(str::to_owned)).unwrap_or_else(||"not found".into());
+ add(Some(ffmpeg_ok),"FFmpeg",ffmpeg_version);
+ let filters=std::process::Command::new(config.string("FFMPEG_BIN").unwrap_or("ffmpeg")).arg("-filters").output().ok();
+ let filter_text=filters.as_ref().filter(|o|o.status.success()).map(|o|String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+ for name in ["xfade","sidechaincompress","loudnorm","zoompan"]{
+  let found=filter_text.lines().any(|line|line.split_whitespace().any(|part|part==name));
+  add(Some(found),&format!("FFmpeg filter {name}"),if found{"available".into()}else{"missing — update FFmpeg (6.0+ recommended)".into()});
+ }
+ let ass=filter_text.lines().any(|line|line.split_whitespace().any(|part|part=="ass"));
+ add(if ass{Some(true)}else{None},"libass (complex-script captions)",if ass{"available".into()}else{"not in this FFmpeg build".into()});
+ let ffprobe=std::process::Command::new(config.string("FFPROBE_BIN").unwrap_or("ffprobe")).arg("-version").output().is_ok_and(|o|o.status.success());
+ add(Some(ffprobe),"FFprobe",if ffprobe{"available".into()}else{"not found; clipper cannot inspect source duration".into()});
  let ytdlp=std::process::Command::new("yt-dlp").arg("--version").output().ok();
  let ytdlp_ok=ytdlp.as_ref().is_some_and(|o|o.status.success());
  let ytdlp_version=ytdlp.and_then(|o|String::from_utf8(o.stdout).ok()).unwrap_or_else(||"not installed (direct HTTPS media URLs still work)".into()).trim().to_owned();
- let llm=providers::resolve_provider(&state.config);
- let checks=json!([
-  {"ok":true,"label":"Rust engine","detail":VERSION},
-  {"ok":ffmpeg_ok,"label":"FFmpeg","detail":ffmpeg_version},
-  {"ok":ffprobe_ok,"label":"FFprobe","detail":if ffprobe_ok{"available"}else{"not found; clipper cannot inspect source duration"}},
-  {"ok":ytdlp_ok,"label":"yt-dlp","detail":ytdlp_version},
-  {"ok":llm.is_ok(),"label":"LLM provider","detail":llm.map(|p|format!("{} · {}",p.name,p.model)).unwrap_or_else(|e|format!("{e:#}"))},
-  {"ok":state.config.cloudflare_account_id.is_some()&&state.config.cloudflare_api_token.is_some(),"label":"Cloudflare Images","detail":state.config.cloudflare_image_model},
-  {"ok":std::env::var("PEXELS_API_KEY").is_ok()||std::env::var("PIXABAY_API_KEY").is_ok(),"label":"Stock footage","detail":"Pexels / Pixabay keys are optional; Wikimedia Commons is also searched"}
- ]);
- Json(checks)
+ add(Some(ytdlp_ok),"yt-dlp",ytdlp_version);
+ let llm=providers::resolve_provider(config);
+ let llm_detail=match llm{Ok(p)=>format!("{} · {}",p.name,p.model),Err(e)=>format!("{e:#}")};
+ add(Some(!llm_detail.starts_with("no ")&&!llm_detail.contains("missing")),"LLM provider",llm_detail);
+ let engine=config.string("TTS_ENGINE").unwrap_or("edge");
+ let voice_ok=match engine{"openai"=>config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()),"elevenlabs"=>config.string("ELEVENLABS_API_KEY").or_else(||config.string("XI_API_KEY")).is_some_and(|v|!v.trim().is_empty()),_=>true};
+ add(Some(voice_ok),"Voice",format!("{engine}{}",config.string("TTS_VOICE").map(|v|format!(" / {v}")).unwrap_or_default()));
+ if engine=="elevenlabs"&&!voice_ok{add(Some(false),"ElevenLabs key","ELEVENLABS_API_KEY missing".into());}
+ let edge=python_has_module("edge_tts");
+ add(if engine=="edge"{Some(edge)}else{None},"edge-tts",if edge{"installed".into()}else{"not installed (pip install edge-tts)".into()});
+ let sources=config.list("VISUAL_SOURCES");let mut usable=0usize;
+ for source in &sources{
+  let key=match source.as_str(){"pexels"=>"PEXELS_API_KEY","pixabay"=>"PIXABAY_API_KEY","openai-images"=>"OPENAI_API_KEY","pollinations"=>"POLLINATIONS_API_KEY","cloudflare"=>"CLOUDFLARE_API_TOKEN",_=>""};
+  let ready=if key.is_empty(){true}else{config.string(key).is_some_and(|v|!v.trim().is_empty())};
+  if ready{usable+=1;}
+  let status=if ready{Some(true)}else if source=="pollinations"{None}else{Some(false)};
+  let detail=if ready{if key.is_empty(){"no key needed".into()}else{"key found".into()}}else if source=="pollinations"{"no key: anonymous use is rate-limited; set POLLINATIONS_API_KEY".into()}else{format!("{key} missing")};
+  add(status,&format!("Visual source {source}"),detail);
+ }
+ let background=config.string("BACKGROUND_VIDEO").unwrap_or("");
+ let bg_path=PathBuf::from(background);let mut bg_count=0usize;
+ if !background.trim().is_empty(){
+  if bg_path.is_file(){bg_count=1;}else if bg_path.is_dir(){collect_background_files(&bg_path,&mut Vec::new(),0);bg_count=std::fs::read_dir(&bg_path).ok().into_iter().flatten().filter_map(Result::ok).filter(|e|e.path().is_file()).count();}
+  add(Some(bg_count>0),"Background video",format!("{} layout, {bg_count} video file(s) in {}",config.string("BACKGROUND_LAYOUT").unwrap_or("full"),background));
+ }
+ let full_background=!background.is_empty()&&config.string("BACKGROUND_LAYOUT")==Some("full");
+ if usable==0&&!full_background{add(Some(false),"Footage","no usable visual source — add a Pexels/Pixabay key or place clips in MEDIA_DIR".into());}
+ let music_dir=PathBuf::from(config.string("MUSIC_DIR").unwrap_or("music"));
+ let music=std::fs::read_dir(&music_dir).ok().into_iter().flatten().filter_map(Result::ok).any(|e|e.path().extension().and_then(|v|v.to_str()).is_some_and(|v|["mp3","wav","m4a","aac","ogg"].contains(&v.to_ascii_lowercase().as_str())));
+ add(None,"Music",if music{format!("tracks found in {}",music_dir.display())}else{format!("none (add tracks to {}/)",music_dir.display())});
+ let review=config.string("SCRIPT_REVIEW").unwrap_or("rewrite");
+ let doctor=match review{"off"=>"off","score"=>"grades scripts (six-part rubric)","rewrite"=>"grades, rewrites and re-grades; keeps the better script",other=>other};
+ add(None,"Script Doctor",format!("{doctor}; {} round(s), target {}/100",config.number("SCRIPT_REVIEW_ROUNDS").unwrap_or(1.0),config.number("SCRIPT_TARGET_SCORE").unwrap_or(80.0)));
+ let mut retention=Vec::new();if config.boolean("CAPTION_EMPHASIS"){retention.push("keyword colour");}if config.boolean("CAPTION_EMOJI"){retention.push("emoji");}if config.boolean("SOUND_EFFECTS")&&config.number("SFX_VOLUME").unwrap_or(1.0)>0.0{retention.push("sound effects");}
+ add(None,"Retention editing",if retention.is_empty(){"off".into()}else{retention.join(", ")});
+ let mut seo=Vec::new();if config.boolean("SEO_KEYWORDS"){seo.push("YouTube search keywords");}let localized=config.list("LOCALIZE_METADATA");if !localized.is_empty(){seo.push("localized metadata");}if config.boolean("UPLOAD_CAPTIONS"){seo.push("caption tracks uploaded");}
+ add(None,"SEO",if seo.is_empty(){"off".into()}else{seo.join("; ")});
+ add(None,"Voice cache",if config.boolean("VOICE_CACHE"){"on (reuses unchanged spoken lines)".into()}else{"off".into()});
+ add(None,"Pacing",if config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)>0.0{format!("shots up to {}s",config.number("MAX_SHOT_SECONDS").unwrap_or(3.5))}else{"one shot per scene".into()});
+ let (width,height)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+ add(None,"Output",format!("{width}x{height} ({})",if height>width{"portrait"}else if width>height{"landscape"}else{"square"}));
+ let faster=python_has_module("faster_whisper");let openai= config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty());
+ add(if faster||openai{Some(true)}else{None},"Clipping long videos",if faster{format!("faster-whisper, model {}",config.string("WHISPER_MODEL").unwrap_or("auto"))}else if openai{"OpenAI transcription (when ALIGN=openai)".into()}else{"needs a cached faster-whisper model or configured OpenAI transcription".into()});
+ let mut clip=Vec::new();if config.boolean("CLIP_JUMP_CUTS"){clip.push(format!("jump cuts (pauses over {}s, fillers)",config.number("CLIP_MAX_PAUSE").unwrap_or(0.6)));}if config.boolean("CLIP_ZOOM"){clip.push("sentence punch-in zoom".into());}
+ add(None,"Clip editing",if clip.is_empty(){"off".into()}else{clip.join(", ")});
+ let cv2=python_has_module("cv2");add(if cv2{Some(true)}else{None},"Face framing for clips",if cv2{"OpenCV installed".into()}else{"optional: pip install opencv-python-headless".into()});
+ if config.string("NOTIFY_WEBHOOK").is_some_and(|v|!v.trim().is_empty()){add(Some(true),"Notifications","webhook set".into());}
+ if config.boolean("LEARN_FROM_STATS"){add(Some(true),"Learn from stats",if config.string("YOUTUBE_API_KEY").is_some(){"YOUTUBE_API_KEY".into()}else{"via OAuth (authorize once)".into()});}
+ let pending=state.history.ideas("pending",100).map(|v|v.len()).unwrap_or(0);
+ add(None,"Idea queue",if pending>0{format!("{pending} planned idea(s)")}else{"empty (fill it with the plan tool)".into()});
+ if config.boolean("UPLOAD"){
+  let secrets=PathBuf::from(config.string("CLIENT_SECRETS").unwrap_or("credentials.json")).is_file();
+  let token=PathBuf::from(config.string("TOKEN_FILE").unwrap_or("token.json")).is_file()||PathBuf::from("token.pickle").is_file();
+  add(Some(secrets||token),"YouTube OAuth client",if secrets{config.string("CLIENT_SECRETS").unwrap_or("credentials.json").into()}else{"credentials.json missing".into()});
+  add(if secrets{Some(token)}else{None},"YouTube token",if token{"found".into()}else{"run the YouTube auth flow".into()});
+  let platforms=config.list("PUBLISH_TO");let others=platforms.iter().filter(|v|v.as_str()!="youtube").cloned().collect::<Vec<_>>();
+  let relay=config.string("UPLOAD_POST_API_KEY").is_some_and(|v|!v.trim().is_empty())&&config.string("UPLOAD_POST_USER").is_some_and(|v|!v.trim().is_empty());
+  if others.contains(&"instagram".into())&&config.string("INSTAGRAM_USER_ID").is_some_and(|v|!v.trim().is_empty())&&config.string("INSTAGRAM_ACCESS_TOKEN").is_some_and(|v|!v.trim().is_empty()){
+   add(Some(true),"Instagram","official Graph API credentials configured".into());
+  }
+  if !others.is_empty(){add(Some(relay||others.iter().all(|p|p=="instagram"&&config.string("INSTAGRAM_USER_ID").is_some())), "Cross-post destinations",if relay{format!("Upload-Post profile {}",config.string("UPLOAD_POST_USER").unwrap_or(""))}else{"destination credentials missing".into()});}
+  add(None,"Publishing",format!("to {}; {}, max {}/day",platforms.join(", "),config.string("PRIVACY").unwrap_or("private"),config.number("YT_DAILY_LIMIT").unwrap_or(6.0)));
+ }else{add(None,"Upload","disabled (UPLOAD=false)".into());}
+ Json(Value::Array(checks))
 }
+
 fn collect_background_files(root:&Path,out:&mut Vec<Value>,depth:u8){
  if out.len()>=60||depth>4{return;}
  let Ok(entries)=std::fs::read_dir(root)else{return;};
