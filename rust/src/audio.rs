@@ -466,7 +466,7 @@ asyncio.run(main())"#;
         let output=out_dir.join("narration.mp3");
         concat_audio(&paths,&output).await?;
         let duration=probe_duration(&output).await.unwrap_or(cursor);
-        let timing=if timing_labels.iter().any(|v|v=="estimated"){"estimated"}else if timing_labels.iter().any(|v|v=="anchored"){"anchored"}else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}.to_owned();
+        let timing=(if timing_labels.iter().any(|v|v=="estimated"){"estimated"}else if timing_labels.iter().any(|v|v=="anchored"){"anchored"}else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}).to_owned();
         let _=fs::write(output.with_extension("words.json"),serde_json::to_vec(&words).unwrap_or_default()).await;
         let _=fs::write(output.with_extension("timing"),&timing).await;
         Ok(SpeechResult{audio_path:output.display().to_string(),engine,
