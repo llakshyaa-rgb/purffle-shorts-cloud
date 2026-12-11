@@ -16,7 +16,8 @@ pub struct ImageDecision {
 }
 
 pub fn choose_model(prompt: &str, configured: &str) -> ImageDecision {
-    if configured != "auto" {
+    let configured=configured.trim();
+    if !configured.eq_ignore_ascii_case("auto") {
         return ImageDecision { model: configured.to_owned(), complexity: VisualComplexity::Standard, reason: "explicit configuration".into() };
     }
     let p = prompt.to_ascii_lowercase();
