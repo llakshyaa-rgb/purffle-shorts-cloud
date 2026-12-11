@@ -7,15 +7,19 @@ use std::{collections::BTreeMap,fs,path::{Path,PathBuf},sync::{Mutex,OnceLock}};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct AssetRecord {
-    pub key:String,
+    #[serde(rename="id",alias="key")] pub key:String,
     pub query:String,
     pub prompt:String,
     pub width:u32,
     pub height:u32,
-    pub variation:u32,
-    pub path:String,
+    #[serde(default)] pub variation:u32,
+    #[serde(rename="file",alias="path",default)] pub path:String,
     pub created_at:String,
     #[serde(default)] pub character:String,
+    #[serde(default)] pub style_key:String,
+    #[serde(default)] pub visual_type:String,
+    #[serde(default)] pub uses:u64,
+    #[serde(default)] pub last_used_at:String,
     #[serde(default)] pub metadata:BTreeMap<String,String>,
 }
 fn lock()-> &'static Mutex<()> { static LOCK:OnceLock<Mutex<()>>=OnceLock::new();LOCK.get_or_init(||Mutex::new(())) }
@@ -29,14 +33,19 @@ fn write_index(root:&Path,index:&BTreeMap<String,AssetRecord>)->Result<()>{
  fs::create_dir_all(root)?;let path=index_path(root);let temp=root.join("index.json.tmp");
  fs::write(&temp,serde_json::to_vec_pretty(index)?)?;fs::rename(temp,path)?;Ok(())
 }
+/// Match Python asset_library.asset_key exactly so Rust and Python share one cache namespace.
 pub fn asset_key(query:&str,prompt:&str,width:u32,height:u32,variation:u32,character:&str)->String{
- let mut h=Sha256::new();for part in [query.trim().to_lowercase(),prompt.trim().to_owned(),width.to_string(),height.to_string(),variation.to_string(),character.trim().to_lowercase()]{
-  h.update((part.len() as u64).to_be_bytes());h.update(part.as_bytes());
- }hex::encode(h.finalize())
+ let parts=if !character.trim().is_empty(){
+  serde_json::json!(["character",character.trim().to_lowercase(),width,height])
+ }else{
+  serde_json::json!([query.trim().to_lowercase(),prompt.trim().to_lowercase(),width,height,variation,"",""])
+ };
+ let payload=serde_json::to_vec(&parts).unwrap_or_default();
+ hex::encode(Sha256::digest(payload))[..24].to_owned()
 }
 pub fn get(root:impl AsRef<Path>,key:&str)->Result<Option<AssetRecord>>{
- let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root.as_ref())?;
- Ok(index.get(key).filter(|r|Path::new(&r.path).is_file()).cloned())
+ let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root)?;
+ Ok(index.get(key).filter(|r|!r.path.is_empty()&&root.join(&r.path).is_file()).cloned().map(|mut r|{r.path=root.join(&r.path).display().to_string();r}))
 }
 pub fn register(root:impl AsRef<Path>,record:AssetRecord)->Result<AssetRecord>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());
@@ -44,8 +53,12 @@ pub fn register(root:impl AsRef<Path>,record:AssetRecord)->Result<AssetRecord>{
  let mut index=read_index(root)?;index.insert(record.key.clone(),record.clone());write_index(root,&index)?;Ok(record)
 }
 pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
- let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut rows=read_index(root.as_ref())?.into_values().filter(|r|Path::new(&r.path).is_file()||r.metadata.get("state").is_some_and(|v|v=="pending_generation")).collect::<Vec<_>>();
- rows.sort_by(|a,b|b.created_at.cmp(&a.created_at));rows.truncate(limit.clamp(1,1000));Ok(rows)
+ let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());
+ let mut rows=read_index(root)?.into_values().filter(|r|{
+  (!r.path.is_empty()&&root.join(&r.path).is_file())||r.metadata.get("state").is_some_and(|v|v=="pending_generation")
+ }).map(|mut r|{if !r.path.is_empty(){r.path=root.join(&r.path).display().to_string();}r}).collect::<Vec<_>>();
+ rows.sort_by(|a,b|b.last_used_at.cmp(&a.last_used_at).then_with(||b.created_at.cmp(&a.created_at)));
+ rows.truncate(limit.clamp(1,300));Ok(rows)
 }
 pub fn remove(root:impl AsRef<Path>,key:&str,delete_file:bool)->Result<bool>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
@@ -55,12 +68,18 @@ pub fn remove(root:impl AsRef<Path>,key:&str,delete_file:bool)->Result<bool>{
 }
 pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->Result<Vec<AssetRecord>>{
  let root=root.as_ref();fs::create_dir_all(root)?;
- let characters=[("purffle_detective","detective character reference"),("purffle_scientist","scientist character reference"),("purffle_explorer","explorer character reference"),("purffle_mystery","mysterious narrator character reference"),("purffle_narrator","friendly narrator character reference")];
- let mut out=Vec::new();for (name,query) in characters{
-  let key=asset_key(query,query,width,height,0,name);
+ let characters=[
+  ("purffle_narrator","Purffle hooded narrator","REUSABLE CHARACTER: purffle_narrator"),
+  ("purffle_detective","Detective character","REUSABLE CHARACTER: purffle_detective"),
+  ("purffle_scientist","Scientist character","REUSABLE CHARACTER: purffle_scientist"),
+  ("purffle_explorer","Explorer character","REUSABLE CHARACTER: purffle_explorer"),
+  ("purffle_mystery","Mysterious figure character","REUSABLE CHARACTER: purffle_mystery")];
+ let mut out=Vec::new();for (name,query,prompt) in characters{
+  let key=asset_key(query,prompt,width,height,0,name);
   if let Some(existing)=get(root,&key)?{out.push(existing);continue;}
-  // Collection entries are stable identities; image generation is deliberately delegated to the configured visual provider.
-  out.push(AssetRecord{key,query:query.into(),prompt:format!("Create a consistent full-body character reference for {name}; neutral pose, clear silhouette, plain background."),width,height,variation:0,path:String::new(),created_at:chrono::Utc::now().to_rfc3339(),character:name.into(),metadata:BTreeMap::from([("state".into(),"pending_generation".into())])});
+  out.push(AssetRecord{key,query:query.into(),prompt:prompt.into(),width,height,variation:0,path:String::new(),
+   created_at:chrono::Utc::now().to_rfc3339(),character:name.into(),style_key:name.into(),visual_type:"character".into(),
+   uses:0,last_used_at:String::new(),metadata:BTreeMap::from([("state".into(),"pending_generation".into())])});
  }
  let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
  for record in &out{index.entry(record.key.clone()).or_insert_with(||record.clone());}
