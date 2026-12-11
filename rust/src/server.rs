@@ -1496,7 +1496,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let max_seconds=body.get("max_seconds").and_then(Value::as_f64).unwrap_or(58.0).clamp(min_seconds,170.0);
   let clip_len=(duration/actual as f64).clamp(min_seconds,max_seconds).min(duration);
   jobs.update(id,"running",18,"analyse_scenes","Finding scene-change boundaries");
-  let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
+  let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
    .args(["-vf","select='gt(scene,0.25)',showinfo","-an","-f","null","-"]).output().await;
   let mut scene_times=Vec::<f64>::new();
   if let Ok(output)=scan{
@@ -1521,7 +1521,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let word_audio=if existing_word_audio.is_file(){Some(existing_word_audio)}else{
    let path=analysis_work.join("clip-word-timing.wav");
    let extracted=tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
-    r=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(&source_path)
+    r=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(&source_path)
      .args(["-vn","-ac","1","-ar","16000","-c:a","pcm_s16le"]).arg(&path).output()=>r};
    extracted.ok().filter(|o|o.status.success()&&path.is_file()).map(|_|path)
   };
@@ -1596,7 +1596,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let word_keep=if transcript_words.is_some(){Some(crate::clipper_parity::keep_ranges(&local_transcript_words,clip_len,30,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15))}else{None};
    let keep_ranges=if jump_cuts{
     if let Some(ranges)=word_keep.filter(|v|!v.is_empty()){ranges}else{
-     let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
+     let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
       .arg("-t").arg(format!("{clip_len:.3}")).args(["-af","silencedetect=noise=-38dB:d=0.65","-f","null","-"]).output().await;
      scan.ok().filter(|o|o.status.success()).map(|o|parse_silence_keep_ranges(&String::from_utf8_lossy(&o.stderr),clip_len)).unwrap_or_else(||vec![(0.0,clip_len)])
     }
@@ -1622,7 +1622,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
     format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
    }else{String::new()};
-   let mut command=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) );
+   let mut command=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true);
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path).arg("-t").arg(format!("{clip_len:.3}"));
    if keep_ranges.len()>1{
     let mut complex=String::new();let mut labels=String::new();
