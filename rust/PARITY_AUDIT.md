@@ -191,3 +191,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - YouTube upload metadata now maps each normalized script category to Python's matching YouTube category ID instead of hardcoding People & Blogs for every video. Quota-aware Pacific reset/retry and acknowledged resumable byte-range recovery are also implemented.
+
+
+- When word-level timings are available, clip captions are now regenerated as short, readable groups (configurable word count, sentence/pause breaks) on the retimed output clock; source SRT cues remain the fallback when no word aligner is available.
