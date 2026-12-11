@@ -80,7 +80,7 @@ enum CommandKind {
     /// Run one or more autopilot cycles. No count means continue until interrupted.
     Run { #[arg(long)] count:Option<usize>, #[arg(long)] once:bool, #[arg(long)] batch:Option<usize>, #[arg(long)] workers:Option<usize>, #[arg(long)] delay:Option<u64>, #[arg(long)] topic:Option<String>, #[arg(long)] source:Option<String>, #[arg(long)] niche:Vec<String>, #[arg(long)] style:Option<String>, #[arg(long,visible_alias="lang")] language:Option<String>, #[arg(long)] duration:Option<u32>, #[arg(long)] provider:Option<String>, #[arg(long)] model:Option<String>, #[arg(long)] tts:Option<String>, #[arg(long)] voice:Option<String>, #[arg(long)] voice_b:Option<String>, #[arg(long)] no_review:bool, #[arg(long)] also_lang:Option<String>, #[arg(long)] visuals:Option<String>, #[arg(long)] caption_style:Option<String>, #[arg(long)] caption_position:Option<String>, #[arg(long)] grade:Option<String>, #[arg(long)] transition:Option<String>, #[arg(long)] aspect:Option<String>, #[arg(long)] resolution:Option<String>, #[arg(long)] fps:Option<u32>, #[arg(long)] encoder:Option<String>, #[arg(long)] no_music:bool, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long,visible_alias="background")] background_video:Option<String>, #[arg(long,visible_alias="layout")] background_layout:Option<String>, #[arg(long)] no_sfx:bool, #[arg(long)] no_emoji:bool, #[arg(long)] no_upload:bool, #[arg(long)] privacy:Option<String>, #[arg(long)] publish_times:Option<String>, #[arg(long)] publish_to:Option<String> },
     /// Refresh and show channel analytics.
-    Stats,
+    Stats { #[arg(long,default_value_t=25)] limit:usize },
     /// Start the browser-based YouTube OAuth flow and print its URL.
     Auth,
     /// List configured model providers.
@@ -297,7 +297,7 @@ async fn main() -> Result<()> {
                 tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }
         }
-        CommandKind::Stats => { let value=run_api("stats",json!({})).await?;print_json(&value,false)?; }
+        CommandKind::Stats { limit } => { let value=run_api("stats",json!({"limit":limit.clamp(1,1000)})).await?;print_json(&value,false)?; }
         CommandKind::Auth => { let value=run_api("auth",json!({})).await?;println!("Open this URL to connect YouTube:\\n{}",value["url"].as_str().unwrap_or("")); }
         CommandKind::Providers => { let value=run_api("providers",json!({})).await?;print_json(&value,false)?; }
         CommandKind::Voices { lang } => { let value=run_api("voices",json!({"lang":lang})).await?;print_json(&value,false)?; }
