@@ -120,10 +120,11 @@ impl SpeechEngine {
         let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
         let path = out_dir.join(format!("{stem}.mp3"));
         let cache_enabled=self.config.boolean("VOICE_CACHE") && ["edge","openai","elevenlabs","kokoro","coqui"].contains(&engine.as_str()) && !voice.contains(',');
+        let cache_instructions=if engine=="openai"{self.config.string("TTS_INSTRUCTIONS").unwrap_or("")}else{""};
         let cache_key=voice_cache_key(&req.text,&engine,&language,&voice,
             self.config.string("TTS_MODEL").unwrap_or(""),
             self.config.string("TTS_RATE").unwrap_or(""),
-            self.config.string("TTS_INSTRUCTIONS").unwrap_or(""),
+            cache_instructions,
             self.config.string("ALIGN").unwrap_or("auto"));
         let cache_dir=self.config.cache_dir.join("voice_cache");
         let cache_path=cache_dir.join(format!("{cache_key}.mp3"));
