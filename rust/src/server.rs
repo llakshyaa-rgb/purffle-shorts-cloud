@@ -1233,6 +1233,7 @@ async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum:
 async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let prompt=body.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
  if prompt.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Describe the 3D scene first"}))));}
+ if prompt.chars().count()>1200{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Scene brief is too long (maximum 1,200 characters)"}))));}
  let provider=providers::resolve_provider(&state.config).map_err(|e|(StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":format!("3D scene planning needs a configured LLM: {e:#}")}))))?;
  let client=ProviderClient::new(state.config.http_timeout(),8).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
  let system="You are a professional 3D scene director. Return ONLY valid JSON, no markdown. Schema: {\"title\":string,\"camera_motion\":\"orbit|push_in|pull_out|pan_left|pan_right|static\",\"objects\":[{\"id\":string,\"label\":string,\"shape\":\"box|sphere|cylinder|torus|cone\",\"size\":[number,number,number],\"position\":[number,number,number],\"explode\":[number,number,number],\"color\":\"#RRGGBB\"}]}. Include 4-12 meaningful separate components, coherent proportions, balanced positions, restrained palette and an exploded-view animation direction. Keep every number between -5 and 5; size values between 0.1 and 5. This is illustrative browser geometry, not engineering CAD.";
@@ -1246,7 +1247,7 @@ async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let objects=plan.get_mut("objects").and_then(Value::as_array_mut).ok_or_else(||(StatusCode::BAD_GATEWAY,Json(json!({"error":"3D director did not return an objects array"}))))?;
  objects.retain(|v|v.is_object());
  if objects.len()<2{return Err((StatusCode::BAD_GATEWAY,Json(json!({"error":"3D director must return at least two scene components"}))));}
- objects.truncate(16);
+ objects.truncate(18);
  for (i,obj) in objects.iter_mut().enumerate(){
   if !obj.is_object(){continue;}
   if !obj.get("id").is_some_and(Value::is_string){obj["id"]=json!(format!("part-{}",i+1));}
