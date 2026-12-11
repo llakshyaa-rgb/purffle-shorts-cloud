@@ -119,3 +119,16 @@ Audit basis: repository tree and public function/type surfaces on the Python ref
 - The Rust MCP catalogue now exposes the wider Studio API surface as tools: video detail/delete/approval/scheduling, job cancellation, asset listing, idea add/delete/clear, saved learning notes, growth report, diagnostics, effect presets, media search/download, TTS synthesis and direct visual planning. Generation schemas also expose the caption and image-provider options.
 
 - Native visual moment ranking now supplements transcript-semantic clip candidates when the semantic selector returns too few usable starts, filling sparse selections with non-overlapping visually active windows rather than immediately dropping to uniform placement.
+
+
+## Continued parity implementation — 2026-12-11
+
+The following concrete additions are now committed on `rust-rewrite`:
+
+- `asset_library.rs`: content-addressed asset keys, persistent atomic JSON index, register/get/list/remove operations, and stable character-reference collection entries.
+- `visual_library.rs`: deterministic procedural SVG generation for diagram, character, symbol and illustration scene classes; character archetype classification; escaped user text.
+- Studio endpoints: `GET /api/asset-library`, `DELETE /api/asset-library?key=...`, `GET /api/asset-library/characters`, and `POST /api/visual/preview`.
+- Stock media search now ranks candidates by query relevance, aspect-ratio fit and resolution, and removes duplicate URLs rather than prioritizing provider name.
+- Media downloads now stream chunks to a temporary file, enforce a 2 GiB safety ceiling, and atomically rename completed downloads instead of buffering the entire asset in memory.
+
+These are implementation increments, not a claim of complete Python parity. The character collection currently registers pending reference-generation records; it does not generate the character images itself. The procedural SVG library is a deterministic fallback, not a replacement for high-quality image-model generation. Remaining Python-specific creative direction, full clipper behaviour, visual asset generation/provider parity, analytics details, and end-to-end parity still require implementation.
