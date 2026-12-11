@@ -80,7 +80,9 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
    _=>{}
   }
  }
- anyhow::ensure!(finished,"Instagram is still processing this Reel; retry the Instagram destination later.");
+ if !finished {
+  return Ok(json!({"status":"submitted","id":id,"error":"Instagram is still processing this Reel; it has not been published yet."}));
+ }
  let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.post(format!("{api}/{user}/media_publish")).query(&[("creation_id",id)])
   .header(AUTHORIZATION,format!("OAuth {access_token}")).send()=>result?};
  let published:Value=response.error_for_status()?.json().await?;
@@ -113,7 +115,8 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
   let utc=chrono::DateTime::parse_from_rfc3339(at).map(|v|v.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_else(|_|at.to_owned());
   form=form.text("scheduled_date",utc);
  }
- let key_id=format!("purffle-{}-{}-{}",row["id"].as_i64().unwrap_or(0),row["created_at"].as_str().unwrap_or(""),platforms.join("-"));
+ let folder=Path::new(path).parent().and_then(|p|p.file_name()).and_then(|v|v.to_str()).unwrap_or("");
+ let key_id=format!("purffle-{}-{}-{}",row["created_at"].as_str().unwrap_or(""),folder,platforms.join("-")).chars().take(200).collect::<String>();
  let part=reqwest::multipart::Part::stream_with_length(body,size).file_name(name.to_owned()).mime_str("video/mp4")?;
  let form=form.part("video",part);
  let client=Client::builder().timeout(std::time::Duration::from_secs(900)).build()?;
