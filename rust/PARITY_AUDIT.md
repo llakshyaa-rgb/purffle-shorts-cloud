@@ -233,3 +233,5 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 
 - Further Studio parity: list-videos now searches the complete history rather than the latest 500 records; automatic caption style is included in /api/options; idea creation accepts the Python subject/topic fields and exact length/style constraints.
 - Schedule and approval controls now require an existing local render, reject private-only and already-published videos, enforce the 15-minute YouTube lead time, prevent duplicate reserved timestamps, and clear approval whenever the schedule changes. The approval endpoint itself checks that the video file exists.
+
+- Fantasy visual continuity now creates a cached three-view character model sheet when (and only when) an OpenAI gpt-image model is explicitly selected and available. Reusable speaker identity is seeded from the episode's character bible/cast; later scene generations pass that image into the OpenAI edit endpoint. If reference creation fails or the provider/model cannot accept edits, generation falls back to the textual character bible rather than failing the video.
