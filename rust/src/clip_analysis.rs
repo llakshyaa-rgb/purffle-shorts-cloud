@@ -57,7 +57,7 @@ pub fn clip_captions_srt(raw:&str,clip_start:f64,keep_ranges:&[(f64,f64)])->Stri
  cues.sort_by(|a,b|a.0.total_cmp(&b.0));
  let mut out=String::new();
  for (index,(start,end,text)) in cues.into_iter().filter(|(_,_,text)|!text.is_empty()).enumerate(){
-  out.push_str(&format!("{}\\n{} --> {}\\n{}\\n\\n",index+1,srt_time(start),srt_time(end),text));
+  out.push_str(&format!("{}\n{} --> {}\n{}\n\n",index+1,srt_time(start),srt_time(end),text));
  }
  out
 }
@@ -108,17 +108,17 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
   Ok(v)=>v,Err(e)=>{tracing::debug!("Storyboard vision selection unavailable: {e:#}");return Ok(None);}
  }};
  let Some(parsed)=parse_json(&raw)else{return Ok(None);};
- let mut selected=Vec::<(f64,f64)>::new();
+ let mut selected=Vec::<(f64,f64,f64)>::new();
  for item in parsed["clips"].as_array().into_iter().flatten(){
   let (Some(start),Some(end))=(item["start"].as_f64(),item["end"].as_f64())else{continue;};
   if start<0.0||end>duration||end<=start{continue;}let length=end-start;
   if length<(clip_len*0.65).max(5.0)||length>clip_len*1.4{continue;}
   let (start,end)=if sentences.is_empty(){(start,end)}else{crate::clipper_parity::snap_to_sentences(start,end,duration,sentences,1.5)};
   if end<=start||end-start<(clip_len*0.65).max(5.0)||end-start>clip_len*1.4{continue;}
-  if selected.iter().any(|(a,b)|start<*b&&end>*a){continue;}
-  selected.push((start,item["score"].as_f64().unwrap_or(0.0)));if selected.len()>=count{break;}
+  if selected.iter().any(|(a,b,_)|start<*b&&end>*a){continue;}
+  selected.push((start,end,item["score"].as_f64().unwrap_or(0.0)));if selected.len()>=count{break;}
  }
- if selected.is_empty(){return Ok(None);}selected.sort_by(|a,b|b.1.total_cmp(&a.1));
+ if selected.is_empty(){return Ok(None);}selected.sort_by(|a,b|b.2.total_cmp(&a.2));
  let mut starts=selected.into_iter().map(|v|v.0).collect::<Vec<_>>();starts.sort_by(f64::total_cmp);starts.truncate(count);
  Ok(Some(starts))
 }
