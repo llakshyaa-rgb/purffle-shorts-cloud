@@ -349,6 +349,19 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
     .map(Some).map_err(|e|format!("{e:#}"))
   }else{Ok(None)};
   let youtube_id=yt_result.as_ref().ok().and_then(|v|v.clone()).or(already.clone());
+  let quota_wait=yt_result.as_ref().err().is_some_and(|error|error.contains("YOUTUBE_QUOTA_EXCEEDED")||error.to_ascii_lowercase().contains("daily upload limit reached"));
+  if quota_wait{
+   let reason=yt_result.as_ref().err().cloned().unwrap_or_else(||"YouTube quota limit reached".into());
+   let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("queued"))]));
+   if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
+    let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
+    metadata["youtube_error"]=json!(reason);metadata["quota_retry_pending"]=json!(true);
+    let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
+   }
+   notify_event(&config,"queued",json!({"title":row["title"],"detail":format!("Video #{video_id} is queued until YouTube's upload quota resets")}));
+   jobs.finish(job,json!({"video_id":video_id,"status":"queued","youtube_error":reason,"retry":"after YouTube quota reset"}));
+   return;
+  }
   let networks=crosspost::publish(&upload_config,&upload_row).await;
   if let Some(ytid)=youtube_id.as_ref(){
    let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
