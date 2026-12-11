@@ -129,6 +129,7 @@ The latest implementation pass adds the following committed work:
 - `director.rs` now runs an editorial shot-rhythm pass over every planned scene: role-based shot sizing, framing/angle/lens instructions, camera-move variation, subject-repeat warnings, and mode-specific human/editorial visual treatment. It also exposes format-aware animation-style selection, stable episode character-bible generation, and complete user-facing Director's Notes Markdown.
 - Generated-video metadata now persists the complete director plan, Director's Notes, and selected animation-style descriptor alongside the script and visual metadata.
 - `analytics.rs` now uses Python's log-views + capped-engagement + average-view-percentage performance signal, separates all-upload totals from mature-video rankings, adds style summaries, repeated-topic medians, top/lower performer samples, and Spearman score correlations.
+- `media.rs` now expands an empty exact search into up to two subject-preserving query variants, selects Pexels file variants using requested aspect fit plus resolution, and excludes Wikimedia Commons items without a clearly reusable licence or with non-commercial/no-derivatives restrictions.
 
 These additions are committed source changes. They do not close the remaining full clipper rendering/sidecar integration, full media-provider/reference-image parity, all Python script/creative passes, complete Studio UI/API schema comparison, or publishing/TTS/configuration parity. No compile/runtime certification is implied.
  
