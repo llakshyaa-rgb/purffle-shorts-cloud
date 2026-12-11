@@ -239,7 +239,7 @@ impl MediaClient {
                 let tags=item.get("tags").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default();
                 let searchable=format!("{slug} {alt} {tags}");
                 out.push(MediaAsset{source:if r.kind=="photo"{"pexels-photo"}else{"pexels"}.into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
-                    title:if alt.is_empty(){r.query.clone()}else{alt.into()},preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
+                    title:if alt.is_empty(){r.query.clone()}else{alt.into()},preview:item.pointer("/image").or_else(||item.pointer("/src/medium")).or_else(||item.pointer("/src/large")).and_then(Value::as_str).unwrap_or("").into(),
                     url,kind:r.kind.clone(),width,height,duration:item.get("duration").and_then(Value::as_f64),
                     attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:searchable,description:String::new(),categories:String::new()});
             }
