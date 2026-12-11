@@ -217,4 +217,21 @@ mod tests{
         assert_eq!(direct(&s)[0]["visual_mode"],"footage");
         assert!(direct(&s)[0]["visual_prompt"].as_str().unwrap().contains("photoreal"));
     }
+    #[test]fn editorial_pass_adds_shot_roles_and_varies_framing(){
+        let s=ScriptDocument::from_json(r#"{"title":"Test","style":"facts","scenes":[{"narration":"A person opens a door","search_query":"person opening door"},{"narration":"The mechanism moves and connects","search_query":"mechanism movement"}]}"#).unwrap();
+        let plan=direct(&s);
+        assert!(plan[0].get("edit_role").is_some());
+        assert_ne!(plan[0]["framing"],plan[1]["framing"]);
+        assert!(plan[1]["visual_prompt"].as_str().unwrap().contains("HUMAN-MADE"));
+    }
+    #[test]fn character_bible_is_stable_for_same_episode(){
+        let s=ScriptDocument::from_json(r#"{"topic":"A mystery","scenes":[{"narration":"A detective finds a clue"}]}"#).unwrap();
+        let a=character_bible(&s,"purffle_detective","cinematic illustration");
+        let b=character_bible(&s,"purffle_detective","cinematic illustration");
+        assert_eq!(a,b);assert!(a.contains("fixed face"));
+    }
+    #[test]fn animation_style_is_format_aware(){
+        let s=ScriptDocument::from_json(r#"{"style":"fantasy","scenes":[{"narration":"A knight enters"}]}"#).unwrap();
+        assert_eq!(animation_style(&s).0,"cinematic_fantasy_film");
+    }
 }
