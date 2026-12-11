@@ -242,16 +242,30 @@ async def main():
                 words.append({"text":item["text"],"start":start,"end":end,"speaker":"A"})
     with open(words_path,"w",encoding="utf-8") as f: json.dump(words,f,ensure_ascii=False)
 asyncio.run(main())"#;
-        for python in ["python3","python"] {
-            if let Ok(output)=Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar).output().await {
-                if output.status.success() && fs::metadata(path).await.is_ok_and(|m|m.len()>0) {
-                    let aligned=fs::read_to_string(&sidecar).await.ok().and_then(|raw|serde_json::from_str::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
-                    let _=fs::remove_file(&sidecar).await;
-                    return Ok(aligned);
+        let mut python_available = false;
+        for attempt in 0..2 {
+            let mut succeeded = false;
+            for python in ["python3","python"] {
+                match Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar).output().await {
+                    Ok(output) => {
+                        python_available = true;
+                        if output.status.success() && fs::metadata(path).await.is_ok_and(|m|m.len()>0) {
+                            let aligned=fs::read_to_string(&sidecar).await.ok().and_then(|raw|serde_json::from_str::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
+                            let _=fs::remove_file(&sidecar).await;
+                            return Ok(aligned);
+                        }
+                        let detail=String::from_utf8_lossy(&output.stderr);
+                        tracing::warn!("Edge TTS attempt {} failed: {}",attempt+1,detail.chars().take(300).collect::<String>());
+                        let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
+                        succeeded = false;
+                        break;
+                    }
+                    Err(_) => continue,
                 }
-                let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
-                break;
             }
+            if succeeded { break; }
+            if !python_available { break; }
+            if attempt == 0 { tokio::time::sleep(Duration::from_secs(2)).await; }
         }
         let status=Command::new("edge-tts").args(["--voice",voice,"--rate",rate,"--text",text,"--write-media"])
             .arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
