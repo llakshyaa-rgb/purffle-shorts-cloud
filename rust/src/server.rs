@@ -970,6 +970,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids:avoid_media_ids.clone(),offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
     provider_override:body.get("provider").and_then(Value::as_str).map(str::to_owned),model_override:body.get("model").and_then(Value::as_str).map(str::to_owned),
     visual_sources};
+   let generated_script=supplied_script(&body).is_none();
    let supplied=supplied_script(&body);
    let visual_sources=request.visual_sources.clone();
    let offline_mode=offline_demo||config.boolean("OFFLINE");
@@ -981,7 +982,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    };
    let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=work=>result};
    match generated {
-    Ok(project)=>{
+    Ok(mut project)=>{
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
       if kind=="draft"{
         jobs.finish(id,json!({"script":project.script,"script_path":project.script_path,"warnings":project.warnings}));
@@ -1007,10 +1008,48 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         }
        }=>result
       };
-      let audio=match audio_result{
+      let mut audio=match audio_result{
        Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
       };
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+      if generated_script&&!offline_mode&&config.boolean("RUNTIME_CORRECTION").unwrap_or(true){
+       let target=seconds.max(1) as f64;
+       let max_corrections=if project.script.style=="longform"{4}else{1};
+       let tolerance=if project.script.style=="longform"{(target*0.15).max(15.0)}else{(target*0.15).max(7.0)};
+       for attempt in 0..max_corrections{
+        let current_total=audio.duration+0.6;
+        if (current_total-target).abs()<=tolerance{break;}
+        jobs.update(id,"running",54,"runtime_correction",&format!("Adjusting script to measured voice duration ({}/{max_corrections})",attempt+1));
+        let candidate=match engine.fit_measured_runtime(&project.script,seconds,audio.duration).await{
+         Ok(value)=>value,
+         Err(error)=>{tracing::warn!("Measured runtime correction skipped; keeping current narration: {error:#}");break;}
+        };
+        let correction_dir=audio_dir.join(format!("job-{id}-runtime-{}",attempt+1));
+        let corrected=tokio::select!{
+         _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+         result=async{
+          if has_speaker_turns{
+           speech.synthesize_script_with_options(&candidate,&correction_dir,tts_override,body.get("voice").and_then(Value::as_str),body.get("voice_b").and_then(Value::as_str)).await
+          }else{
+           let request=SpeechRequest{text:candidate.narration_text(),language:candidate.language.clone(),voice:body.get("voice").and_then(Value::as_str).unwrap_or("").to_owned(),engine:tts_override.unwrap_or("").to_owned(),filename:format!("job-{id}-runtime-{}",attempt+1)};
+           speech.synthesize_with_fallback(request,&audio_dir,Some(config.string("TTS_VOICE_B").unwrap_or(""))).await
+          }
+         }=>result
+        };
+        let corrected=match corrected{
+         Ok(value)=>value,
+         Err(error)=>{tracing::warn!("Replacement narration failed; retaining previous usable script and voice: {error:#}");break;}
+        };
+        let corrected_total=corrected.duration+0.6;
+        if (corrected_total-target).abs()>(current_total-target).abs()&&(corrected_total-target).abs()>tolerance{
+         tracing::info!("Runtime correction did not improve measured duration; retaining previous script and voice");break;
+        }
+        project.script=candidate;
+        audio=corrected;
+        if let Ok(bytes)=serde_json::to_vec_pretty(&project.script){let _=tokio::fs::write(&project.script_path,bytes).await;}
+        tracing::info!("Measured runtime correction {}: {:.1}s for {:.0}s target",attempt+1,audio.duration+0.6,target);
+       }
+      }
       jobs.update(id,"running",58,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
       let shot_plan=director::direct(&project.script);
