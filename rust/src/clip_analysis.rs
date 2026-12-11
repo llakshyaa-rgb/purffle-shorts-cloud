@@ -62,6 +62,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  let Some(transcript)=transcript else{return Ok(None);};
  let raw=tokio::fs::read_to_string(transcript).await.context("read Whisper transcript")?;
  let segments=parse_srt(&raw);if segments.len()<2{return Ok(None);}
+ let sentence_spans=segments.iter().enumerate().map(|(i,s)|crate::clipper_parity::SentenceSpan{start:s.start,end:s.end,text:s.text.clone(),word_start:i,word_end:i+1}).collect::<Vec<_>>();
  let mut starts=Vec::<f64>::new();
  for seg in &segments{
   let start=(seg.start-1.0).clamp(0.0,(duration-clip_len).max(0.0));
@@ -86,7 +87,8 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  for item in parsed["selected"].as_array().into_iter().flatten(){
   let index=item["index"].as_u64().unwrap_or(u64::MAX) as usize;
   let Some(start)=starts.get(index).copied()else{continue;};
-  if selected.iter().all(|(other,_)|(*other-start).abs()>=clip_len*0.7){selected.push((start,item["score"].as_f64().unwrap_or(0.0)));}
+  let (snapped,_) = crate::clipper_parity::snap_to_sentences(start,start+clip_len,duration,&sentence_spans,1.2);
+  if selected.iter().all(|(other,_)|(*other-snapped).abs()>=clip_len*0.7){selected.push((snapped,item["score"].as_f64().unwrap_or(0.0)));}
   if selected.len()>=count{break;}
  }
  selected.sort_by(|a,b|b.1.total_cmp(&a.1));
