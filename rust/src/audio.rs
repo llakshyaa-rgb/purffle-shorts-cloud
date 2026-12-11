@@ -348,7 +348,7 @@ impl SpeechEngine {
         anyhow::ensure!(last_error.is_empty() && fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
             "Could not synthesize with persistent {engine} worker. Install its Python package/model runtime. Details: {last_error}");
         drop(worker);
-        let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
+        let status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
             .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg is required to encode local model speech")?;
         let _=fs::remove_file(wav).await;
         anyhow::ensure!(status.success(),"{engine} audio could not be encoded to MP3");
@@ -477,7 +477,7 @@ asyncio.run(main())"#;
             .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
             .context("espeak-ng is not installed; install espeak-ng or select a network TTS engine")?;
         anyhow::ensure!(status.success(),"espeak-ng exited with {status}");
-        let status = Command::new("ffmpeg").args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","4"])
+        let status = Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","4"])
             .arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
             .context("ffmpeg is required to encode local speech")?;
         anyhow::ensure!(status.success(),"ffmpeg could not encode system TTS audio");
@@ -487,7 +487,7 @@ asyncio.run(main())"#;
 
     async fn silence(&self, text: &str, path: &Path) -> Result<()> {
         let duration = estimate_duration(text).max(0.2);
-        let status = Command::new("ffmpeg").args(["-y","-f","lavfi","-i"])
+        let status = Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).args(["-y","-f","lavfi","-i"])
             .arg(format!("anullsrc=r=44100:cl=stereo:d={duration:.3}"))
             .args(["-codec:a","libmp3lame","-q:a","9"]).arg(path)
             .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg is required for silent audio")?;
@@ -554,7 +554,7 @@ asyncio.run(main())"#;
             completed[index]=Some((speaker,part));
         }
         let gap=out_dir.join("dialogue-gap.wav");
-        let gap_status=Command::new("ffmpeg").args(["-y","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-t","0.180","-c:a","pcm_s16le"])
+        let gap_status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).args(["-y","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-t","0.180","-c:a","pcm_s16le"])
             .arg(&gap).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
             .context("ffmpeg could not create the dialogue line gap")?;
         anyhow::ensure!(gap_status.success(),"ffmpeg could not create the dialogue line gap");
@@ -574,7 +574,7 @@ asyncio.run(main())"#;
                 };
                 filter.push_str(&format!(",asetrate=48000*{pitch},aresample=48000,atempo={:.5},volume={volume}",1.0/pitch));
             }
-            let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&part.audio_path).arg("-af").arg(&filter)
+            let status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).args(["-y","-i"]).arg(&part.audio_path).arg("-af").arg(&filter)
                 .args(["-ar","48000","-ac","1","-c:a","pcm_s16le"]).arg(&wav)
                 .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
                 .context("ffmpeg could not trim and normalize a dialogue line")?;
@@ -793,7 +793,7 @@ async fn concat_audio(paths: &[PathBuf], output: &Path) -> Result<()> {
     let list=output.with_extension("concat.txt");
     let body=paths.iter().map(|p|format!("file '{}'",p.display().to_string().replace('\'',"\\'"))).collect::<Vec<_>>().join("\n");
     fs::write(&list,body).await?;
-    let status=Command::new("ffmpeg").args(["-y","-f","concat","-safe","0","-i"])
+    let status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).args(["-y","-f","concat","-safe","0","-i"])
         .arg(&list).args(["-c:a","libmp3lame","-q:a","3"]).arg(output)
         .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg concat failed")?;
     let _=fs::remove_file(list).await;
