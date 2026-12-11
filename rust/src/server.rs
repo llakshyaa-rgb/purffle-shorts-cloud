@@ -555,6 +555,7 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  add(if faster||openai{Some(true)}else{None},"Clipping long videos",if faster{format!("faster-whisper, model {}",config.string("WHISPER_MODEL").unwrap_or("auto"))}else if openai{"OpenAI transcription (when ALIGN=openai)".into()}else{"needs a cached faster-whisper model or configured OpenAI transcription".into()});
  let mut clip=Vec::new();if config.boolean("CLIP_JUMP_CUTS"){clip.push(format!("jump cuts (pauses over {}s, fillers)",config.number("CLIP_MAX_PAUSE").unwrap_or(0.6)));}if config.boolean("CLIP_ZOOM"){clip.push("sentence punch-in zoom".into());}
  add(None,"Clip editing",if clip.is_empty(){"off".into()}else{clip.join(", ")});
+ add(if ytdlp_ok{Some(true)}else{None},"Clip from URLs",if ytdlp_ok{"yt-dlp installed".into()}else{"optional: install yt-dlp for public video URLs".into()});
  let cv2=python_has_module("cv2");add(if cv2{Some(true)}else{None},"Face framing for clips",if cv2{"OpenCV installed".into()}else{"optional: pip install opencv-python-headless".into()});
  if config.string("NOTIFY_WEBHOOK").is_some_and(|v|!v.trim().is_empty()){add(Some(true),"Notifications","webhook set".into());}
  if config.boolean("LEARN_FROM_STATS"){add(Some(true),"Learn from stats",if config.string("YOUTUBE_API_KEY").is_some(){"YOUTUBE_API_KEY".into()}else{"via OAuth (authorize once)".into()});}
