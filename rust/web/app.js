@@ -1459,7 +1459,7 @@ function viewClip() {
   const c = Object.assign({ source: "", count: 3, crop: "center", edit_style: "auto", upload: false, brief: "", jump_cuts: true, zoom: true },
     store.get("clip", {}));
   $("#main").innerHTML = `
-  ${head("clip", "Clip a long video", "Create edited excerpts from a local video or supported public URL. The Rust clipper uses scene-change boundaries where possible, with evenly spaced fallback. Transcript/vision semantic ranking is not yet available.")}
+  ${head("clip", "Clip a long video", "Create edited excerpts from a local video or supported public URL. The clipper samples visual frames, uses transcript and vision-capable model ranking when available, and falls back to native visual-activity ranking or scene-assisted sampling.")}
   <div class="create">
     <section class="card">${sh("01", "Source and edit")}
       <div class="field"><label>Video file or URL</label><input type="text" id="c-src" value="${esc(c.source)}" placeholder="/Users/me/Videos/podcast.mp4  or  https://…"><p class="hint">Use a local video path or a supported public video URL (yt-dlp). Private, DRM-protected or restricted streams may not work. Only clip videos you own or may reuse.</p></div>
@@ -1468,18 +1468,18 @@ function viewClip() {
         <div class="field"><label>Framing</label>${seg("crop", [["center", "Fill (crop)"], ["face", "Face crop (center fallback)"], ["blur", "Fit + blur"]], c.crop)}</div>
       </div>
       <div class="field"><label>Output look</label>${seg("edit_style", [["auto", "Auto mix"], ["cinematic", "Cinematic"], ["hype", "Hype edit"], ["manga", "Manga ink"]], c.edit_style)}<p class="hint">Auto mix rotates looks across the rendered clips.</p></div>
-      <div class="field"><label>Clip note <span class="muted">(optional)</span></label><input type="text" id="c-brief" value="${esc(c.brief)}" placeholder="e.g. the funniest moments, or every tip about sleep"><p class="hint">Saved with each clip as context; it does not yet rank moments automatically.</p></div>
+      <div class="field"><label>What to look for <span class="muted">(optional)</span></label><input type="text" id="c-brief" value="${esc(c.brief)}" placeholder="e.g. the funniest moments, or every tip about sleep"><p class="hint">Ranks moments for hook, context and payoff when a compatible model and transcript or sampled frames are available.</p></div>
       <div class="grid2">
-        <label class="switch"><input type="checkbox" id="c-cuts" disabled${c.jump_cuts ? " checked" : ""}><span>Cut pauses and ums<small>Not active in this Rust build; sync is preserved</small></span></label>
+        <label class="switch"><input type="checkbox" id="c-cuts"${c.jump_cuts ? " checked" : ""}><span>Cut pauses and ums<small>Tighter pacing; audio and video stay synchronized</small></span></label>
         <label class="switch"><input type="checkbox" id="c-zoom"${c.zoom ? " checked" : ""}><span>Punch-in zoom<small>Applies a subtle punch-in crop to the excerpt</small></span></label>
       </div>
-      <div class="field"><label class="switch"><input type="checkbox" id="c-up"${c.upload ? " checked" : ""}${S.info.upload ? "" : " disabled"}><span>Upload the clips when done<small>Publishing is not connected in the Rust engine yet</small></span></label></div>
-      <div class="go-row"><span></span><button class="btn rec" id="c-go" type="button"><span class="dot"></span>Create edited clips</button></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="c-up"${c.upload ? " checked" : ""}${S.info.upload ? "" : " disabled"}><span>Upload the clips when done<small>Publishes clips to your configured destinations</small></span></label></div>
+      <div class="go-row"><span></span><button class="btn rec" id="c-go" type="button"><span class="dot"></span>Find the best moments</button></div>
     </section>
     <section class="card">${sh("02", "How it works")}<ol class="steps">
-      <li><div><b>Read the video</b><small>Reads the source duration and divides it into the number of excerpts you selected.</small></div></li>
-      <li><div><b>Create evenly sampled excerpts</b><small>The Rust engine detects visual scene changes and prefers nearby boundaries, falling back to evenly spaced excerpts. It does not yet run transcript/vision semantic ranking.</small></div></li>
-      <li><div><b>Edited in different looks</b><small>Auto mix rotates cinematic, vivid and monochrome looks. Choose one look or keep the mix.</small></div></li>
+      <li><div><b>Read the video</b><small>Samples visual frames and uses word-level transcription when available.</small></div></li>
+      <li><div><b>Analyze and rank the best moments</b><small>A vision-capable model can rank sampled frames alongside the transcript for hook, action and payoff. Text-only models can rank transcript moments. If analysis is unavailable, native visual ranking and scene-assisted sampling provide a fallback.</small></div></li>
+      <li><div><b>Edited in different looks</b><small>Auto mix rotates cinematic, punchy and high-contrast manga-ink treatments. Choose one look or keep the mix.</small></div></li>
     </ol></section>
   </div>`;
   const save = () => store.set("clip", c);
