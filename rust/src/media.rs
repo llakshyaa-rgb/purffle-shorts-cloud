@@ -50,6 +50,15 @@ fn query_variants(query:&str)->Vec<String>{
  out.retain(|v|!v.is_empty()&&!v.eq_ignore_ascii_case(query));
  out.dedup();out.truncate(2);out
 }
+fn strip_metadata_html(value:&str)->String{
+ let mut out=String::with_capacity(value.len());let mut inside=false;
+ for ch in value.chars(){match ch{'<' => inside=true,'>' => inside=false,_ if !inside=>out.push(ch),_=>{}}}
+ out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+fn media_url_slug(url:&str)->String{
+ url.trim_end_matches('/').rsplit('/').next().unwrap_or("").split('?').next().unwrap_or("")
+  .replace('-'," ").replace('_'," ")
+}
 fn commons_license_allowed(meta:&Value)->bool{
  let clean=|key:&str|meta.pointer(&format!("/{key}/value")).and_then(Value::as_str).unwrap_or("").to_lowercase();
  let license=clean("LicenseShortName");let terms=clean("UsageTerms");let combined=format!("{license} {terms}");
@@ -187,10 +196,14 @@ impl MediaClient {
                     (true,true)=>if r.prefer_4k{a.cmp(&b)}else{b.cmp(&a)},_=>a.cmp(&b)}
             });
             if let Some((url,width,height))=selected{
+                let alt=item.get("alt").and_then(Value::as_str).unwrap_or("");
+                let slug=item.get("url").and_then(Value::as_str).map(media_url_slug).unwrap_or_default();
+                let tags=item.get("tags").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                let searchable=format!("{slug} {alt} {tags}");
                 out.push(MediaAsset{source:"pexels".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
-                    title:item.get("alt").and_then(Value::as_str).unwrap_or(&r.query).into(),preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
+                    title:if alt.is_empty(){r.query.clone()}else{alt.into()},preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
                     url,width,height,duration:item.get("duration").and_then(Value::as_f64),
-                    attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("alt").and_then(Value::as_str).unwrap_or("").to_owned(),description:String::new(),categories:String::new()});
+                    attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:searchable,description:String::new(),categories:String::new()});
             }
         }
         Ok(out)
