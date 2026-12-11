@@ -170,3 +170,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Rust MCP now negotiates the same three supported protocol versions as Python, rejects non-object JSON-RPC requests, and reports unknown tool names as protocol-level invalid-parameter errors instead of wrapping them as tool execution failures.
+
+
+- Optional YouTube metadata localization now deduplicates and validates requested language codes, skips the video's own language, rejects unrequested model-returned languages, strips hashtags/emoji and quotes from localized titles, strips hashtags/emoji from descriptions, and applies YouTube title/description length limits. Localization remains advisory and never fails the render.
