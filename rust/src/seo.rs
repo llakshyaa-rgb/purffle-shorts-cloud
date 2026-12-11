@@ -36,7 +36,7 @@ pub fn matches_subject(phrase:&str,subject:&std::collections::HashSet<String>,ne
 }
 pub fn relevance(phrase:&str,subject:&std::collections::HashSet<String>,main:&std::collections::HashSet<String>)->usize{
  let terms=subject_terms(phrase);
- 2*terms.intersection(subject).count()+usize::from(!terms.is_disjoint(main))
+ 2*terms.intersection(subject).count()+if terms.is_disjoint(main){0}else{1}
 }
 
 pub fn keyword_block(phrases:&[String])->String{
