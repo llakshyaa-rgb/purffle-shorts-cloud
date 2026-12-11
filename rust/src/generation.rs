@@ -306,7 +306,7 @@ impl GenerationEngine {
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
-                let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
+                let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
                     &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
