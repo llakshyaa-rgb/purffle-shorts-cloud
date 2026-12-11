@@ -1013,12 +1013,14 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
       };
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+      let runtime_end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
+      let runtime_end_pad=if runtime_end_cta.trim().is_empty(){0.6}else{1.8};
       if generated_script&&!offline_mode{
        let target=seconds.max(1) as f64;
        let max_corrections=if project.script.style=="longform"{4}else{1};
        let tolerance=if project.script.style=="longform"{(target*0.15).max(15.0)}else{(target*0.15).max(7.0)};
        for attempt in 0..max_corrections{
-        let current_total=audio.duration+0.6;
+        let current_total=audio.duration+runtime_end_pad;
         if (current_total-target).abs()<=tolerance{break;}
         jobs.update(id,"running",54,"runtime_correction",&format!("Adjusting script to measured voice duration ({}/{max_corrections})",attempt+1));
         let candidate=match engine.fit_measured_runtime(&project.script,seconds,audio.duration,body.get("provider").and_then(Value::as_str),body.get("model").and_then(Value::as_str)).await{
@@ -1041,7 +1043,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
          Ok(value)=>value,
          Err(error)=>{tracing::warn!("Replacement narration failed; retaining previous usable script and voice: {error:#}");break;}
         };
-        let corrected_total=corrected.duration+0.6;
+        let corrected_total=corrected.duration+runtime_end_pad;
         if (corrected_total-target).abs()>(current_total-target).abs()&&(corrected_total-target).abs()>tolerance{
          tracing::info!("Runtime correction did not improve measured duration; retaining previous script and voice");break;
         }
