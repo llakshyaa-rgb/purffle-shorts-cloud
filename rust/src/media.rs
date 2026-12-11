@@ -140,8 +140,8 @@ impl MediaClient {
         let mut out=Vec::new();
         let allow=if request.sources.is_empty(){vec!["commons".to_owned(),"pixabay".to_owned(),"pexels".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
-        if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
-        if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
+        if allow.iter().any(|v|v=="pixabay"||v=="pixabay-photos"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
+        if allow.iter().any(|v|v=="pexels"||v=="pexels-photos"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
         // Expand only when the exact query produced no candidates; retain its subject nouns.
         if out.is_empty(){
             for variant in query_variants(&request.query){
