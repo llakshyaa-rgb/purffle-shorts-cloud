@@ -1238,6 +1238,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   }
   scene_times.sort_by(f64::total_cmp);scene_times.dedup_by(|a,b|(*a-*b).abs()<0.25);
   let analysis_work=output_root.join("clips").join(format!("job-{id}")).join("analysis");
+  if let Err(e)=tokio::fs::create_dir_all(&analysis_work).await{jobs.fail(id,format!("Could not create clip analysis folder: {e}"));return;}
   let mut native_features=crate::clip_analysis::native_visual_features(&source_path,duration,&analysis_work,1.5,240,&token).await.unwrap_or_default();
   let native_context=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180).await.unwrap_or_else(|_|json!({}));
   let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
