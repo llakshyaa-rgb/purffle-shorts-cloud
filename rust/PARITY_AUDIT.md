@@ -377,3 +377,12 @@ These are source-level changes only. No Rust build, runtime publishing, or devic
 - **Research/generation:** added the Python topic-source sensitive-event filter to Rust YouTube autocomplete phrase hygiene, preventing tragedy, crime and political-election phrases from entering ordinary search-topic suggestions.
 
 These are implementation-level parity improvements. They do not establish that every Python feature is ported or that the Rust crate compiles; no build or device runtime certification was performed here.
+
+## TTS/audio parity completion pass — 2026-12-11
+
+- Replaced per-request Kokoro/Coqui Python subprocesses with one persistent, supervised JSON-lines worker shared by cloned SpeechEngine handles. The worker retains Kokoro pipelines by language and Coqui model instances by model ID, serializes inference, redirects model stdout away from its protocol, bounds requests, detects dead workers, and restarts after transport/process failures. Models therefore remain resident between synthesis calls until the engine is dropped or the worker exits.
+- Restored Python's comma-separated voice-list selection semantics and disabled cache reuse for rotating voice lists. Cache identity now uses Python's exact ordered, unit-separator SHA-256 input and 32-character key prefix.
+- Added explicit cache-access markers so least-recently-used eviction tracks cache hits, includes audio plus word/timing/access sidecars in size accounting, removes all sidecars together, and applies the configured size limit during periodic pruning.
+- Coqui reports its selected model identifier as the voice label, matching Python; Kokoro keeps its language-specific voice selection. Local model output is still converted to the engine's standard MP3 artifact for the existing Rust render pipeline.
+- Added source-level regression tests for cache-key width and voice-list selection. These changes were committed directly to rust-rewrite.
+- No Rust build, test execution, local-model inference, or Android/Termux runtime verification is claimed. Local model packages and weights remain optional prerequisites and are not downloaded automatically.
