@@ -152,3 +152,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 - Rust configuration now preserves Python's explicit-empty `END_CTA` semantics (empty disables the ending card), normalizes case-sensitive style/provider/platform lists before validation, filters metadata-localization language codes using Python's language-code shape, and applies Python's review-round, score, batch-size, caption-word, volume, transition and clip-pause bounds.
 - Dialogue assembly now trims provider padding around each spoken line, normalizes each line to PCM before concatenation, inserts the actual 180 ms inter-line gap that its word clock reports, shifts word timestamps by the retained audio start, and applies the subtle per-speaker fantasy pitch/volume profiles for speakers B–F. This replaces the previous timing drift where the metadata clock added gaps that the concatenated audio did not contain.
+
+
+- `story.rs` now preserves the Python script metadata surface (`hook_text`, `cast`, `category`, Script Doctor score/review/rubric), sanitizes title and hook text, validates category and speaker IDs, filters emphasis to actual spoken words, and reconstructs Python-style YouTube tags and hashtags including the Shorts tag rules and long-form exception.
