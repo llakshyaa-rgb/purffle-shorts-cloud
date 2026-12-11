@@ -5,10 +5,12 @@ use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{path::{Path, PathBuf}, process::Stdio, time::Duration};
+use std::{path::{Path, PathBuf}, process::Stdio, time::Duration, sync::atomic::{AtomicUsize,Ordering}};
 use sha2::{Digest,Sha256};
 use tokio::{fs, process::Command};
 use crate::{config::EngineConfig, story::ScriptDocument, timing::{estimate_timings, tokenize, Word}};
+
+static VOICE_CACHE_WRITES:AtomicUsize=AtomicUsize::new(0);
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct SpeechRequest {
@@ -187,8 +189,8 @@ impl SpeechEngine {
                 if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
                 let _=fs::write(&cache_timing,timing.as_bytes()).await;
             }
-            let max_mb=self.config.number("VOICE_CACHE_LIMIT_MB").unwrap_or(500.0).max(16.0) as u64;
-            let _=prune_voice_cache(&cache_dir,max_mb).await;
+            let writes=VOICE_CACHE_WRITES.fetch_add(1,Ordering::Relaxed)+1;
+            if writes%24==0{let max_mb=self.config.number("VOICE_CACHE_LIMIT_MB").unwrap_or(400.0).max(16.0) as u64;let _=prune_voice_cache(&cache_dir,max_mb).await;}
         }
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words, timing })
     }
