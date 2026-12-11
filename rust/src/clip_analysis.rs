@@ -84,7 +84,7 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  let interval=(duration/12.0).max(1.0);let pattern=folder.join("frame-%02d.jpg");
  let output=tokio::select!{
   _=token.cancelled()=>return Ok(None),
-  r=Command::new(crate::process::ffmpeg_bin()?).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
+  r=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
    .args(["-vf"]).arg(format!("fps={:.6},scale=384:-2:flags=fast_bilinear",1.0/interval)).args(["-frames:v","12","-q:v","7"]).arg(&pattern).output()=>r?
  };
  if !output.status.success(){return Ok(None);}
@@ -135,7 +135,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
   if help.is_err(){return Ok(None);}
   tokio::fs::create_dir_all(work).await?;
   let audio=work.join("transcript-audio.wav");let output=work.join("transcript");
-  let extracted=tokio::select!{_=token.cancelled()=>return Ok(None),r=Command::new(crate::process::ffmpeg_bin()?).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source).args(["-vn","-ac","1","-ar","16000","-c:a","pcm_s16le"]).arg(&audio).output()=>r};
+  let extracted=tokio::select!{_=token.cancelled()=>return Ok(None),r=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source).args(["-vn","-ac","1","-ar","16000","-c:a","pcm_s16le"]).arg(&audio).output()=>r};
   if !extracted?.status.success(){return Ok(None);}
   let mut whisper=Command::new("whisper-cli");whisper.args(["-m"]).arg(model).arg("-f").arg(&audio).args(["-osrt","-of"]).arg(&output).arg("-ng");
   let result=tokio::select!{_=token.cancelled()=>return Ok(None),r=whisper.output()=>r};
@@ -328,7 +328,7 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
  let every=sample_every.max(duration/max_samples as f64);
  let frames=(duration/every).ceil().clamp(1.0,max_samples as f64) as usize;
  let width=96usize;let height=54usize;let frame_bytes=width*height*3;
- let mut command=Command::new(crate::process::ffmpeg_bin()?);
+ let mut command=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true);
  command.args(["-hide_banner","-loglevel","error","-i"]).arg(source)
   .args(["-vf",&format!("fps={:.8},scale={width}:{height}:flags=area,format=rgb24",1.0/every),"-frames:v",&frames.to_string(),"-f","rawvideo","pipe:1"]);
  command.kill_on_drop(true);
@@ -366,7 +366,7 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
   if entry.path().extension().and_then(|v|v.to_str())==Some("jpg"){let _=tokio::fs::remove_file(entry.path()).await;}
  }}
  let interval=every.max(duration/max_samples.max(1) as f64);let pattern=folder.join("context-%04d.jpg");
- let extracted=Command::new(crate::process::ffmpeg_bin()?).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
+ let extracted=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
   .args(["-vf",&format!("fps={:.6},scale=320:180:flags=area",1.0/interval),"-frames:v",&max_samples.to_string(),"-q:v","7"])
   .arg(&pattern).output().await?;
  if !extracted.status.success(){return Ok(result);}
