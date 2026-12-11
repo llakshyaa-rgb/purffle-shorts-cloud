@@ -271,3 +271,10 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Direct Instagram Reel publishing now also checks cancellation during container creation, resumable upload, processing-status polling, and final publish submission.
 - The server marks a cancelled cross-post operation as a cancelled job rather than misreporting it as an ordinary publishing failure. Upload-Post idempotency remains in place so a retry does not blindly duplicate an accepted submission.
 - This adds cooperative cancellation; it does not claim that a remote platform can retract a request already accepted by that platform. End-to-end compile/runtime verification remains outstanding.
+
+
+## Destination-specific cross-post retry parity — 2026-12-11
+
+- Upload retries now read previously stored platform outcomes from either Rust's `crosspost` metadata or Python's `published` metadata and skip destinations already in a terminal success-like state (`posted`, `scheduled`, `submitted`, or `draft`). Only unfinished destinations are sent to Upload-Post/Instagram again.
+- Results are merged rather than replacing successful earlier destinations, and Rust writes both metadata keys so Python and Rust runs can resume the same publishing record without losing platform outcomes.
+- Combined with the prior cancellation pass, cross-post jobs now support cooperative cancellation and destination-specific retry. A remote platform may still finish a request already accepted before cancellation; idempotency keys remain enabled.
