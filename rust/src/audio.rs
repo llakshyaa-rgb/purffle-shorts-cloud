@@ -608,6 +608,11 @@ try:
   cuda=ctranslate2.get_cuda_device_count()>0
  except Exception:
   pass
+ # Match Python Studio's lightweight auto mode: on CPU, do not unexpectedly load
+ # Whisper for every spoken line. Users can still force ALIGN=faster-whisper.
+ if mode=="auto" and not cuda:
+  print("[]")
+  raise SystemExit(0)
  selected=local_model if local_model else model
  m=WhisperModel(selected,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
                 download_root=cache+"/faster-whisper",local_files_only=True)
