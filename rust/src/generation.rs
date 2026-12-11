@@ -408,7 +408,8 @@ impl GenerationEngine {
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
                     &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
-                let is_character_scene=script.style.eq_ignore_ascii_case("fantasy")||prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:");
+                let upper_prompt=prompt.to_ascii_uppercase();
+                let is_character_scene=script.style.eq_ignore_ascii_case("fantasy")||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
                 if reference_image.is_none()&&openai_reference_enabled&&is_character_scene&&character_identity!="none"&&!character_identity.trim().is_empty(){
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
@@ -425,7 +426,7 @@ impl GenerationEngine {
                     }
                     if sheet_path.is_file(){reference_image=Some(sheet_path);}
                 }
-                let character_film=script.style.eq_ignore_ascii_case("fantasy");
+                let character_film=script.style.eq_ignore_ascii_case("fantasy")||prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let mut scene_sources=visual_sources.to_vec();
                 if character_film{
                     scene_sources.retain(|v|["openai","openai-images","ai","dalle","gpt-image","pollinations","cloudflare"].contains(&v.to_ascii_lowercase().as_str()));
@@ -486,7 +487,7 @@ impl GenerationEngine {
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
-                let character_film=script.style.eq_ignore_ascii_case("fantasy");
+                let character_film=script.style.eq_ignore_ascii_case("fantasy")||prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
                     &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
