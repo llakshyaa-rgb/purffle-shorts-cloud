@@ -120,7 +120,7 @@ impl MediaClient {
         Ok(Self{http:Client::builder().connect_timeout(Duration::from_secs(10)).timeout(timeout).pool_max_idle_per_host(8).build()?,
             pexels:std::env::var("PEXELS_API_KEY").ok().filter(|s|!s.trim().is_empty()),
             pixabay:std::env::var("PIXABAY_API_KEY").ok().filter(|s|!s.trim().is_empty()),
-            cache:Arc::new(Mutex::new(HashMap::new())),cache_path:PathBuf::from(media_dir).join(".purffle_search_cache.json")})
+            cache:Arc::new(Mutex::new(HashMap::new())),cache_path:PathBuf::from(media_dir).join(".purffle_search_cache_rust.json")})
     }
     pub async fn search(&self,request:MediaSearch)->Result<Vec<MediaAsset>>{
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
@@ -169,8 +169,22 @@ impl MediaClient {
             for variant in query_variants(&request.query){
                 let mut relaxed=request.clone();relaxed.query=variant;
                 if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&relaxed,limit).await.unwrap_or_default());}
-                if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay{out.extend(self.pixabay_search(&relaxed,key,limit).await.unwrap_or_default());}}
-                if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels{out.extend(self.pexels_search(&relaxed,key,limit).await.unwrap_or_default());}}
+                if let Some(key)=&self.pixabay{
+                    if allow.iter().any(|v|v=="pixabay"){
+                        let mut found=self.pixabay_search(&relaxed,key,limit).await.unwrap_or_default();
+                        if found.is_empty()&&relaxed.kind!="photo"{let mut photos=relaxed.clone();photos.kind="photo".into();found=self.pixabay_search(&photos,key,limit).await.unwrap_or_default();}
+                        out.extend(found);
+                    }
+                    if allow.iter().any(|v|v=="pixabay-photos"){let mut photos=relaxed.clone();photos.kind="photo".into();out.extend(self.pixabay_search(&photos,key,limit).await.unwrap_or_default());}
+                }
+                if let Some(key)=&self.pexels{
+                    if allow.iter().any(|v|v=="pexels"){
+                        let mut found=self.pexels_search(&relaxed,key,limit).await.unwrap_or_default();
+                        if found.is_empty()&&relaxed.kind!="photo"{let mut photos=relaxed.clone();photos.kind="photo".into();found=self.pexels_search(&photos,key,limit).await.unwrap_or_default();}
+                        out.extend(found);
+                    }
+                    if allow.iter().any(|v|v=="pexels-photos"){let mut photos=relaxed.clone();photos.kind="photo".into();out.extend(self.pexels_search(&photos,key,limit).await.unwrap_or_default());}
+                }
                 if !out.is_empty(){break;}
             }
         }
