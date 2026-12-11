@@ -146,10 +146,15 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
 fn normalize(results:&serde_json::Map<String,Value>,platforms:&[String])->Value{
  Value::Object(platforms.iter().map(|p|{
   let v=results.get(p).cloned().unwrap_or(Value::Null);
-  let status=if v["skipped"].as_bool()==Some(true){"skipped"}else if v["success"].as_bool()==Some(true){
-   if v["fallback_to_inbox"].as_bool()==Some(true){"draft"}else{"posted"}
-  }else if v.is_null(){"submitted"}else{"failed"};
-  (p.clone(),json!({"status":status,"url":v["url"],"id":v["post_id"].as_str().or(v["publish_id"].as_str()).or(v["container_id"].as_str()),
-   "error":v["error"].as_str().or(v["message"].as_str()).or(v["skip_reason"].as_str())}))
+  let skipped=v["skipped"].as_bool()==Some(true);
+  let inbox=v["fallback_to_inbox"].as_bool()==Some(true);
+  let success=v["success"].as_bool()==Some(true);
+  let status=if skipped{"skipped"}else if success{if inbox{"draft"}else{"posted"}}else if v.is_null(){"submitted"}else{"failed"};
+  let error=v["error"].as_str().or(v["message"].as_str()).or(v["skip_reason"].as_str())
+   .map(str::to_owned).or_else(||if inbox{Some("Sent to the TikTok inbox: open TikTok to publish it.".into())}
+    else if skipped{Some("This network is not connected in Upload-Post.".into())}else{None});
+  let id=v["post_id"].as_str().or(v["publish_id"].as_str()).or(v["container_id"].as_str())
+   .or(v["job_id"].as_str()).or(v["id"].as_str());
+  (p.clone(),json!({"status":status,"url":v["url"],"id":id,"error":error}))
  }).collect())
 }
