@@ -161,6 +161,16 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(!request.scenes.is_empty()||full_background,"render requires scenes unless a full-screen background video is configured");
  let scene_total=request.scenes.iter().map(|s|s.duration).sum::<f64>();
  let total=if full_background{audio_duration(&request.audio_path).await?}else{scene_total};
+ // Use a random in-point when a background source is longer than the finished video.
+ let background_start=if let Some(path)=background.as_ref(){
+  match crate::process::probe(path).await{
+   Ok(info) if info.has_video&&info.duration>total+1.0=>{
+    let available=(info.duration-total-0.5).max(0.0);
+    let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs();
+    (seed as f64/u64::MAX as f64*available).clamp(0.0,available)
+   },_=>0.0
+  }
+ }else{0.0};
  anyhow::ensure!(total.is_finite()&&total>0.05&&total<=3600.0,"render duration exceeds 60 minutes");
  let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
  let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
@@ -234,7 +244,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
  let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
- let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
+ let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-ss",&format!("{background_start:.3}"),"-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let mut emoji_inputs=Vec::<(usize,usize)>::new();
  let mut pillow_inputs=Vec::<(usize,usize)>::new();
  for (overlay_index,asset) in &pillow_assets{
