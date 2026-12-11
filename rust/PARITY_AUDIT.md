@@ -306,3 +306,14 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Learning and analytics now select higher-performing examples using Python's top-half rule, exclude those from lower-performing examples, and use up to five lower examples rather than overlapping best/worst sets.
 - Analytics calibration now waits for at least five scored videos (and five retention-scored videos) before publishing either correlation, matching Python's evidence threshold.
 - Remaining gaps are unchanged in principle: native PNG/Pillow-artwork parity, richer candidate-level clip planning and batch behaviour, full visual diversity/cache/reference editing, local TTS model reuse and provider edge cases, analytics refresh/YPP persistence and recommendation parity, complete translation/style normalization, CLI flag/output details, Studio payload/mobile parity, exact MCP optional defaults, and final compilation/runtime certification.
+
+
+## Follow-up parity pass — stock discovery and clip publishing metadata
+
+- Stock discovery now retains the provider's original result rank and descriptive evidence rather than scoring only the displayed title. Python-style relevance, presentation-term removal, rank weighting, aspect fit, minimum resolution and scene-duration bonuses are applied in Rust.
+- Pexels now follows the Python video-file resolution policy (1080p minimum when available, smallest suitable file by default, highest suitable file with `PREFER_4K`), uses medium search size, and preserves URL-slug/alt/tag evidence. Photo requests use the original Pexels image.
+- Pixabay requests now use safe search, the Python 20-result page size, image-only photo search with orientation mapping, and the matching large/medium/small video choice for `PREFER_4K`.
+- Wikimedia Commons now requests the same page/category metadata as Python, filters to supported image/video MIME types, rejects extreme panoramic media for portrait use, retains filename/category/description/artist metadata, and applies the same weighted relevance evidence.
+- The media endpoint accepts the Python photo-only provider aliases. Provider defaults now query Commons, Pixabay, then Pexels, while final selection remains relevance-first.
+- Rust clip creation now requests LLM-written, standalone title/hook/description/hashtags/tags/score/reason metadata for its already-selected clips. It falls back to transcript-derived metadata if enrichment is unavailable and preserves candidate indices when individual metadata entries are missing.
+- These additions close further parity gaps but do not complete every Python visual-library archetype, local model reuse, every less-common provider response, all clipper orchestration details, or final compilation/runtime certification.
