@@ -794,7 +794,9 @@ fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f6
 }
 fn longform_chapter_description_timed(description:&str,script:&ScriptDocument,total:f64,timeline:&[crate::timing::SceneTiming])->String{
  if !script.style.eq_ignore_ascii_case("longform")||total<180.0||timeline.len()<3{return description.to_owned();}
- let count=6usize.min(3usize.max((total/120.0).round() as usize));
+ let ratio=total/120.0;let floor=ratio.floor();let fraction=ratio-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as u64)%2==0{floor}else{floor+1.0};
+ let count=6usize.min(3usize.max(rounded as usize));
  let mut selected=vec![0usize];
  for slot in 1..count{
   let target=total*slot as f64/count as f64;
