@@ -148,6 +148,28 @@ impl ScriptDocument {
             clean.push(scene);
         }
         self.scenes=clean;
+        if self.style=="fantasy"{
+            let mut used=self.scenes.iter().map(|scene|normalized_speaker(&scene.speaker)).collect::<Vec<_>>();
+            used.sort();used.dedup();
+            let original=self.cast.clone();let mut remap=std::collections::HashMap::new();let mut speaking_cast=Vec::new();
+            for old in used{
+                let index=old.chars().next().unwrap_or('A') as usize-'A' as usize;
+                let name=original.get(index).cloned().unwrap_or_else(||format!("Character {old}"));
+                let new_speaker=char::from(b'A'+speaking_cast.len().min(5) as u8).to_string();
+                remap.insert(old,new_speaker);speaking_cast.push(name);
+            }
+            if speaking_cast.is_empty(){speaking_cast.push("Narrator".into());}
+            self.cast=speaking_cast;
+            let cast_names=self.cast.join(", ");
+            for scene in &mut self.scenes{
+                scene.speaker=remap.get(&scene.speaker).cloned().unwrap_or_else(||"A".into());
+                let index=scene.speaker.chars().next().unwrap_or('A') as usize-'A' as usize;
+                let speaker_name=self.cast.get(index).map(String::as_str).unwrap_or("Narrator");
+                if !scene.visual_prompt.contains("CLOSED CAST / SHOT LOCK:"){
+                    scene.visual_prompt.push_str(&format!("\n\nCLOSED CAST / SHOT LOCK: The only characters permitted anywhere in this film are these named speaking cast members: {cast_names}. This shot's active speaker is {speaker_name}; make this exact character the clear foreground subject with their face and mouth visible while their supplied line plays. A listener may appear only if they are another named speaking cast member. No unnamed extras, crowds, guards, villagers, passers-by, silhouettes, background faces, newly invented people or creatures, or silent recurring characters. Preserve each cast member's established face, hair, body, costume, colors and signature props across every appearance."));
+                }
+            }
+        }
         anyhow::ensure!(!self.scenes.is_empty(),"script has no usable narration or dialogue");
         let limit=match self.style.as_str(){"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
         while self.scenes.len()>limit{
@@ -164,6 +186,8 @@ impl ScriptDocument {
             if !next.visual_prompt.is_empty()&&!first.visual_prompt.to_lowercase().contains(&next.visual_prompt.to_lowercase()){
                 first.visual_prompt=format!("A coherent documentary shot connecting {} with {}; keep both subjects clear, vertical framing, no text.",first.visual_prompt.trim_end_matches('.'),next.visual_prompt.trim_end_matches('.'));
             }
+            for word in next.emphasis{if first.emphasis.len()<3&&!first.emphasis.contains(&word){first.emphasis.push(word);}}
+            if first.emoji.is_empty(){first.emoji=next.emoji;}
         }
         let duration=target_seconds.max(1) as f64/self.scenes.len() as f64;
         for scene in &mut self.scenes{if scene.duration.is_none(){scene.duration=Some(duration);}}
