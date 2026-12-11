@@ -57,7 +57,7 @@ pub fn choose_effects(script:&crate::story::ScriptDocument,shots:&[crate::timing
   if ["fantasy","story","adventure"].contains(&script.style.to_ascii_lowercase().as_str()){preferred.extend(["cinema","dream","dramatic","deep"]);}
   let mut categories=Vec::<&str>::new();
   for id in preferred.into_iter().chain(FAMILIES.iter().map(|f|f.0)){
-   if !categories.contains(&id)&&!recent.iter().any(|v|v==id)&&previous!=id{categories.push(id);}
+   if !categories.contains(&id)&&!recent.iter().any(|v|v.as_str()==id)&&previous.as_str()!=id{categories.push(id);}
   }
   if categories.is_empty(){categories=FAMILIES.iter().map(|f|f.0).collect();}
   let category=categories[rng.index(categories.len())];
