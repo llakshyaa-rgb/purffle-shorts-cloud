@@ -261,6 +261,9 @@ impl GenerationEngine {
         let mut visuals=Vec::new();
         let mut warnings=Vec::new();
         let shot_plan=crate::director::direct(&script);
+        crate::director::apply_to_script(&mut script,&shot_plan);
+        // Persist the authored prompt plus advisory director notes, matching Python pipeline side effects.
+        script.save_atomic(&script_path)?;
         if generate_visuals{
             let mut used_media_in_job=std::collections::HashSet::<String>::new();
             for(index,scene)in script.scenes.iter().enumerate(){
