@@ -1186,7 +1186,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         .or_else(||project.visuals.iter().find(|a|a.scene==shot.index+1&&a.part==0));
        let Some(asset)=asset else {continue;};
        let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-       if fantasy_style{
+       if fantasy_style||shot.part>0{
         camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();
        }
        let effect=effect_plan.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
@@ -2037,7 +2037,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    if let Some(asset)=asset{
     let path=asset["path"].as_str().unwrap_or("").to_owned();
     let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-    if script.style.eq_ignore_ascii_case("fantasy"){camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();}
+    if script.style.eq_ignore_ascii_case("fantasy")||shot.part>0{camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();}
     let effect=translation_effects.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
     scenes.push(RenderScene{path,duration:(shot.end-shot.start).max(0.1),is_image:asset["is_image"].as_bool().unwrap_or(false),effect,camera});
    }
