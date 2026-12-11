@@ -106,10 +106,8 @@ pub struct SpeechEngine {
     local_tts_worker: Arc<Mutex<Option<LocalTtsWorker>>>,
 }
 
-async fn detect_silences(path:&Path,duration:f64)->Vec<(f64,f64)>{
- let mut silences=crate::process::silences(path,-38.0,0.12).await.unwrap_or_default();
- if let Some((start,_))=silences.last().copied(){if start<duration{if let Some(last)=silences.last_mut(){last.1=duration;}}}
- silences
+async fn detect_silences(path:&Path,_duration:f64)->Vec<(f64,f64)>{
+ crate::process::silences(path,-38.0,0.12).await.unwrap_or_default()
 }
 fn default_edge_voice(language:&str)->&'static str{
  match language.split('-').next().unwrap_or("en"){
