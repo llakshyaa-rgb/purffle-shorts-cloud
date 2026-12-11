@@ -41,6 +41,51 @@ fn strip_emoji_text(value:&str)->String{
    &&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
  }).collect()
 }
+fn clean_narration_text(value:&str)->String{
+ let plain=strip_emoji_text(value);let mut stripped=String::new();let chars=plain.chars().collect::<Vec<_>>();let mut i=0usize;
+ while i<chars.len(){
+  if chars[i]=='['{i+=1;while i<chars.len()&&chars[i]!=']'{i+=1;}i+=usize::from(i<chars.len());stripped.push(' ');continue;}
+  if chars[i]=='('{
+   let end=(i+1..chars.len()).find(|j|chars[*j]==')');
+   if let Some(end)=end{
+    let content=chars[i+1..end].iter().collect::<String>().to_ascii_lowercase();
+    if ["pause","beat","music","sfx","laugh"].iter().any(|term|content.trim_start().starts_with(term)){
+     i=end+1;stripped.push(' ');continue;
+    }
+   }
+  }
+  if chars[i]=='h'{
+   let rest=chars[i..].iter().collect::<String>().to_ascii_lowercase();
+   if ["https://","http://"].iter().any(|url|rest.starts_with(url)){
+    while i<chars.len()&&!chars[i].is_whitespace(){i+=1;}stripped.push(' ');continue;
+   }
+  }
+  if chars[i]=='#'&&(i==0||!chars[i-1].is_alphanumeric()&&chars[i-1]!='_'){
+   i+=1;while i<chars.len()&&(chars[i].is_alphanumeric()||chars[i]=='_'){i+=1;}stripped.push(' ');continue;
+  }
+  let ch=chars[i];if matches!(ch,'*'|'_'|'~'|'>'|'|')||(ch as u32)==96{stripped.push(' ');}
+  else if ch=='—'||ch=='–'{stripped.push_str(", ");}
+  else{stripped.push(ch);}
+  i+=1;
+ }
+ let mut output=Vec::new();
+ for line in stripped.lines(){
+  let mut line=line.trim().to_owned();let lower=line.to_ascii_lowercase();
+  for label in ["narrator:","voice over:","voiceover:","vo:","host:","hook:","cta:"]{
+   if lower.starts_with(label){line=line[label.len()..].trim().to_owned();break;}
+  }
+  if lower.starts_with("scene ")&&line.find(':').is_some(){let pos=line.find(':').unwrap();line=line[pos+1..].trim().to_owned();}
+  if !line.is_empty(){output.push(line);}
+ }
+ let mut text=output.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+ for punctuation in [",",".","!","?",";",":"]{text=text.replace(&format!(" {punctuation}"),punctuation);}
+ for punctuation in [".","!","?",";",":"]{text=text.replace(&format!(", {punctuation}"),punctuation);}
+ text
+}
+fn clean_search_text(value:&str)->String{
+ strip_emoji_text(value).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'#')).collect::<String>()
+  .split_whitespace().collect::<Vec<_>>().join(" ")
+}
 fn normalized_speaker(value:&str)->String{
  let first=value.trim().chars().next().unwrap_or('A').to_ascii_uppercase();
  if ('A'..='F').contains(&first){first.to_string()}else{"A".into()}
@@ -122,8 +167,8 @@ impl ScriptDocument {
         if let Some(score)=self.score.as_mut(){*score=(*score).min(100);}
         let mut clean=Vec::new();
         for mut scene in self.scenes.drain(..){
-            scene.narration=scene.narration.split_whitespace().collect::<Vec<_>>().join(" ");
-            scene.dialogue=scene.dialogue.split_whitespace().collect::<Vec<_>>().join(" ");
+            scene.narration=clean_narration_text(&scene.narration);
+            scene.dialogue=clean_narration_text(&scene.dialogue);
             if scene.narration.is_empty()&&scene.dialogue.is_empty(){continue;}
             if scene.search_query.trim().is_empty(){
                 let source=if scene.narration.is_empty(){&scene.dialogue}else{&scene.narration};
@@ -131,7 +176,7 @@ impl ScriptDocument {
                     .take(6).collect::<Vec<_>>().join(" ");
                 if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
             }
-            scene.search_query=scene.search_query.split_whitespace().take(60).collect::<Vec<_>>().join(" ");
+            scene.search_query=clean_search_text(&scene.search_query).split_whitespace().take(60).collect::<Vec<_>>().join(" ");
             let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
                 .map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
                 .filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
