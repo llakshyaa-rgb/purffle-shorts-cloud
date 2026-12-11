@@ -753,46 +753,67 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
 
-    async fn generate_image(&self, prompt: &str, scene: usize) -> Result<VisualAsset> {
-        let decision = image_router::choose_model(prompt, &self.config.cloudflare_image_model);
-        let (account, token) = self.config.cloudflare_credentials()?;
-        let (width, height) = crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
-        let model = decision.model;
-        let key = ContentCache::key(&[
-            model.as_bytes(), prompt.trim().as_bytes(), width.to_string().as_bytes(), height.to_string().as_bytes()
-        ]);
-        if let Some(path) = self.cache.get(&key, "png").await? {
+    async fn generate_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
+        let model=decision.model;
+        anyhow::ensure!([image_router::SCHNELL,image_router::KLEIN_4B,image_router::DEV].contains(&model.as_str()),
+            "Unsupported CLOUDFLARE_IMAGE_MODEL: {model}");
+        match self.generate_cloudflare_model(prompt,scene,&model).await{
+            Ok(asset)=>Ok(asset),
+            Err(first_error)=>{
+                let message=first_error.to_string().to_ascii_lowercase();
+                if ["nsfw","safety","unsafe","moderation"].iter().any(|v|message.contains(v)){
+                    let compact=prompt.split_once("REUSABLE CHARACTER:").map(|v|v.0).unwrap_or(prompt);
+                    let unsafe_words=regex::Regex::new(r"(?i)\\b(?:boy|girl|child|children|kid|kids|teenager|teen|minor|young person|bedroom|bed|sleeping|underwear|naked|nudity|sexual|blood|gore)\\b")?;
+                    let compact=unsafe_words.replace_all(compact,"character");
+                    let compact=compact.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let safe=format!("Family-friendly fictional scene, fully clothed. {}. Clear composition, expressive faces, no text or watermark.",compact.chars().take(500).collect::<String>());
+                    return self.generate_cloudflare_model(&safe,scene,&model).await
+                        .map_err(|retry|anyhow::anyhow!("Cloudflare safety retry failed ({retry:#}); original request was rejected ({first_error:#})"));
+                }
+                if ["quota","insufficient neurons","not enough neurons","free allocation","daily limit","monthly limit","billing","402"].iter().any(|v|message.contains(v)){
+                    return Err(first_error);
+                }
+                let fallback=if model==image_router::KLEIN_4B{image_router::SCHNELL}else{image_router::KLEIN_4B};
+                tracing::warn!("Cloudflare image model {} failed for scene {}; trying one fallback {}: {first_error:#}",model.rsplit('/').next().unwrap_or(&model),scene,fallback.rsplit('/').next().unwrap_or(fallback));
+                self.generate_cloudflare_model(prompt,scene,fallback).await
+                    .map_err(|fallback_error|anyhow::anyhow!("Cloudflare image model {model} failed ({first_error:#}); fallback {fallback} failed ({fallback_error:#})"))
+            }
+        }
+    }
+
+    async fn generate_cloudflare_model(&self,prompt:&str,scene:usize,model:&str)->Result<VisualAsset>{
+        let (account,token)=self.config.cloudflare_credentials()?;
+        let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let key=ContentCache::key(&[model.as_bytes(),prompt.trim().as_bytes(),width.to_string().as_bytes(),height.to_string().as_bytes()]);
+        if let Some(path)=self.cache.get(&key,"png").await?{
             let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
             let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-            return Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: true, is_image:true, media_key:String::new(), prompt: prompt.to_owned() });
+            return Ok(VisualAsset{scene,model:model.to_owned(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
         }
-        let url = format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
-        // Match the Workers AI endpoint contracts: FLUX.1 Schnell accepts JSON prompt/steps only;
-        // FLUX.2 Klein and Dev require multipart/form-data even for text-only prompts.
+        let url=format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
         let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
         let image_width=(((width as f64*scale/64.0).round() as u32)*64).max(512).min(1920);
         let image_height=(((height as f64*scale/64.0).round() as u32)*64).max(512).min(1920);
         let request=if model.ends_with("flux-1-schnell"){
-            self.http.post(url).bearer_auth(token)
-                .json(&json!({"prompt":prompt.chars().take(2048).collect::<String>(),"steps":4}))
+            self.http.post(url).bearer_auth(token).json(&json!({"prompt":prompt.chars().take(2048).collect::<String>(),"steps":4}))
         }else{
             let mut form=reqwest::multipart::Form::new()
                 .text("prompt",prompt.chars().take(2048).collect::<String>())
-                .text("width",image_width.to_string())
-                .text("height",image_height.to_string());
+                .text("width",image_width.to_string()).text("height",image_height.to_string());
             if model.ends_with("flux-2-dev"){form=form.text("steps","25");}
             self.http.post(url).bearer_auth(token).multipart(form)
         };
         let response=request.send().await.context("Cloudflare image request failed")?;
-        let status = response.status();
-        let bytes = response.bytes().await?;
-        anyhow::ensure!(status.is_success(), "Cloudflare image HTTP {status}: {}", String::from_utf8_lossy(&bytes).chars().take(500).collect::<String>());
-        let image_bytes = decode_cloudflare_image(&bytes)?;
-        let path = self.cache.put_bytes(&key, "png", &image_bytes).await?;
-        let manifest=json!({"scene":scene,"model":model,"prompt":prompt});
+        let status=response.status();let bytes=response.bytes().await?;
+        anyhow::ensure!(status.is_success(),"Cloudflare image HTTP {status}: {}",String::from_utf8_lossy(&bytes).chars().take(500).collect::<String>());
+        let image_bytes=decode_cloudflare_image(&bytes)?;
+        let path=self.cache.put_bytes(&key,"png",&image_bytes).await?;
+        let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-        Ok(VisualAsset { scene, model, path: path.display().to_string(), cached: false, is_image:true, media_key:String::new(), prompt: prompt.to_owned() })
+        Ok(VisualAsset{scene,model:model.to_owned(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
+
 }
 
 
