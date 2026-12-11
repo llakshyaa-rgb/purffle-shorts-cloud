@@ -375,8 +375,20 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
    jobs.finish(job,json!({"video_id":video_id,"status":"queued","youtube_error":reason,"retry":"after YouTube quota reset"}));
    return;
   }
-  let networks=crosspost::publish(&upload_config,&upload_row,&token).await;
+  let prior_metadata=history.get_meta(&format!("video_{video_id}_metadata")).ok().flatten()
+   .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).unwrap_or_else(||json!({}));
+  let prior_posts=prior_metadata.get("published").or_else(||prior_metadata.get("crosspost"))
+   .and_then(Value::as_object).cloned().unwrap_or_default();
+  let relay_targets=targets.iter().filter(|platform|platform.as_str()!="youtube"
+   && !prior_posts.get(*platform).and_then(|v|v.get("status")).and_then(Value::as_str)
+    .is_some_and(|status|matches!(status,"posted"|"scheduled"|"submitted"|"draft")))
+   .cloned().collect::<Vec<_>>();
+  upload_config.settings.insert("PUBLISH_TO".into(),json!(relay_targets));
+  let mut networks=crosspost::publish(&upload_config,&upload_row,&token).await;
   if token.is_cancelled(){jobs.fail(job,"Cancelled".into());return;}
+  if let Some(current)=networks.as_object_mut(){
+   for (platform,post) in prior_posts{current.entry(platform).or_insert(post);}
+  }
   if let Some(ytid)=youtube_id.as_ref(){
    let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
    fields.insert("status".into(),json!(if upload_row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
