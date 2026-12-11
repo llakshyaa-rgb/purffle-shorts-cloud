@@ -53,8 +53,20 @@ def main() -> int:
                 playlist=renderer.build(chunks,total,out/"captions")
                 assets["captions"]={"path":str(playlist.resolve()),"concat":True,"x":0,"y":renderer.band_y}
 
+        from purffle_shorts.narrator import _mascot, _callout
         for i,item in enumerate(payload.get("overlays",[])):
             kind=str(item.get("kind","")).lower()
+            if kind=="mascot":
+                sw,sh=max(120,int(width*.205)),max(220,int(height*.235))
+                path=_mascot(out/f"mascot_{i:02d}.png",sw,sh,str(item.get("secondary") or "observe"))
+                x=int(width*.70) if str(item.get("position","right")).lower()=="right" else int(width*.05)
+                y=int(height*.68)
+                assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":x,"y":y}
+            elif kind=="narrator_callout":
+                bw,bh=max(240,int(width*.43)),max(78,int(height*.075))
+                path=_callout(out/f"narrator_callout_{i:02d}.png",bw,bh,str(item.get("text") or ""))
+                assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":(width-bw)//2,"y":int(height*.17)}
+            elif kind=="chat":
             if kind=="chat":
                 messages=item.get("messages") or []
                 speakers=item.get("message_speakers") or []
