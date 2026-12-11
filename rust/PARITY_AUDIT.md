@@ -220,3 +220,13 @@ These are implementation increments, not a claim of complete Python parity. The 
 ## Remaining work after this pass
 
 The migration is not yet complete. The remaining source-level parity work is concentrated in: provider-specific image edit/reference inputs and multi-scene visual orchestration; full visual-context/vision result metadata and exact clip candidate/idea batch semantics; creative/script planner and localization edge cases; complete cross-post and notification payload/error parity; Studio UI/API request-response parity; TTS cache/LRU and local-model lifecycle; CLI/config edge cases; and a final source-level compile-risk sweep. Runtime/build certification is intentionally not claimed here.
+
+## Continued parity pass — 2026-12-11
+
+- Added OpenAI image edit requests for scenes that provide a local reference image (reference_image, reference_image_path, or reference_path). The edit path is restricted to gpt-image* models, includes the reference image content in the cache key, and is propagated through all selected-AI fallback orders. Other image models retain normal generation behaviour.
+- Reworked the TTS cache to use Python's meaningful cache dimensions, including alignment mode; rotating voice lists and free system/silent synthesis are not cached. Cache eviction now accounts for audio plus timing metadata, prunes by configured maximum megabytes using least-recently-used file timestamps, and runs periodically rather than on every line. The default cache limit matches Python's 400 MB.
+- Restored full-history Studio video filtering instead of silently truncating the library to 500 rows. Idea queue listing is no longer arbitrarily capped at 500 entries; adding ideas accepts Python's subject or topic, validates against the Python style catalogue, and applies the same text limits.
+- Restored publishing safeguards at the upload-job boundary: uploads now require UPLOAD=true, creator approval, a real local video file, and a non-private-only record. This protects both direct upload and queued upload entry points rather than relying only on UI button state.
+- Expanded the Rust stats endpoint to return the full analytics report and channel metrics, and aligned 3D scene planning with Python's 1,200-character brief and 18-component upper bounds.
+
+These are source-level changes. Build/runtime certification remains unclaimed. Remaining parity work is still present in the areas listed above, especially end-to-end stage orchestration, visual reuse/diversity and provider details, CLI/config edges, Studio payload details, and publish/cross-post destination-specific behaviour.
