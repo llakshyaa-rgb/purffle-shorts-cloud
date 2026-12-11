@@ -131,6 +131,7 @@ impl SpeechEngine {
         let output_timing=path.with_extension("timing");
         if cache_enabled && fs::metadata(&cache_path).await.is_ok() {
             fs::copy(&cache_path,&path).await.context("could not restore cached narration")?;
+            if let Ok(file)=fs::OpenOptions::new().write(true).open(&cache_path).await{if let Ok(meta)=file.metadata().await{let _=file.set_len(meta.len()).await;}}
             let duration=probe_duration(&path).await.unwrap_or_else(|_|estimate_duration(&req.text));
             let tokens=tokenize(&req.text,&language);
             let aligned=fs::read(&cache_words).await.ok().and_then(|raw|serde_json::from_slice::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
