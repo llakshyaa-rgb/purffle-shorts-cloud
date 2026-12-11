@@ -175,10 +175,20 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
   "tags":tags,"categoryId":"22","defaultLanguage":row["language"].as_str().unwrap_or("en"),"defaultAudioLanguage":row["language"].as_str().unwrap_or("en")},
   "status":status,"localizations":localizations})
 }
+pub fn quota_day_start()->String{
+ let now=Utc::now().with_timezone(&chrono_tz::America::Los_Angeles);
+ now.date_naive().and_hms_opt(0,0,0).unwrap().and_local_timezone(chrono_tz::America::Los_Angeles)
+  .earliest().unwrap().with_timezone(&Utc).to_rfc3339()
+}
+pub fn next_quota_reset()->String{
+ let now=Utc::now().with_timezone(&chrono_tz::America::Los_Angeles);
+ now.date_naive().succ_opt().unwrap_or(now.date_naive()).and_hms_opt(0,0,0).unwrap()
+  .and_local_timezone(chrono_tz::America::Los_Angeles).earliest().unwrap().with_timezone(&Utc).to_rfc3339()
+}
 pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crate::history::History,mut progress:impl FnMut(u8,&str))->Result<String>{
  let daily_limit=config.number("YT_DAILY_LIMIT").unwrap_or(6.0) as i64;
  if daily_limit>0{
-  let midnight=Utc::now().date_naive().and_hms_opt(0,0,0).context("could not calculate daily upload window")?.and_utc().to_rfc3339();
+  let midnight=quota_day_start();
   let used=history.uploads_since(&midnight)?;
   anyhow::ensure!(used<daily_limit,"YouTube daily upload limit reached ({used}/{daily_limit}). Try again after the daily quota resets.");
  }
