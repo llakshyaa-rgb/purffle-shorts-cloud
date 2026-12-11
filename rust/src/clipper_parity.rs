@@ -39,6 +39,45 @@ fn is_filler(text: &str) -> bool {
     matches!(clean.as_str(),"um"|"umm"|"uh"|"uhh"|"uhm"|"erm"|"er"|"hmm"|"mm"|"mhm"|"eh"|"ehm"|"äh"|"ähm"|"euh"|"hum")
 }
 
+/// Retiming source word timestamps through the exact kept ranges used by FFmpeg.
+pub fn retime_words(words:&[TimedWord],keep:&[(f64,f64)])->Vec<TimedWord>{
+ let mut out=Vec::new();let mut index=0usize;let mut removed=0.0;
+ for word in words{
+  while index<keep.len()&&word.start>=keep[index].1{index+=1;}
+  if index>=keep.len(){break;}
+  let (a,b)=keep[index];
+  if word.start<a-0.02{continue;}
+  removed=a-keep.iter().take(index).map(|(x,y)|(y-x).max(0.0)).sum::<f64>();
+  let start=(word.start-removed).max(0.0);
+  let end=(word.end.min(b)-removed).max(start);
+  if end>start{out.push(TimedWord{start,end,text:word.text.clone()});}
+ }
+ out
+}
+/// Toggle a restrained punch-in at sentence boundaries, never more often than two seconds.
+pub fn sentence_zoom_plan(words:&[TimedWord],duration:f64,zoom:f64,min_seconds:f64)->Vec<(f64,f64)>{
+ let zoom=if zoom.is_finite(){zoom.clamp(1.0,1.2)}else{1.12};
+ let mut plan=vec![(0.0,1.0)];let mut level=1.0;let mut last=0.0;
+ for pair in words.windows(2){
+  let previous=&pair[0];let word=&pair[1];
+  let punctuation=previous.text.trim_end().chars().last().is_some_and(|c|".!?".contains(c));
+  let sentence=punctuation||word.start-previous.end>0.45;
+  if sentence&&word.start-last>=min_seconds&&duration-word.start>=min_seconds{
+   level=if (level-1.0).abs()<0.001{zoom}else{1.0};
+   let time=(word.start-0.05).max(0.0);plan.push((time,level));last=time;
+  }
+ }
+ plan
+}
+/// FFmpeg zoompan filter expression matching the Python clipper's piecewise sentence zoom.
+pub fn sentence_zoom_filter(plan:&[(f64,f64)],width:u32,height:u32,fps:u32)->String{
+ if plan.len()<2{return String::new();}
+ let mut expression=format!("{:.3}",plan.last().unwrap().1);
+ for index in (0..plan.len()-1).rev(){
+  expression=format!("if(lt(it,{:.3}),{:.3},{expression})",plan[index+1].0,plan[index].1);
+ }
+ format!(",zoompan=z='{expression}':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*0.4':d=1:s={width}x{height}:fps={fps},setsar=1")
+}
 /// Match Python clipper keep_ranges: trim dead lead/tail, shrink long pauses, and remove
 /// filler words together with their surrounding pause. Every edge is snapped to a frame.
 pub fn keep_ranges(words:&[TimedWord],duration:f64,fps:u32,max_pause:f64,pad:f64)->Vec<(f64,f64)>{
