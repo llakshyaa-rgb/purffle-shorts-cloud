@@ -38,9 +38,9 @@ fn query_variants(query:&str)->Vec<String>{
 fn commons_license_allowed(meta:&Value)->bool{
  let clean=|key:&str|meta.pointer(&format!("/{key}/value")).and_then(Value::as_str).unwrap_or("").to_lowercase();
  let license=clean("LicenseShortName");let terms=clean("UsageTerms");let combined=format!("{license} {terms}");
- !combined.contains("noncommercial")&&!combined.contains("non-commercial")
-  &&!combined.contains("no derivatives")&&!combined.contains("no-derivatives")
-  &&!combined.contains("nd 2.0")&&!combined.contains("nd 3.0")
+ !combined.contains("noncommercial")&&!combined.contains("non-commercial")&&!combined.contains("by-nc")&&!combined.contains("nc 4.0")
+  &&!combined.contains("no derivatives")&&!combined.contains("no-derivatives")&&!combined.contains("by-nd")&&!combined.contains("by nd")
+  &&!combined.contains("nd 2.0")&&!combined.contains("nd 3.0")&&!combined.contains("nd 4.0")
   &&(combined.contains("creative commons")||combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by"))
 }
 
@@ -221,4 +221,21 @@ impl MediaClient {
         fs::rename(&temp,&path).await?;
         Ok(path)
     }
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ use serde_json::json;
+ #[test]fn commons_accepts_attribution_and_public_domain_licences(){
+  assert!(commons_license_allowed(&json!({"LicenseShortName":{"value":"CC BY-SA 4.0"}})));
+  assert!(commons_license_allowed(&json!({"LicenseShortName":{"value":"Public domain"}})));
+ }
+ #[test]fn commons_rejects_noncommercial_and_no_derivatives(){
+  assert!(!commons_license_allowed(&json!({"LicenseShortName":{"value":"CC BY-NC 4.0"}})));
+  assert!(!commons_license_allowed(&json!({"LicenseShortName":{"value":"CC BY-ND 4.0"}})));
+ }
+ #[test]fn adaptive_search_keeps_subject_words(){
+  assert_eq!(query_variants("How the human brain processes visual information"),vec!["human brain processes visual information","human brain processes visual"]);
+ }
 }
