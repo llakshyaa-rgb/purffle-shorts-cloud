@@ -1082,8 +1082,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        let measured=audio.duration+runtime_end_pad;
        if project.script.style.eq_ignore_ascii_case("longform"){
         let lower=target*0.85;let upper=target*1.15;
-        anyhow::ensure!(measured>=lower&&measured<=upper,
-         "Long-form narration runtime is {measured:.1}s, outside the allowed {lower:.0}–{upper:.0}s range for the requested {target:.0}s. The video was not rendered; regenerate or edit the narration.");
+        if measured<lower||measured>upper{
+         jobs.fail(id,format!("Long-form narration runtime is {measured:.1}s, outside the allowed {lower:.0}–{upper:.0}s range for the requested {target:.0}s. The video was not rendered; regenerate or edit the narration."));
+         return;
+        }
        }else{
         let allowed=(target*0.15).max(7.0);
         if (measured-target).abs()>allowed{
