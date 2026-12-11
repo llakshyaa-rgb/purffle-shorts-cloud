@@ -370,47 +370,66 @@ asyncio.run(main())"#;
     }
 
     pub async fn synthesize_script_with_options(&self,script:&ScriptDocument,out_dir:&Path,engine_override:Option<&str>,voice_a_override:Option<&str>,voice_b_override:Option<&str>)->Result<SpeechResult>{
-        let mut paths=Vec::new();
-        let mut words=Vec::new();
-        let mut cursor=0.0;
+        fs::create_dir_all(out_dir).await?;
+        let mut paths=Vec::<PathBuf>::new();
+        let mut words=Vec::<Word>::new();
+        let mut cursor=0.0f64;
         let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
         let engine=engine_override.unwrap_or_else(||self.config.string("TTS_ENGINE").unwrap_or("edge")).to_owned();
         let configured_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or(""));
         let lang=script.language.split('-').next().unwrap_or("en");
         let default_b=match engine.as_str(){
-            "edge"=>match lang{
-                "en"=>"en-US-AvaMultilingualNeural","es"=>"es-MX-DaliaNeural","fr"=>"fr-FR-DeniseNeural","de"=>"de-DE-KatjaNeural",
-                "it"=>"it-IT-ElsaNeural","pt"=>"pt-BR-FranciscaNeural","hi"=>"hi-IN-SwaraNeural","ta"=>"ta-IN-PallaviNeural",
-                "te"=>"te-IN-ShrutiNeural","bn"=>"bn-IN-TanishaaNeural","mr"=>"mr-IN-AarohiNeural","ur"=>"ur-PK-UzmaNeural",
-                "ar"=>"ar-SA-ZariyahNeural","ru"=>"ru-RU-SvetlanaNeural","ja"=>"ja-JP-NanamiNeural","ko"=>"ko-KR-SunHiNeural",
-                "zh"=>"zh-CN-XiaoxiaoNeural","id"=>"id-ID-GadisNeural","tr"=>"tr-TR-EmelNeural","nl"=>"nl-NL-ColetteNeural",
-                "pl"=>"pl-PL-ZofiaNeural","vi"=>"vi-VN-HoaiMyNeural","th"=>"th-TH-PremwadeeNeural","fil"=>"fil-PH-BlessicaNeural",
-                "uk"=>"uk-UA-PolinaNeural","sv"=>"sv-SE-SofieNeural",_=>"en-US-AvaMultilingualNeural"
-            },
+            "edge"=>default_second_edge_voice(lang),
             "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
+        let total_lines=script.scenes.iter().map(|scene|usize::from(!scene.narration.trim().is_empty())+usize::from(!scene.dialogue.trim().is_empty())).sum::<usize>();
+        let gap=out_dir.join("dialogue-gap.wav");
+        let gap_status=Command::new("ffmpeg").args(["-y","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-t","0.180","-c:a","pcm_s16le"])
+            .arg(&gap).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+            .context("ffmpeg could not create the dialogue line gap")?;
+        anyhow::ensure!(gap_status.success(),"ffmpeg could not create the dialogue line gap");
         let mut line_index=0usize;
         for scene in &script.scenes {
-            if !scene.narration.trim().is_empty() {
-                let part=self.synthesize_with_fallback(SpeechRequest{text:scene.narration.trim().to_owned(),language:script.language.clone(),voice:voice_a.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
-                for mut word in part.words{word.speaker="A".into();word.start+=cursor;word.end+=cursor;words.push(word);}
-                cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
-            }
-            if !scene.dialogue.trim().is_empty() {
-                let speaker=scene.speaker.to_ascii_lowercase();
-                let use_b=speaker.contains('b')||speaker.contains("two")||speaker.contains('2');
+            for (text,speaker) in [(&scene.narration,"A"),(&scene.dialogue,if scene.speaker.to_ascii_lowercase().contains('b')||scene.speaker.to_ascii_lowercase().contains("two")||scene.speaker.contains('2'){"B"}else{"A"})] {
+                if text.trim().is_empty(){continue;}
+                let use_b=speaker=="B";
                 let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
-                let part=self.synthesize_with_fallback(SpeechRequest{text:scene.dialogue.trim().to_owned(),language:script.language.clone(),voice,engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
-                for mut word in part.words{word.speaker=if use_b{"B".into()}else{"A".into()};word.start+=cursor;word.end+=cursor;words.push(word);}
-                cursor+=part.duration+0.18;paths.push(PathBuf::from(part.audio_path));line_index+=1;
+                let part=self.synthesize_with_fallback(SpeechRequest{text:text.trim().to_owned(),language:script.language.clone(),voice:voice.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
+                let cut0=part.words.first().map(|w|(w.start-0.05).max(0.0)).unwrap_or(0.0);
+                let cut1=part.words.last().map(|w|(w.end+0.15).min(part.duration)).unwrap_or(part.duration);
+                let retained=(cut1-cut0).max(0.05);
+                let wav=out_dir.join(format!("line-{line_index:04}.wav"));
+                let mut filter=format!("atrim=start={cut0:.3}:end={cut1:.3},asetpts=PTS-STARTPTS");
+                if script.style=="fantasy" && use_b {
+                    let (pitch,volume)=match scene.speaker.as_str(){
+                        "B"=>(0.97,0.96),"C"=>(0.99,0.98),"D"=>(0.95,0.94),"E"=>(1.02,0.97),"F"=>(0.98,0.95),_=>(0.97,0.96)
+                    };
+                    filter.push_str(&format!(",asetrate=48000*{pitch},aresample=48000,atempo={:.5},volume={volume}",1.0/pitch));
+                }
+                let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&part.audio_path).arg("-af").arg(&filter)
+                    .args(["-ar","48000","-ac","1","-c:a","pcm_s16le"]).arg(&wav)
+                    .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+                    .context("ffmpeg could not trim and normalize a dialogue line")?;
+                anyhow::ensure!(status.success()&&fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
+                    "ffmpeg could not normalize dialogue line {}",line_index+1);
+                for mut word in part.words.iter().cloned(){
+                    word.start=(word.start-cut0+cursor).max(cursor);
+                    word.end=(word.end-cut0+cursor).max(word.start);
+                    word.speaker=speaker.to_owned();
+                    words.push(word);
+                }
+                paths.push(wav);
+                cursor+=retained;
+                line_index+=1;
+                if line_index<total_lines { paths.push(gap.clone()); cursor+=0.18; }
             }
         }
         anyhow::ensure!(!paths.is_empty(),"script contains no narration or dialogue");
         let output=out_dir.join("narration.mp3");
         concat_audio(&paths,&output).await?;
         let duration=probe_duration(&output).await.unwrap_or(cursor);
-        Ok(SpeechResult{audio_path:output.display().to_string(),engine:if engine.is_empty(){self.config.string("TTS_ENGINE").unwrap_or("edge").into()}else{engine},
+        Ok(SpeechResult{audio_path:output.display().to_string(),engine,
             voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words})
     }
 }
