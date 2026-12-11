@@ -1029,7 +1029,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
           let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&saved_script).unwrap_or_else(|_|"null".into())));
           let media_keys=project.visuals.iter().filter_map(|v|if v.media_key.is_empty(){None}else{Some(v.media_key.clone())}).collect::<Vec<_>>();
           let _=history.mark_media(&media_keys);
-          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path});
+          let shot_plan=director::direct(&saved_script);\n          let (animation_key,animation_prompt)=director::animation_style(&saved_script);\n          let director_notes=director::notes_markdown(&saved_script,&shot_plan);\n          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt}});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
