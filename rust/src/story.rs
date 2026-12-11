@@ -178,7 +178,7 @@ impl ScriptDocument {
 #[cfg(test)] mod tests {
  use super::*;
  #[test] fn normalize_restores_python_metadata_and_tag_contract(){
-  let mut d=ScriptDocument::from_json(r#"{"title":"#shorts \"A <Great> Title\"","hook_text":"","topic":"Ocean Animals","category":"not-a-category","tags":["ocean facts"],"hashtags":["#ocean"],"scenes":[{"narration":"The ocean is HUGE and blue.","emphasis":["HUGE","notspoken","HUGE"]}]}"#).unwrap();
+  let mut d=ScriptDocument::from_json(r##"{"title":"#shorts \"A <Great> Title\"","hook_text":"","topic":"Ocean Animals","category":"not-a-category","tags":["ocean facts"],"hashtags":["#ocean"],"scenes":[{"narration":"The ocean is HUGE and blue.","emphasis":["HUGE","notspoken","HUGE"]}]}"##).unwrap();
   d.normalize("Ocean Animals","hybrid","en",40).unwrap();
   assert_eq!(d.title,"A Great Title");
   assert_eq!(d.hook_text,"A Great Title");
