@@ -6,7 +6,7 @@ use reqwest::{Client,header::{AUTHORIZATION,CONTENT_RANGE,CONTENT_TYPE,HeaderVal
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use std::{path::{Path,PathBuf},sync::atomic::{AtomicU64,Ordering}};
-use tokio::{fs,io::AsyncReadExt};
+use tokio::{fs,io::{AsyncReadExt,AsyncSeekExt}};
 
 const AUTH_URL:&str="https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL:&str="https://oauth2.googleapis.com/token";
@@ -228,7 +228,16 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
    let value:Value=response.json().await?;video_id=value["id"].as_str().map(str::to_owned);
    offset=end+1;break;
   }
-  if response.status().as_u16()==308{offset=end+1;progress(((offset as f64/size as f64)*95.0) as u8,"uploading");continue;}
+  if response.status().as_u16()==308{
+   // Google reports the last byte it has durably received. A missing Range means
+   // the server accepted none of this chunk; never assume the whole chunk landed.
+   let acknowledged=response.headers().get("range").and_then(|v|v.to_str().ok())
+    .and_then(|value|value.rsplit('-').next()).and_then(|value|value.parse::<u64>().ok());
+   offset=acknowledged.map(|last|last.saturating_add(1)).unwrap_or(0).min(size);
+   file.seek(std::io::SeekFrom::Start(offset)).await?;
+   progress(((offset as f64/size as f64)*95.0) as u8,"uploading");
+   continue;
+  }
  }
  let id=video_id.context("YouTube upload finished without returning a video ID")?;
  if config.boolean("UPLOAD_CAPTIONS"){
