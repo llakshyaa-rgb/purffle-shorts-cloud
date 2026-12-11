@@ -326,3 +326,10 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Character archetype classification now distinguishes detective, scientist, explorer, mysterious figure, hooded narrator, human silhouette and symbolic mascot. Subject recognition now covers the broader Python object vocabulary, including lab/science, transport, weather, animals, plants, books and space objects.
 - Regression tests were added for narrative-vs-diagram classification, additional subject archetypes and character classifications. These are source additions; no Rust build or test execution is claimed.
 - This is classifier and stable-identity parity, not full Pillow rendering parity: the native SVG renderer still has fewer detailed subject compositions than Python's 606-line Pillow library.
+
+## Follow-up parity pass — autopilot CLI compatibility
+
+- Rust `run` and `make` now accept the Python CLI's familiar `--lang` alias in addition to `--language`.
+- Rust `make` and `run` accept `--background` as an alias for `--background-video`, and `--layout` as an alias for `--background-layout`.
+- Rust autopilot `run` now exposes the Python common `--no-jump-cuts` and `--no-zoom` switches and forwards both overrides into each queued generation request.
+- The Rust CLI still intentionally has additional engine-native commands and does not yet reproduce every Python command's exact text output or every argument validation rule.
