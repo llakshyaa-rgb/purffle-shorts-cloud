@@ -27,13 +27,17 @@ async fn question_topics(cfg:&EngineConfig,h:&History,c:&reqwest::Client,niche:&
  starts.rotate_left(rotation);
  let lang=cfg.string("LANGUAGE").unwrap_or("en").split('-').next().unwrap_or("en");let geo=cfg.string("TRENDS_GEO").unwrap_or("US");
  let mut scored=Vec::<(usize,usize,String)>::new();let mut seen=std::collections::HashSet::new();
+ let niche_stems=stems(niche);let main_stems=stems(&niche_words[0]);
  for (word_index,word) in niche_words.iter().take(2).enumerate(){let word_stems=stems(word);for (seed_index,start) in starts.iter().enumerate(){
   let q=format!("{start} {word}");let response=c.get("https://suggestqueries.google.com/complete/search").query(&[("client","firefox"),("ds","yt"),("hl",lang),("gl",geo),("q",q.as_str())]).send().await;
   let Ok(response)=response else{continue;};let Ok(value)=response.json::<Value>().await else{continue;};
+  let mut taken=0usize;
   for phrase in value.get(1).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str){
    let p=crate::seo::clean_phrase(phrase);let count=p.split_whitespace().count();
-   if count<4||!crate::seo::usable_phrase(&p)||sensitive().is_match(&p)||!p.starts_with(start)||!stems(&p).iter().any(|v|word_stems.contains(v))||!fresh(h,&format!("search:{p}"))||!seen.insert(p.clone()){continue;}
-   let phrase_stems=stems(&p);let niche_stems=stems(niche);let overlap=phrase_stems.intersection(&niche_stems).count();scored.push((usize::MAX-overlap,word_index*starts.len()+seed_index,p));
+   if taken>=3{break;}
+   if count<4||!crate::seo::usable_phrase(&p)||sensitive().is_match(&p)||!p.starts_with(start)||!crate::seo::matches_subject(&p,&word_stems,1)||!fresh(h,&format!("search:{p}"))||!seen.insert(p.clone()){continue;}
+   let rank=crate::seo::relevance(&p,&niche_stems,&main_stems);
+   scored.push((usize::MAX-rank,word_index*starts.len()+seed_index,p));taken+=1;
   }
  }}
  scored.sort_by(|a,b|(a.0,a.1).cmp(&(b.0,b.1)));
