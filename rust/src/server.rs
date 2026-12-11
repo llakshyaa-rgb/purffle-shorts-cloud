@@ -1205,7 +1205,10 @@ async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum:
  let approved=body.get("approved").and_then(Value::as_bool).ok_or_else(||(StatusCode::BAD_REQUEST,Json(json!({"error":"approved must be a boolean"}))))?;
  match state.history.get_video(id){
   Ok(Some(row)) if is_private_only_record(&row)=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"This video is private-only and cannot be approved for publishing"})))),
-  Ok(Some(_))=>{},
+  Ok(Some(row))=>{
+   let path=row.get("video_path").and_then(Value::as_str).unwrap_or("");
+   if path.is_empty()||!Path::new(path).is_file(){return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video or local file not found"}))));}
+  },
   Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
  }
