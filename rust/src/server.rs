@@ -1524,6 +1524,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }
   }
   chosen_starts.sort_by(f64::total_cmp);
+  let brief=body.get("brief").and_then(Value::as_str).unwrap_or("");
+  let clip_metadata=crate::clip_analysis::enrich_clip_metadata(&config,transcript_raw.as_deref().unwrap_or(""),&chosen_starts,clip_len,brief,config.string("LANGUAGE").unwrap_or("und"),&token).await.unwrap_or_default();
   let crop=body.get("crop").and_then(Value::as_str).unwrap_or("center");
   let style=body.get("edit_style").and_then(Value::as_str).unwrap_or("auto");
   let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
@@ -1621,19 +1623,27 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    match rendered{
     Ok(o)if o.status.success()&&temp_output.is_file()=>{
      let brief=body.get("brief").and_then(Value::as_str).unwrap_or("").trim();
+     let planned=clip_metadata.get(index).filter(|v|!v.is_null()).cloned().unwrap_or(Value::Null);
      let transcript_title=crate::clipper_parity::title_from_words(&retimed_words);
-     let clip_title=if transcript_title.is_empty(){format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))}else{transcript_title};
-     let description=if brief.is_empty(){clip_title.clone()}else{brief.to_owned()};
-     let mut tags=clip_title.split(|ch:char|!ch.is_alphanumeric()).filter(|v|v.chars().count()>=3).map(str::to_lowercase).collect::<Vec<_>>();
-     tags.push("shorts".into());tags.sort();tags.dedup();tags.truncate(20);
-     let mut hashtags=vec!["#shorts".to_owned()];
-     for tag in &tags{if tag!="shorts"&&hashtags.len()<6{hashtags.push(format!("#{tag}"));}}
-     let hook_text=retimed_words.iter().take(10).map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ");
+     let fallback_title=if transcript_title.is_empty(){format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))}else{transcript_title};
+     let planned_title=planned["title"].as_str().unwrap_or("").trim();
+     let clip_title=if planned_title.is_empty(){fallback_title}else{planned_title.to_owned()};
+     let planned_description=planned["description"].as_str().unwrap_or("").trim();
+     let description=if planned_description.is_empty(){if brief.is_empty(){clip_title.clone()}else{brief.to_owned()}}else{planned_description.to_owned()};
+     let mut tags=planned["tags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+     if tags.is_empty(){tags=clip_title.split(|ch:char|!ch.is_alphanumeric()).filter(|v|v.chars().count()>=3).map(str::to_lowercase).collect::<Vec<_>>();tags.push("shorts".into());}
+     tags.sort();tags.dedup();tags.truncate(20);
+     let mut hashtags=planned["hashtags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+     if hashtags.is_empty(){hashtags=vec!["#shorts".to_owned()];for tag in &tags{if tag!="shorts"&&hashtags.len()<6{hashtags.push(format!("#{tag}"));}}}
+     let planned_hook=planned["hook_text"].as_str().unwrap_or("").trim();
+     let hook_text=if planned_hook.is_empty(){retimed_words.iter().take(6).map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ")}else{planned_hook.to_owned()};
+     let clip_score=planned["score"].as_i64().map(|v|v.clamp(0,100) as f64).unwrap_or_else(||native_context.iter().filter_map(|v|v.get("score").and_then(Value::as_f64)).fold(0.0_f64,f64::max));
+     let clip_reason=planned["reason"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned).unwrap_or_else(||if semantic_used{"Transcript-semantic selection with visual evidence and complete sentence boundaries".into()}else if native_used{"Native visual activity ranking with scene/silence analysis".into()}else{"Scene-change-assisted fallback selection".into()});
      let mut fields=serde_json::Map::new();
      fields.insert("subject".into(),json!(if brief.is_empty(){clip_title.as_str()}else{brief}));
      fields.insert("source".into(),json!(source));fields.insert("topic".into(),json!(if brief.is_empty(){clip_title.as_str()}else{brief}));
-     fields.insert("description".into(),json!(description));fields.insert("tags".into(),json!(tags));fields.insert("hashtags".into(),json!(hashtags));fields.insert("hook_text".into(),json!(hook_text));fields.insert("clip_start".into(),json!(start));fields.insert("clip_score".into(),json!(native_context.iter().filter_map(|v|v.get("score").and_then(Value::as_f64)).fold(0.0_f64,f64::max)));fields.insert("clip_reason".into(),json!(if semantic_used{"Transcript-semantic selection with visual evidence and complete sentence boundaries"}else if native_used{"Native visual activity ranking with scene/silence analysis"}else{"Scene-change-assisted fallback selection"}));
-     fields.insert("style".into(),json!(clip_style));fields.insert("language".into(),json!("und"));
+     fields.insert("description".into(),json!(description));fields.insert("tags".into(),json!(tags));fields.insert("hashtags".into(),json!(hashtags));fields.insert("hook_text".into(),json!(hook_text));fields.insert("clip_start".into(),json!(start));fields.insert("clip_score".into(),json!(clip_score));fields.insert("clip_reason".into(),json!(clip_reason));
+     fields.insert("style".into(),json!(clip_style));fields.insert("language".into(),json!(config.string("LANGUAGE").unwrap_or("und")));
      fields.insert("title".into(),json!(clip_title));
      fields.insert("folder".into(),json!(temp_folder.display().to_string()));fields.insert("video_path".into(),json!(temp_output.display().to_string()));
      fields.insert("duration".into(),json!(clip_len));fields.insert("status".into(),json!("rendered"));
