@@ -585,6 +585,7 @@ function drawForm() {
     </div>
     ${multi ? `<div class="field"><label>Voice B (second speaker)</label><input type="text" data-f="voice_b" list="voices" value="${esc(f.voice_b)}" placeholder="automatic contrasting voice"></div>` : ""}
     <datalist id="voices"></datalist>
+    <p class="hint" id="tts-status" role="status">Checking voice engine availability…</p>
   </section>
 
   <details class="card advanced-card">
@@ -770,13 +771,30 @@ function bindForm() {
 }
 
 async function loadVoices() {
-  const f = S.form, dl = $("#voices");
-  if (!dl || f.tts !== "edge") { if (dl) dl.innerHTML = ""; return; }
+  const f = S.form, dl = $("#voices"), status = $("#tts-status");
+  if (!dl) return;
+  if (status) {
+    try {
+      const state = await get("/api/tts/status");
+      if (S.form.tts === f.tts && status.isConnected) {
+        const current = state.engines?.[f.tts];
+        if (!state.ready) {
+          const install = current && !current.installed ? ` · Install with: ${current.install_command}` : (state.credential_ready === false ? " · Add the required API key in .env." : "");
+          status.textContent = `${f.tts} is not ready${install}`;
+        } else if (["kokoro", "coqui"].includes(f.tts) && !state.model_cache_present) {
+          status.textContent = `${f.tts} is ready. Model weights download automatically on first use into ${state.model_cache_dir}.`;
+        } else {
+          status.textContent = `${f.tts} is available. ${state.model ? "Model: " + state.model : ""}`;
+        }
+      }
+    } catch (e) { if (status) status.textContent = "Voice readiness could not be checked; generation will report any missing dependency."; }
+  }
+  if (f.tts !== "edge") { dl.innerHTML = ""; return; }
   const lang = f.language;
   if (!S.voices[lang]) {
     try { S.voices[lang] = await get("/api/voices?lang=" + encodeURIComponent(lang)); } catch { S.voices[lang] = []; }
   }
-  if (S.form.language === lang && $("#voices")) {
+  if (S.form.language === lang && S.form.tts === "edge" && $("#voices")) {
     $("#voices").innerHTML = S.voices[lang].map(v => `<option value="${esc(v.name)}">${esc(v.gender)} · ${esc(v.locale)}</option>`).join("");
   }
 }
