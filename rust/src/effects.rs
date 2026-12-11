@@ -27,4 +27,49 @@ pub fn scaled_filter(effect:&Effect)->String{
  let contrast=0.90+0.10*effect.strength;let saturation=0.85+0.15*effect.strength;
  format!("{},eq=contrast={contrast:.3}:saturation={saturation:.3}",effect.filter.trim().trim_matches(','))
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn all_presets_available(){assert_eq!(library().len(),120);}#[test]fn clean_effect_is_empty(){let e=Effect{id:"clean".into(),name:"Clean".into(),category:"clean".into(),filter:String::new(),strength:1.0};assert!(scaled_filter(&e).is_empty());}}
+struct StableRng(u64);
+impl StableRng{
+ fn next(&mut self)->u64{let mut x=self.0;x^=x<<13;x^=x>>7;x^=x<<17;self.0=x.max(1);self.0}
+ fn unit(&mut self)->f64{(self.next()>>11) as f64/(1u64<<53) as f64}
+ fn index(&mut self,n:usize)->usize{if n==0{0}else{(self.unit()*n as f64) as usize % n}}
+}
+/// Deterministic, topic-aware, sparse effect selection equivalent to Python's
+/// choose_effects: most shots remain clean and adjacent looks do not repeat.
+pub fn choose_effects(script:&crate::story::ScriptDocument,shots:&[crate::timing::SceneTiming])->Vec<Effect>{
+ use sha2::{Digest,Sha256};
+ let seed=Sha256::digest(format!("{}|{}",script.topic,script.title).as_bytes());
+ let mut state=u64::from_be_bytes(seed[..8].try_into().unwrap_or([1;8])).max(1);
+ let mut rng=StableRng(state);let mut previous=String::new();let mut recent=Vec::<String>::new();
+ let mut selected=Vec::with_capacity(shots.len());
+ for shot in shots{
+  let scene=script.scenes.get(shot.index);
+  let words=scene.map(|s|format!("{} {}",s.narration,s.search_query).to_lowercase()).unwrap_or_default();
+  let heightened=["comedy","gaming","fantasy","story","mystery"].contains(&script.style.to_ascii_lowercase().as_str());
+  let chance=if shot.index==0{if heightened{0.30}else{0.20}}else if heightened{0.24}else{0.14};
+  if rng.unit()>chance{
+   selected.push(Effect{id:"clean".into(),name:"Clean shot".into(),category:"clean".into(),filter:String::new(),strength:1.0});continue;
+  }
+  let mut preferred=Vec::<&str>::new();
+  if ["night","dark","ghost","mystery","secret","shadow","fear"].iter().any(|w|words.contains(w)){preferred.extend(["mystery","noir","cinema","twilight"]);}
+  if ["sun","desert","gold","summer","warm","fire"].iter().any(|w|words.contains(w)){preferred.extend(["warm","sunset","amber","earth"]);}
+  if ["space","ice","ocean","underwater","winter","arctic"].iter().any(|w|words.contains(w)){preferred.extend(["arctic","ice","cool","teal"]);}
+  if ["comedy","gaming"].contains(&script.style.to_ascii_lowercase().as_str()){preferred.extend(["comic","vivid","punch","neon"]);}
+  if ["fantasy","story","adventure"].contains(&script.style.to_ascii_lowercase().as_str()){preferred.extend(["cinema","dream","dramatic","deep"]);}
+  let mut categories=Vec::<&str>::new();
+  for id in preferred.into_iter().chain(FAMILIES.iter().map(|f|f.0)){
+   if !categories.contains(&id)&&!recent.iter().any(|v|v==id)&&previous!=id{categories.push(id);}
+  }
+  if categories.is_empty(){categories=FAMILIES.iter().map(|f|f.0).collect();}
+  let category=categories[rng.index(categories.len())];
+  let family=FAMILIES.iter().find(|f|f.0==category).unwrap_or(&FAMILIES[0]);
+  let roll=rng.unit();let strength=if roll<0.58{STRENGTHS[0]}else if roll<0.88{STRENGTHS[1]}else if roll<0.98{STRENGTHS[2]}else{STRENGTHS[3]};
+  selected.push(Effect{id:format!("{}_{}",family.0,strength.0),name:format!("{} · {}",family.1,capitalize(strength.0)),category:family.0.into(),filter:family.2.into(),strength:strength.1});
+  previous=category.to_owned();recent.push(category.to_owned());if recent.len()>2{recent.remove(0);}
+ }
+ state=state.wrapping_add(0);let _=state;
+ selected
+}
+
+#[cfg(test)]mod tests{use super::*;#[test]fn all_presets_available(){assert_eq!(library().len(),120);}#[test]fn clean_effect_is_empty(){let e=Effect{id:"clean".into(),name:"Clean".into(),category:"clean".into(),filter:String::new(),strength:1.0};assert!(scaled_filter(&e).is_empty());}
+#[test]fn effect_selection_is_stable_and_sparse(){let script=crate::story::ScriptDocument{title:"Test".into(),topic:"space ocean".into(),style:"hybrid".into(),scenes:vec![crate::story::Scene{narration:"The ocean is dark".into(),search_query:"deep sea".into(),..Default::default()}],..Default::default()};let shots=vec![crate::timing::SceneTiming{index:0,start:0.0,end:5.0,part:0};6];let a=choose_effects(&script,&shots);let b=choose_effects(&script,&shots);assert_eq!(a.iter().map(|e|&e.id).collect::<Vec<_>>(),b.iter().map(|e|&e.id).collect::<Vec<_>>());assert!(a.iter().any(|e|e.id=="clean"));}
+}
