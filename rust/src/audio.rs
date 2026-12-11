@@ -383,7 +383,7 @@ asyncio.run(main())"#;
             "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
-        let total_lines=script.scenes.iter().map(|scene|if !scene.narration.trim().is_empty(){1usize}else{0usize}+if !scene.dialogue.trim().is_empty(){1usize}else{0usize}).sum::<usize>();
+        let total_lines=script.scenes.iter().map(|scene|(if !scene.narration.trim().is_empty(){1usize}else{0usize})+(if !scene.dialogue.trim().is_empty(){1usize}else{0usize})).sum::<usize>();
         let gap=out_dir.join("dialogue-gap.wav");
         let gap_status=Command::new("ffmpeg").args(["-y","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-t","0.180","-c:a","pcm_s16le"])
             .arg(&gap).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
