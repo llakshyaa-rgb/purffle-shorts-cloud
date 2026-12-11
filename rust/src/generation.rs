@@ -405,11 +405,11 @@ impl GenerationEngine {
                 let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
-                let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
-                    &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
-                    &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
                 let upper_prompt=prompt.to_ascii_uppercase();
                 let is_character_scene=script.style.eq_ignore_ascii_case("fantasy")||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
+                let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
+                    &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
+                    &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))||is_character_scene);
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
                 if reference_image.is_none()&&openai_reference_enabled&&is_character_scene&&character_identity!="none"&&!character_identity.trim().is_empty(){
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
@@ -490,7 +490,7 @@ impl GenerationEngine {
                 let character_film=script.style.eq_ignore_ascii_case("fantasy")||prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
-                    &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
+                    &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))||character_film);
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 if reference_image.is_none()&&openai_reference_enabled&&character_film&&character_identity!="none"&&!character_identity.trim().is_empty(){
