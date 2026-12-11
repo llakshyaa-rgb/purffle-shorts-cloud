@@ -25,6 +25,25 @@ fn media_terms(text:&str)->std::collections::HashSet<String>{
  text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2)
   .map(|w|match w { "people"=>"person".into(),"men"|"women"=>"person".into(),"children"=>"child".into(),_=>w.to_owned() }).collect()
 }
+
+fn query_variants(query:&str)->Vec<String>{
+ let stop=["the","and","for","with","from","into","about","how","why","what","when","where","show","explain","make","create","video","footage","photo"];
+ let words=query.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2&&!stop.contains(w)).collect::<Vec<_>>();
+ let mut out=Vec::new();
+ if words.len()>=3{out.push(words.iter().take(6).copied().collect::<Vec<_>>().join(" "));}
+ if words.len()>=2{out.push(words.iter().take(4).copied().collect::<Vec<_>>().join(" "));}
+ out.retain(|v|!v.is_empty()&&!v.eq_ignore_ascii_case(query));
+ out.dedup();out.truncate(2);out
+}
+fn commons_license_allowed(meta:&Value)->bool{
+ let clean=|key:&str|meta.pointer(&format!("/{key}/value")).and_then(Value::as_str).unwrap_or("").to_lowercase();
+ let license=clean("LicenseShortName");let terms=clean("UsageTerms");let combined=format!("{license} {terms}");
+ !combined.contains("noncommercial")&&!combined.contains("non-commercial")
+  &&!combined.contains("no derivatives")&&!combined.contains("no-derivatives")
+  &&!combined.contains("nd 2.0")&&!combined.contains("nd 3.0")
+  &&(combined.contains("creative commons")||combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by"))
+}
+
 fn media_score(item:&MediaAsset,request:&MediaSearch)->f64{
  let query=media_terms(&request.query);let title=media_terms(&format!("{} {}",item.title,item.attribution));
  let overlap=query.intersection(&title).count() as f64;
@@ -72,6 +91,16 @@ impl MediaClient {
         if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
         if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
+        // Expand only when the exact query produced no candidates; retain its subject nouns.
+        if out.is_empty(){
+            for variant in query_variants(&request.query){
+                let mut relaxed=request.clone();relaxed.query=variant;
+                if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels{out.extend(self.pexels_search(&relaxed,key,limit).await.unwrap_or_default());}}
+                if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay{out.extend(self.pixabay_search(&relaxed,key,limit).await.unwrap_or_default());}}
+                if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&relaxed,limit).await.unwrap_or_default());}
+                if !out.is_empty(){break;}
+            }
+        }
         // Relevance-first selection: a source preference must not outrank a better visual match.
         out.sort_by(|a,b|media_score(b,&request).total_cmp(&media_score(a,&request)));
         out.dedup_by(|a,b|a.url==b.url);
@@ -107,7 +136,11 @@ impl MediaClient {
                 let width=f.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
                 let height=f.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
                 Some((url.to_owned(),width,height))
-            }).max_by_key(|(_,w,h)|w.saturating_mul(*h));
+            }).max_by(|(_,aw,ah),(_,bw,bh)|{
+                let target=match r.orientation.as_str(){"portrait"=>9.0/16.0,"square"=>1.0,_=>16.0/9.0};
+                let quality=|w:u32,h:u32|{let ratio=if h==0{target}else{w as f64/h as f64};let fit=1.0-(ratio/target).ln().abs().min(2.0)/2.0;fit*1_000_000_000.0+(w as f64*h as f64).sqrt()};
+                quality(*aw,*ah).total_cmp(&quality(*bw,*bh))
+            });
             if let Some((url,width,height))=selected{
                 out.push(MediaAsset{source:"pexels".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:item.get("alt").and_then(Value::as_str).unwrap_or(&r.query).into(),preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
@@ -151,6 +184,10 @@ impl MediaClient {
                 let url=info.get("url").and_then(Value::as_str).unwrap_or("");
                 if url.is_empty(){continue;}
                 let meta=info.get("extmetadata").unwrap_or(&Value::Null);
+                if !commons_license_allowed(meta){continue;}
+                let mime=info.get("mime").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                if r.kind=="photo"&&!mime.starts_with("image/"){continue;}
+                if r.kind!="photo"&&!mime.starts_with("video/"){continue;}
                 let attribution=meta.pointer("/Artist/value").and_then(Value::as_str).or_else(||meta.pointer("/Credit/value").and_then(Value::as_str)).unwrap_or("Wikimedia Commons contributor");
                 out.push(MediaAsset{source:"commons".into(),id:id.clone(),title:item.get("title").and_then(Value::as_str).unwrap_or(&r.query).into(),
                     url:url.into(),preview:info.get("thumburl").and_then(Value::as_str).unwrap_or(url).into(),
