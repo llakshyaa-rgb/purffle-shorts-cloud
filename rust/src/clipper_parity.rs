@@ -47,7 +47,6 @@ pub fn sentence_spans(words: &[TimedWord], max_words: usize, pause_seconds: f64)
     let mut out = Vec::new();
     let mut begin = 0usize;
     let mut valid: Vec<(usize, &TimedWord)> = Vec::new();
-    let mut previous_end = 0.0;
     for (index, word) in words.iter().enumerate() {
         if !word.start.is_finite() || !word.end.is_finite() || word.start < 0.0 || word.end <= word.start {
             continue;
@@ -62,7 +61,7 @@ pub fn sentence_spans(words: &[TimedWord], max_words: usize, pause_seconds: f64)
         while end < valid.len() && end - begin < max_words {
             let current = valid[end - 1].1;
             let next = valid[end].1;
-            let terminal = current.text.trim_end().ends_with(['.', '!', '?']);
+            let terminal = current.text.trim_end().chars().last().is_some_and(|c| matches!(c, '.' | '!' | '?'));
             if terminal || next.start - current.end >= pause_seconds { break; }
             end += 1;
         }
@@ -73,9 +72,7 @@ pub fn sentence_spans(words: &[TimedWord], max_words: usize, pause_seconds: f64)
                 text, word_start: slice[0].0, word_end: slice[slice.len()-1].0 + 1 });
         }
         begin = end;
-        previous_end = slice[slice.len()-1].1.end;
     }
-    let _ = previous_end;
     out
 }
 
