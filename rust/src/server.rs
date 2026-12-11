@@ -119,7 +119,7 @@ fn decorate_video(mut v:Value)->Value{
 }
 async fn list_videos(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<VideoFilter>)->Json<Value>{
  let q=filter.q.unwrap_or_default().to_lowercase();
- let rows=state.history.recent(500).unwrap_or_default().into_iter().filter(|v|{
+ let rows=state.history.all_videos().unwrap_or_default().into_iter().filter(|v|{
   let status_ok=filter.status.as_deref().is_none_or(|s|s.is_empty()||v.get("status").and_then(Value::as_str)==Some(s));
   let text=[v.get("title"),v.get("subject"),v.get("topic")].into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ").to_lowercase();
   status_ok&&(q.is_empty()||text.contains(&q))
@@ -161,10 +161,14 @@ async fn list_ideas(State(state):State<AppState>)->Json<Value>{
  Json(json!({"pending":encode(pending),"used":encode(used)}))
 }
 async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
-    let subject=v.get("subject").and_then(Value::as_str).unwrap_or("").trim();
-    if subject.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"subject is required"}))));}
-    match state.history.add_idea(subject,v.get("style").and_then(Value::as_str).unwrap_or(""),v.get("notes").and_then(Value::as_str).unwrap_or("")){
-        Ok(id)=>{let _=state.history.mark_topic_used(subject);Ok(Json(json!({"ok":true,"id":id})))},Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
+    let subject=v.get("subject").or_else(||v.get("topic")).and_then(Value::as_str).unwrap_or("").trim();
+    if subject.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"empty idea"}))));}
+    let subject=subject.chars().take(300).collect::<String>();
+    let requested_style=v.get("style").and_then(Value::as_str).unwrap_or("");
+    let style=if crate::story::valid_style(requested_style){requested_style}else{""};
+    let notes=v.get("notes").and_then(Value::as_str).unwrap_or("").chars().take(500).collect::<String>();
+    match state.history.add_idea(&subject,style,&notes){
+        Ok(id)=>{let _=state.history.mark_topic_used(&subject);Ok(Json(json!({"id":id})))},Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn delete_idea(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match state.history.delete_idea(id){Ok(())=>Ok(Json(json!({"ok":true,"id":id}))),Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
