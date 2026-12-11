@@ -155,3 +155,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - `story.rs` now preserves the Python script metadata surface (`hook_text`, `cast`, `category`, Script Doctor score/review/rubric), sanitizes title and hook text, validates category and speaker IDs, filters emphasis to actual spoken words, and reconstructs Python-style YouTube tags and hashtags including the Shorts tag rules and long-form exception.
+
+
+- The translated-video workflow now sends and restores `hook_text`, cast, category and scene emphasis as well as title/description/tags, while preserving Reddit community/user handles and original visual/search metadata. Previously only narration/dialogue and basic upload metadata were localized.
