@@ -1,6 +1,7 @@
 //! Channel-performance analysis over durable video history.
 //! Public engagement and average-view metrics are explicitly treated as proxies, not full retention curves.
 use serde_json::{json,Value};
+use chrono::Timelike;
 use std::collections::BTreeMap;
 
 fn n(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|x|x as f64)).unwrap_or(0.0)}
@@ -153,6 +154,19 @@ mod tests{
   let a=json!({"views":1000,"likes":100,"comments":10,"average_view_percentage":70.0});
   let b=json!({"views":100,"likes":100,"comments":10,"average_view_percentage":70.0});
   assert!(score(&a)>score(&b));
+ }
+ #[test]fn calibration_reports_style_topic_and_publish_hour_medians(){
+  let rows=vec![
+   json!({"score":80,"views":100,"likes":10,"comments":2,"style":"hybrid","topic":"brain","publish_at":"2026-01-01T10:00:00Z","average_view_percentage":70.0}),
+   json!({"score":60,"views":300,"likes":12,"comments":3,"style":"hybrid","topic":"brain","publish_at":"2026-01-02T10:00:00Z","average_view_percentage":60.0}),
+   json!({"score":50,"views":50,"likes":1,"comments":0,"style":"story","topic":"space","publish_at":"2026-01-03T11:00:00Z"})
+  ];
+  let result=calibration(&rows,"UTC");
+  assert_eq!(result["videos"],3);
+  assert_eq!(result["styles"].as_array().unwrap().len(),2);
+  assert_eq!(result["topics"].as_array().unwrap().len(),1);
+  assert_eq!(result["hours"].as_array().unwrap().len(),1);
+  assert_eq!(result["hours"][0]["hour"],10);
  }
  #[test]fn report_keeps_upload_totals_even_without_mature_rows(){
   let rows=vec![json!({"youtube_id":"abc","views":20,"likes":2,"comments":1,"created_at":chrono::Utc::now().to_rfc3339()})];
