@@ -1671,6 +1671,29 @@ async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechReques
         Err(error)=>{tracing::error!("speech synthesis failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
     }
 }
+
+#[derive(serde::Deserialize)]
+struct AssetLibraryFilter{#[serde(default="default_asset_limit")] limit:usize}
+fn default_asset_limit()->usize{120}
+async fn asset_library_list(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<AssetLibraryFilter>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+ match crate::asset_library::list(&root,filter.limit){
+  Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
+  Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
+ }
+}
+async fn asset_library_delete(State(state):State<AppState>,axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let Some(key)=q.get("key")else{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"key is required"}))));};
+ let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+ match crate::asset_library::remove(&root,key,false){
+  Ok(removed)=>Ok(Json(json!({"ok":removed,"key":key}))),
+  Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
+ }
+}
+async fn visual_preview(Json(spec):Json<crate::visual_library::VisualSpec>)->Json<Value>{
+ Json(json!({"format":"svg","svg":crate::visual_library::make_visual(&spec),"visual_type":crate::visual_library::visual_type(&spec.query,&spec.prompt),"character_kind":crate::visual_library::character_kind(&spec.query)}))
+}
+
 async fn direct(Json(script):Json<ScriptDocument>)->Json<Value>{ Json(json!({"scenes":director::direct(&script)})) }
 async fn render(State(_state):State<AppState>,Json(request):Json<RenderRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
     match render_video(request).await { Ok(result)=>Ok(Json(json!(result))),Err(error)=>{tracing::error!("render failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))} }
@@ -1752,6 +1775,8 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/make-next",post(make_next))
         .route("/api/plan",post(enqueue_plan))
         .route("/api/assets",get(list_assets))
+        .route("/api/asset-library",get(asset_library_list).delete(asset_library_delete))
+        .route("/api/visual/preview",post(visual_preview))
         .route("/api/voices",get(voices))
         .route("/api/draft",post(enqueue_draft))
         .route("/api/doctor",get(doctor))
