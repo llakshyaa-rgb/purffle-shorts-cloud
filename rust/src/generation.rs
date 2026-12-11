@@ -643,7 +643,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let mut candidates=Vec::new();
         for kind in ["video","photo"]{
             for query in &queries{
-                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,need_seconds:0.0,sources:stock_sources.clone()}).await?;
+                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,need_seconds:0.0,prefer_4k:self.config.boolean("PREFER_4K"),sources:stock_sources.clone()}).await?;
                 for item in results.into_iter(){
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
