@@ -489,7 +489,7 @@ pub async fn enrich_clip_metadata(config:&EngineConfig,transcript:&str,starts:&[
  let provider=match providers::resolve_provider(config){Ok(v)=>v,Err(_)=>return Ok(Vec::new())};
  let segments=parse_srt(transcript);
  let candidates=starts.iter().enumerate().map(|(index,start)|{
-  let end=(start+clip_len).max(*start);
+  let end=(*start+clip_len).max(*start);
   let excerpt=segments.iter().filter(|s|s.end>*start&&s.start<end)
    .map(|s|format!("[{:.1}-{:.1}] {}",s.start,s.end,s.text)).collect::<Vec<_>>().join("\n");
   json!({"index":index,"start":start,"end":end,"transcript":if excerpt.is_empty(){"(No transcript available; use only the supplied moment boundaries and avoid inventing spoken content.)".to_owned()}else{excerpt}})
