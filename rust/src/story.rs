@@ -99,7 +99,7 @@ impl ScriptDocument {
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
         self.hook_text=strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
-        if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(8).collect::<Vec<_>>().join(" ");}
+        if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(40).collect::<Vec<_>>().join(" ");}
         self.description=self.description.trim().to_owned();
         self.category=self.category.to_ascii_lowercase();
         if !["education","science","entertainment","people","howto","news","gaming","autos","sports","travel","comedy","film","music","pets"].contains(&self.category.as_str()){self.category="education".into();}
@@ -131,11 +131,11 @@ impl ScriptDocument {
                     .take(6).collect::<Vec<_>>().join(" ");
                 if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
             }
-            scene.search_query=scene.search_query.split_whitespace().take(12).collect::<Vec<_>>().join(" ");
+            scene.search_query=scene.search_query.split_whitespace().take(60).collect::<Vec<_>>().join(" ");
             let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
                 .map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
                 .filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
-            let stop=["the","and","for","that","this","with","from","you","your","are","was","were","is","it","a","an","to","of","in","on","at","as","but","or","be","by"];
+            let stop=["the","and","but","for","with","that","this","was","are","you","your","its","his","her","they","them","their","from","have","has","had","not","all","can","will","just","into","is","it","a","an","to","of","in","on","at","as","or","be","by"];
             let mut seen_emphasis=std::collections::HashSet::new();
             scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
                 .filter(|v|v.chars().count()>1&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
@@ -198,7 +198,7 @@ impl ScriptDocument {
         }
         let mut tags=Vec::new();let mut seen=std::collections::HashSet::new();let mut tag_total=0usize;
         let mut tag_candidates=self.tags.drain(..).collect::<Vec<_>>();
-        tag_candidates.push(self.topic.clone());
+        tag_candidates.push(subject.to_owned());
         if self.style!="longform"{tag_candidates.push("shorts".into());}
         for tag in tag_candidates{
             let clean=tag.chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
@@ -217,8 +217,8 @@ impl ScriptDocument {
             if !word.is_empty()&&seen_hash.insert(format!("#{}",word.to_lowercase())){hashtags.push(format!("#{word}"));}
             if hashtags.len()>=6{break;}
         }
-        if self.style!="longform"&&hashtags.len()<6{
-            for word in self.topic.split_whitespace().filter(|w|w.chars().count()>=4&&!["with","from","that","this","about","your","have","what","when"].contains(&w.to_ascii_lowercase().as_str())){
+        if hashtags.len()<6{
+            for word in format!("{} {}",subject,self.topic).split_whitespace().filter(|w|w.chars().count()>=4&&!["with","from","that","this","about","your","have","what","when"].contains(&w.to_ascii_lowercase().as_str())){
                 let tag=format!("#{}",word.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>());
                 if tag.len()>1&&seen_hash.insert(tag.to_lowercase()){hashtags.push(tag);}
                 if hashtags.len()>=6{break;}
