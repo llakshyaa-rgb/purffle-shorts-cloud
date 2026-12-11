@@ -65,7 +65,9 @@ def main() -> int:
             elif kind=="narrator_callout":
                 bw,bh=max(240,int(width*.43)),max(78,int(height*.075))
                 path=_callout(out/f"narrator_callout_{i:02d}.png",bw,bh,str(item.get("text") or ""))
-                assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":(width-bw)//2,"y":int(height*.17)}
+                side=str(item.get("position","center")).lower()
+                x=int(width*.05) if side=="left" else int(width-bw-width*.05) if side=="right" else (width-bw)//2
+                assets[str(i)]={"path":str(path.resolve()),"concat":False,"x":x,"y":int(height*.17)}
             elif kind=="chat":
             if kind=="chat":
                 messages=item.get("messages") or []
