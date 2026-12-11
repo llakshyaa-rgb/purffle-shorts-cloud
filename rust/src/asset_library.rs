@@ -47,9 +47,13 @@ pub fn get(root:impl AsRef<Path>,key:&str)->Result<Option<AssetRecord>>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root)?;
  Ok(index.get(key).filter(|r|!r.path.is_empty()&&root.join(&r.path).is_file()).cloned().map(|mut r|{r.path=root.join(&r.path).display().to_string();r}))
 }
-pub fn register(root:impl AsRef<Path>,record:AssetRecord)->Result<AssetRecord>{
+pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecord>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());
- anyhow::ensure!(Path::new(&record.path).is_file(),"asset file does not exist: {}",record.path);
+ let supplied=Path::new(&record.path);
+ let absolute=if supplied.is_absolute(){supplied.to_path_buf()}else{root.join(supplied)};
+ anyhow::ensure!(absolute.is_file(),"asset file does not exist: {}",absolute.display());
+ anyhow::ensure!(absolute.parent()==Some(root),"asset file must be stored directly inside the asset library");
+ record.path=absolute.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned();
  let mut index=read_index(root)?;index.insert(record.key.clone(),record.clone());write_index(root,&index)?;Ok(record)
 }
 pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
@@ -63,7 +67,10 @@ pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
 pub fn remove(root:impl AsRef<Path>,key:&str,delete_file:bool)->Result<bool>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
  let Some(record)=index.remove(key)else{return Ok(false);};write_index(root,&index)?;
- if delete_file{let p=Path::new(&record.path);if p.is_file(){let _=fs::remove_file(p);}}
+ if delete_file&&!record.path.is_empty(){
+  let p=root.join(&record.path);
+  if p.parent()==Some(root)&&p.is_file(){let _=fs::remove_file(p);}
+ }
  Ok(true)
 }
 pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->Result<Vec<AssetRecord>>{
