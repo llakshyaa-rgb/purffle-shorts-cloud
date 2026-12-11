@@ -1,7 +1,7 @@
 //! FFmpeg renderer with per-shot motion, grading, transitions, titles, captions and audio mix.
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
-use std::{path::{Path,PathBuf},process::Stdio};
+use std::{path::{Path,PathBuf},process::Stdio,time::Duration};
 use tokio::process::Command;
 
 #[derive(Clone,Debug,Deserialize)]
@@ -182,7 +182,7 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
  graph.push(format!("[mix]asplit=2[keep][probe];[probe]loudnorm={target}:print_format=json[m]"));
  args.extend(["-filter_complex".into(),graph.join(";"),"-map".into(),"[keep]".into(),"-c:a".into(),"pcm_s16le".into(),mix.to_string_lossy().into_owned(),"-map".into(),"[m]".into(),"-f".into(),"null".into(),"-".into()]);
  let ffmpeg=crate::process::ffmpeg_bin()?;
- let first=crate::process::run(ffmpeg.to_string_lossy().as_ref(),args.iter(),None,900).await.context("first-pass audio mix failed")?;
+ let first=crate::process::run(ffmpeg.to_string_lossy().as_ref(),args.iter(),None,1800).await.context("first-pass audio mix failed")?;
  let report=crate::process::loudnorm_report(&String::from_utf8_lossy(&first.stderr)).unwrap_or_default();
  let measured=["input_i","input_tp","input_lra","input_thresh","target_offset"].iter().map(|key|{
   report.get(*key).and_then(serde_json::Value::as_str).and_then(|v|v.parse::<f64>().ok()).map(|v|(*key,v))
@@ -190,7 +190,7 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
  let Some(measured)=measured.filter(|m|m.get("input_i").is_some_and(|v|*v>-70.0))else{return Ok(mix);};
  let filter=format!("loudnorm={target}:measured_I={}:measured_TP={}:measured_LRA={}:measured_thresh={}:offset={}:linear=true,aresample=48000",
   measured["input_i"],measured["input_tp"],measured["input_lra"],measured["input_thresh"],measured["target_offset"]);
- let second=crate::process::run(ffmpeg.to_string_lossy().as_ref(),["-i",mix.to_string_lossy().as_ref(),"-af",filter.as_str(),"-c:a","pcm_s16le",normalized.to_string_lossy().as_ref()],None,600).await.context("second-pass loudness normalization failed")?;
+ let second=crate::process::run(ffmpeg.to_string_lossy().as_ref(),["-i",mix.to_string_lossy().as_ref(),"-af",filter.as_str(),"-c:a","pcm_s16le",normalized.to_string_lossy().as_ref()],None,1800).await.context("second-pass loudness normalization failed")?;
  let _=second;
  Ok(normalized)
 }
@@ -579,7 +579,9 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }
  cmd.args(["-map",&format!("[{last}]"),"-map","[aout]"]);
  cmd.args(&args).args(["-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
- let result=cmd.output().await.context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
+ let result=tokio::time::timeout(Duration::from_secs(1800),cmd.output()).await
+  .map_err(|_|anyhow::anyhow!("FFmpeg render timed out after 1800 seconds"))?
+  .context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
  if !result.status.success(){let _=tokio::fs::remove_file(&temp).await;anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&result.stderr).chars().rev().take(2400).collect::<String>().chars().rev().collect::<String>());}
  tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
  let bytes=tokio::fs::metadata(&output).await?.len();
