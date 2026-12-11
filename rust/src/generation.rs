@@ -428,10 +428,15 @@ impl GenerationEngine {
                 let mut scene_sources=visual_sources.to_vec();
                 if character_film{
                     scene_sources.retain(|v|["openai","openai-images","ai","dalle","gpt-image","pollinations","cloudflare"].contains(&v.to_ascii_lowercase().as_str()));
-                    if scene_sources.is_empty()&&visual_sources.is_empty()
-                        &&self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())
-                        &&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()){
-                        scene_sources.push("cloudflare".into());
+                    if scene_sources.is_empty(){
+                        if self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())
+                            &&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()){
+                            scene_sources.push("cloudflare".into());
+                        }else if self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()){
+                            scene_sources.push("openai".into());
+                        }else if self.config.string("POLLINATIONS_API_KEY").is_some_and(|v|!v.trim().is_empty()){
+                            scene_sources.push("pollinations".into());
+                        }
                     }
                 }
                 if offline{scene_sources.clear();}
