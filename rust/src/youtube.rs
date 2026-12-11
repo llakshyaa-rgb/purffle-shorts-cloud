@@ -251,8 +251,12 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
   }
  }
  if let Some(playlist)=config.string("PLAYLIST_ID").filter(|s|!s.trim().is_empty()){
-  let _=client.post(format!("{API}/playlistItems?part=snippet")).header(AUTHORIZATION,auth(&bearer))
-   .json(&json!({"snippet":{"playlistId":playlist,"resourceId":{"kind":"youtube#video","videoId":id}}})).send().await;
+  match client.post(format!("{API}/playlistItems?part=snippet")).header(AUTHORIZATION,auth(&bearer))
+   .json(&json!({"snippet":{"playlistId":playlist,"resourceId":{"kind":"youtube#video","videoId":id}}})).send().await{
+    Ok(response) if response.status().is_success()=>{},
+    Ok(response)=>{let status=response.status();let body=response.text().await.unwrap_or_default();tracing::warn!("YouTube video {id} uploaded but playlist attachment failed (HTTP {status}): {}",body.chars().take(400).collect::<String>());},
+    Err(error)=>tracing::warn!("YouTube video {id} uploaded but playlist attachment request failed: {error}")
+   }
  }
  progress(100,"published");
  Ok(id)
