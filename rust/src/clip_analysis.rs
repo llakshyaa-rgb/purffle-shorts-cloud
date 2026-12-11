@@ -85,7 +85,7 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  let output=tokio::select!{
   _=token.cancelled()=>return Ok(None),
   r=Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
-   .args(["-vf",&format!("fps={:.6},scale=384:-2:flags=fast_bilinear",1.0/interval),"-frames:v","12","-q:v","7"]).arg(&pattern).output()=>r?
+   .args(["-vf"]).arg(format!("fps={:.6},scale=384:-2:flags=fast_bilinear",1.0/interval)).args(["-frames:v","12","-q:v","7"]).arg(&pattern).output()=>r?
  };
  if !output.status.success(){return Ok(None);}
  let mut entries=tokio::fs::read_dir(&folder).await?;let mut files=Vec::new();
