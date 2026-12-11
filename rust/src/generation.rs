@@ -365,7 +365,7 @@ impl GenerationEngine {
                     }
                 }
             }else{
-                match self.generate_selected_ai(prompt,scene,&order).await{
+                match self.generate_selected_ai(prompt,scene,&order,reference).await{
                     Ok(asset)=>Ok(asset),
                     Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
                         .map_err(|stock_error|anyhow::anyhow!("selected AI sources failed ({image_error:#}); stock fallback failed ({stock_error:#})")),
