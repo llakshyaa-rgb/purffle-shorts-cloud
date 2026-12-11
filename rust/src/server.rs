@@ -1512,7 +1512,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   if let Err(e)=tokio::fs::create_dir_all(&analysis_work).await{jobs.fail(id,format!("Could not create clip analysis folder: {e}"));return;}
   let mut native_features=crate::clip_analysis::native_visual_features(&source_path,duration,&analysis_work,1.5,240,&token).await.unwrap_or_default();
   let native_context=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180).await.unwrap_or_else(|_|json!({}));
-  let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
+  let brief=body.get("brief").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim();
+  let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,brief,&token).await.ok().flatten();
   let transcript_path=if source_path.with_extension("srt").is_file(){source_path.with_extension("srt")}else{analysis_work.join("transcript.srt")};
   let transcript_raw=tokio::fs::read_to_string(&transcript_path).await.ok();
   let existing_word_audio=analysis_work.join("transcript-audio.wav");
@@ -1557,7 +1558,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }
   }
   chosen_starts.sort_by(f64::total_cmp);
-  let brief=body.get("brief").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim();
+
   let clip_metadata=crate::clip_analysis::enrich_clip_metadata(&config,transcript_raw.as_deref().unwrap_or(""),&chosen_starts,clip_len,brief,config.string("LANGUAGE").unwrap_or("und"),&token).await.unwrap_or_default();
   let crop=match body.get("crop").and_then(Value::as_str).unwrap_or("center"){"center"|"blur"|"face"=>body.get("crop").and_then(Value::as_str).unwrap_or("center"),_=>"center"};
   let style=match body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"){"auto"|"cinematic"|"hype"|"manga"=>body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"),_=>"auto"};
