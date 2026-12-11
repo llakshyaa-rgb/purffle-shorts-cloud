@@ -183,7 +183,8 @@ impl MediaClient {
         for (rank,item) in body.get(if r.kind=="photo"{"photos"}else{"videos"}).and_then(Value::as_array).into_iter().flatten().enumerate(){
             let files=if r.kind=="photo"{vec![item.get("src").cloned().unwrap_or(Value::Null)]}else{item.get("video_files").and_then(Value::as_array).cloned().unwrap_or_default()};
             let selected=files.iter().filter_map(|f|{
-                let url=if r.kind=="photo"{f.get("original").or_else(||f.get("large"))}else{f.get("link")}.and_then(Value::as_str)?;
+                let url_value=if r.kind=="photo"{f.get("original").or_else(||f.get("large"))}else{f.get("link")};
+                let url=url_value.and_then(Value::as_str)?;
                 let width=f.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
                 let height=f.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
                 if width==0||height==0{return None;}
@@ -244,7 +245,8 @@ impl MediaClient {
             .send().await.context("Wikimedia Commons search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
         if let Some(pages)=body.pointer("/query/pages").and_then(Value::as_object){
-            for (rank,(id,item)) in pages.iter().enumerate(){
+            for (fallback_rank,(_id,item)) in pages.iter().enumerate(){
+                let rank=item.get("index").and_then(Value::as_u64).map(|v|v as usize).unwrap_or(fallback_rank);
                 let info=item.pointer("/imageinfo/0").unwrap_or(&Value::Null);
                 let url=info.get("url").and_then(Value::as_str).unwrap_or("");
                 if url.is_empty(){continue;}
