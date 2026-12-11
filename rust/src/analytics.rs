@@ -49,14 +49,16 @@ fn local_hour(row:&Value,timezone:&str)->Option<u32>{
  else{Some(parsed.with_timezone(&chrono::Local).hour())}
 }
 fn calibration(rows:&[Value],timezone:&str)->Value{
- let scored=rows.iter().filter(|r|!r["score"].is_null()&&!r["views"].is_null()).collect::<Vec<_>>();
- let retained=scored.iter().filter(|r|!r["average_view_percentage"].is_null()).collect::<Vec<_>>();
+ let now=chrono::Utc::now();
+ let eligible=rows.iter().filter(|r|mature(r,&now)).collect::<Vec<_>>();
+ let scored=eligible.iter().copied().filter(|r|!r["score"].is_null()&&!r["views"].is_null()).collect::<Vec<_>>();
+ let retained=scored.iter().copied().filter(|r|!r["average_view_percentage"].is_null()).collect::<Vec<_>>();
  let score_views=if scored.len()>=5{spearman(&scored.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|n(r,"views")).collect::<Vec<_>>())}else{None};
  let score_retention=if retained.len()>=5{spearman(&retained.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&retained.iter().map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>())}else{None};
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
  let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
  let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
- for row in rows{
+ for row in &eligible{
   styles.entry(if s(row,"style").is_empty(){"other".into()}else{s(row,"style")}).or_default().push(row);
   let topic=s(row,"topic");let topic=if topic.trim().is_empty(){s(row,"subject")}else{topic};
   if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(row);}
@@ -93,7 +95,7 @@ fn calibration(rows:&[Value],timezone:&str)->Value{
   Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),
   Some(_)=>"higher scores went with fewer views here: trust your own judgement over the score".into()
  };
- json!({"videos":rows.len(),"scored":scored.len(),"retention_scored":retained.len(),
+ json!({"videos":eligible.len(),"scored":scored.len(),"retention_scored":retained.len(),
   "timezone":if timezone.is_empty(){"server local time"}else{timezone},"score_vs_views":score_views,
   "score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,"hours":hour_rows})
 }
