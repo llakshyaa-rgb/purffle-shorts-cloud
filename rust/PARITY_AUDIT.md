@@ -164,3 +164,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - The clipper now also reuses the configured word aligner for source-video transcription when an already-available local Whisper model or explicitly configured OpenAI alignment is available. It applies Python's word-level filler/pause edit decision list on frame boundaries, and falls back to FFmpeg silence detection when word alignment is unavailable. The resulting edit list drives both audio/video cuts and subtitle retiming.
+
+
+- The Python narrator's recurring hooded mascot and topic callouts are now integrated into the Rust render path for generated and translated videos. The same sparse five-beat schedule and two short topic labels are used; assets are drawn locally as transparent Pillow sprites, so this does not invoke an image model or add paid image calls.
