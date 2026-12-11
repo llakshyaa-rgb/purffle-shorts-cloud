@@ -1242,6 +1242,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        voice_volume:body.get("voice_volume").and_then(Value::as_f64).map(|v|v.clamp(0.1,2.0) as f32).unwrap_or(config.number("VOICE_VOLUME").unwrap_or(1.0) as f32),
        voice_enhance:body.get("voice_enhance").and_then(Value::as_bool).unwrap_or(config.boolean("VOICE_ENHANCE")),
        music_ducking:config.boolean("MUSIC_DUCKING"),
+       loudness_lufs:config.number("LOUDNESS_LUFS").unwrap_or(-14.0) as f32,
        overlays,
        background_path:body.get("background_video").and_then(Value::as_str).map(str::to_owned).filter(|p|!p.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").map(str::to_owned).filter(|p|!p.trim().is_empty())),
        background_layout:body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full").to_owned(),
@@ -2027,7 +2028,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
    end_cta:config.string("END_CTA").unwrap_or("").to_owned(),
    progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,voice_enhance:config.boolean("VOICE_ENHANCE"),
-   music_ducking:config.boolean("MUSIC_DUCKING"),overlays,
+   music_ducking:config.boolean("MUSIC_DUCKING"),loudness_lufs:config.number("LOUDNESS_LUFS").unwrap_or(-14.0) as f32,overlays,
    background_path:background_video.clone(),background_layout:"full".into(),
    encoder:config.string("VIDEO_ENCODER").unwrap_or("libx264").into(),preset:config.string("PRESET").unwrap_or("veryfast").into()};
   jobs.update(job_id,"running",68,"rendering","Rendering localized video with the original visual sequence");
