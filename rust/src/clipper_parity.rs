@@ -39,6 +39,23 @@ fn is_filler(text: &str) -> bool {
     matches!(clean.as_str(),"um"|"umm"|"uh"|"uhh"|"uhm"|"erm"|"er"|"hmm"|"mm"|"mhm"|"eh"|"ehm"|"äh"|"ähm"|"euh"|"hum")
 }
 
+/// Deterministic clip title from the first spoken sentence, matching the Python no-LLM fallback.
+pub fn title_from_words(words:&[TimedWord])->String{
+ let mut selected=Vec::new();
+ for word in words{
+  let text=word.text.trim();
+  if selected.is_empty()&&is_filler(text){continue;}
+  if !text.is_empty(){selected.push(text);}
+  if text.chars().last().is_some_and(|c|".!?".contains(c))||selected.len()>=16{break;}
+ }
+ let raw=selected.join(" ");
+ let mut title=raw.chars().take(60).collect::<String>().trim_end_matches([' ', ',', '.']).to_owned();
+ if let Some(first)=title.chars().next(){
+  let upper=first.to_uppercase().collect::<String>();
+  title.replace_range(..first.len_utf8(),&upper);
+ }
+ title
+}
 /// Retiming source word timestamps through the exact kept ranges used by FFmpeg.
 pub fn retime_words(words:&[TimedWord],keep:&[(f64,f64)])->Vec<TimedWord>{
  let mut out=Vec::new();let mut index=0usize;let mut removed=0.0;
