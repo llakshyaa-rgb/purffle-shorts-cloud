@@ -127,7 +127,10 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  if token.is_cancelled(){return Ok(None);}
  let srt=source.with_extension("srt");
  let transcript=if srt.is_file(){Some(srt)}else{
-  let Some(model)=model_path(config)else{return Ok(None);};
+  let Some(model)=model_path(config)else{
+   if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],token).await?{if !vision.is_empty(){return Ok(Some(vision));}}
+   return Ok(None);
+  };
   let help=Command::new("whisper-cli").arg("--help").output().await;
   if help.is_err(){return Ok(None);}
   tokio::fs::create_dir_all(work).await?;
