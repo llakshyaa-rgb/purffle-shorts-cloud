@@ -1210,8 +1210,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
       let music_path=if body.get("music").and_then(Value::as_bool).unwrap_or(true){
        let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
-       std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
-        .find(|p|p.extension().and_then(|x|x.to_str()).is_some_and(|x|["mp3","wav","m4a","aac","ogg"].contains(&x.to_ascii_lowercase().as_str())))
+       let mut tracks=std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
+        .filter(|p|p.extension().and_then(|x|x.to_str()).is_some_and(|x|["mp3","wav","m4a","aac","ogg"].contains(&x.to_ascii_lowercase().as_str()))).collect::<Vec<_>>();
+       if tracks.is_empty(){None}else{
+        let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize;
+        Some(tracks.swap_remove(seed%tracks.len()))
+       }
       }else{None};
       let sfx_timeline=crate::timing::scene_timeline(&scene_texts,&audio.words,target_scene_total,&language,None,0.0);
       let scene_starts=sfx_timeline.iter().map(|scene|scene.start).collect::<Vec<_>>();
