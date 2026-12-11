@@ -721,10 +721,11 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
                     let orientation_score=if shape==orientation{2.5}else{0.0};
                     let resolution=if item.width.min(item.height)>=1080{1.0}else{0.0};
                     let duration=item.duration.unwrap_or(0.0);
-                    let duration_score=if kind=="video"{if duration>=4.0{2.0}else if duration>=2.4{1.0}else{0.0}}else{0.0};
+                    let duration_score=if item.kind=="video"{if duration>=4.0{2.0}else if duration>=2.4{1.0}else{0.0}}else{0.0};
                     let rank_score=2.0/(1.0+0.25*item.rank as f64);
                     let score=4.0*relevance+rank_score+orientation_score+resolution+duration_score;
-                    candidates.push((score,item,kind.to_owned(),key));
+                    let asset_kind=item.kind.clone();
+                    candidates.push((score,item,asset_kind,key));
                 }
             }
             if !candidates.is_empty(){break;}
