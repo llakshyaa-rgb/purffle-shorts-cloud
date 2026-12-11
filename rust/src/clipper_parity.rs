@@ -204,7 +204,7 @@ mod tests {
         ];
         let ranges=keep_ranges(&words,4.0,30,0.6,0.15);
         assert!(ranges.len()>=2);
-        assert!(ranges.iter().all(|(a,b)|((a*30.0).round()-a*30.0).abs()<1e-6&&b>a));
+        assert!(ranges.iter().all(|(a,b)|((*a*30.0).round()-*a*30.0).abs()<1e-6&&*b>*a));
     }
     #[test]
     fn sentence_split_and_snap() {
