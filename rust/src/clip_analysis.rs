@@ -76,7 +76,7 @@ fn parse_json(raw:&str)->Option<Value>{
 }
 
 async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,
- clip_len:f64,count:usize,sentences:&[crate::clipper_parity::SentenceSpan],token:&CancellationToken)->Result<Option<Vec<f64>>>{
+ clip_len:f64,count:usize,sentences:&[crate::clipper_parity::SentenceSpan],brief:&str,token:&CancellationToken)->Result<Option<Vec<f64>>>{
  if token.is_cancelled()||duration<=0.0{return Ok(None);}
  let provider=match providers::resolve_provider(config){Ok(v)=>v,Err(_)=>return Ok(None)};
  let folder=work.join("vision-storyboard");let _=tokio::fs::remove_dir_all(&folder).await;
@@ -102,7 +102,7 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  let system="You are a precise short-form video editor. Use only visible storyboard evidence and the supplied transcript. Never invent events. Return only valid JSON.";
  let transcript=if sentences.is_empty(){"No transcript available; choose only visually clear action or scene changes.".to_owned()}
  else{sentences.iter().take(180).map(|s|format!("[{:.1}-{:.1}] {}",s.start,s.end,s.text)).collect::<Vec<_>>().join("\n")};
- let prompt=format!("Storyboard frames are chronological; adjacent images are approximately {:.1} seconds apart. Select up to {count} distinct clips from a source lasting {duration:.1}s. Each should be approximately {clip_len:.1}s (acceptable range {:.1}-{:.1}s), with a visible hook/action or meaningful spoken beat and a complete payoff. Avoid intros, repeated sections and overlaps. Align to complete transcript sentences where possible. Transcript:\n{transcript}\nReturn {{\"clips\":[{{\"start\":0.0,\"end\":30.0,\"score\":0-100,\"title\":\"...\",\"reason\":\"...\"}}]}}.",interval,(clip_len*0.75).max(5.0),clip_len*1.25);
+ let prompt=format!("Creator brief: {}\\nStoryboard frames are chronological; adjacent images are approximately {:.1} seconds apart. Select up to {count} distinct clips from a source lasting {duration:.1}s. Each should be approximately {clip_len:.1}s (acceptable range {:.1}-{:.1}s), with a visible hook/action or meaningful spoken beat and a complete payoff. Avoid intros, repeated sections and overlaps. Align to complete transcript sentences where possible. Transcript:\\n{transcript}\\nReturn {{\"clips\":[{{\"start\":0.0,\"end\":30.0,\"score\":0-100,\"title\":\"...\",\"reason\":\"...\"}}]}}.",if brief.trim().is_empty(){"(none)"}else{brief},interval,(clip_len*0.75).max(5.0),clip_len*1.25);
  let client=ProviderClient::new(config.http_timeout(),8)?;
  let raw=tokio::select!{_=token.cancelled()=>return Ok(None),r=client.complete_vision(&provider,system,&prompt,&images,0.2,2400)=>match r{
   Ok(v)=>v,Err(e)=>{tracing::debug!("Storyboard vision selection unavailable: {e:#}");return Ok(None);}
@@ -123,12 +123,12 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  Ok(Some(starts))
 }
 
-pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,clip_len:f64,count:usize,token:&CancellationToken)->Result<Option<Vec<f64>>>{
+pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,clip_len:f64,count:usize,brief:&str,token:&CancellationToken)->Result<Option<Vec<f64>>>{
  if token.is_cancelled(){return Ok(None);}
  let srt=source.with_extension("srt");
  let transcript=if srt.is_file(){Some(srt)}else{
   let Some(model)=model_path(config)else{
-   if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],token).await?{if !vision.is_empty(){return Ok(Some(vision));}}
+   if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await?{if !vision.is_empty(){return Ok(Some(vision));}}
    return Ok(None);
   };
   let help=Command::new("whisper-cli").arg("--help").output().await;
@@ -159,7 +159,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
   let text=segments.iter().filter(|s|s.end>=*start&&s.start<=end).map(|s|s.text.as_str()).collect::<Vec<_>>().join(" ");
   json!({"index":i,"start":(start*100.0).round()/100.0,"transcript":text.chars().take(700).collect::<String>()})
  }).collect::<Vec<_>>();
- if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&sentence_spans,token).await?{
+ if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&sentence_spans,brief,token).await?{
   if !vision.is_empty(){return Ok(Some(vision));}
  }
  let provider=match providers::resolve_provider(config){Ok(p)=>p,Err(_)=>return Ok(None)};
