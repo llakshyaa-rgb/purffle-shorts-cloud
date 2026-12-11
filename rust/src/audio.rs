@@ -409,10 +409,10 @@ asyncio.run(main())"#;
         let mut words=Vec::<Word>::new();
         let mut timing_labels=Vec::<String>::new();
         let mut voice_labels=Vec::<String>::new();
-        let mut actual_engine=engine.clone();
         let mut cursor=0.0f64;
         let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
         let engine=engine_override.unwrap_or_else(||self.config.string("TTS_ENGINE").unwrap_or("edge")).to_owned();
+        let mut actual_engine=engine.clone();
         let configured_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or(""));
         let lang=script.language.split('-').next().unwrap_or("en");
         let default_b=match engine.as_str(){
