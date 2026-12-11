@@ -117,17 +117,19 @@ impl SpeechEngine {
         let voice=if configured_voice.trim().is_empty(){default_voice(&engine,&language).to_owned()}else{configured_voice.to_owned()};
         let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
         let path = out_dir.join(format!("{stem}.mp3"));
+        let cache_enabled=self.config.boolean("VOICE_CACHE") && ["edge","openai","elevenlabs","kokoro","coqui"].contains(&engine.as_str()) && !voice.contains(',');
         let cache_key=voice_cache_key(&req.text,&engine,&language,&voice,
             self.config.string("TTS_MODEL").unwrap_or(""),
             self.config.string("TTS_RATE").unwrap_or(""),
-            self.config.string("TTS_INSTRUCTIONS").unwrap_or(""));
+            self.config.string("TTS_INSTRUCTIONS").unwrap_or(""),
+            self.config.string("ALIGN").unwrap_or("auto"));
         let cache_dir=self.config.cache_dir.join("voice_cache");
         let cache_path=cache_dir.join(format!("{cache_key}.mp3"));
         let cache_words=cache_path.with_extension("words.json");
         let cache_timing=cache_path.with_extension("timing");
         let output_words=path.with_extension("words.json");
         let output_timing=path.with_extension("timing");
-        if self.config.boolean("VOICE_CACHE") && fs::metadata(&cache_path).await.is_ok() {
+        if cache_enabled && fs::metadata(&cache_path).await.is_ok() {
             fs::copy(&cache_path,&path).await.context("could not restore cached narration")?;
             let duration=probe_duration(&path).await.unwrap_or_else(|_|estimate_duration(&req.text));
             let tokens=tokenize(&req.text,&language);
@@ -147,7 +149,7 @@ impl SpeechEngine {
             "kokoro" | "coqui" => { self.python_tts(&engine,&req.text,&language,&voice,&path).await?; None },
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
         };
-        if self.config.boolean("VOICE_CACHE") {
+        if cache_enabled {
             fs::create_dir_all(&cache_dir).await?;
             let tmp=cache_path.with_extension("mp3.tmp");
             fs::copy(&path,&tmp).await?;
@@ -183,7 +185,8 @@ impl SpeechEngine {
                 if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
                 let _=fs::write(&cache_timing,timing.as_bytes()).await;
             }
-            let _=prune_voice_cache(&cache_dir,500).await;
+            let max_mb=self.config.number("VOICE_CACHE_LIMIT_MB").unwrap_or(500.0).max(16.0) as u64;
+            let _=prune_voice_cache(&cache_dir,max_mb).await;
         }
         Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words, timing })
     }
@@ -643,32 +646,26 @@ print(json.dumps(words,ensure_ascii=False))
     tokio::time::timeout(Duration::from_secs(240),run).await.ok().flatten()
 }
 
-async fn prune_voice_cache(directory:&Path,keep:usize)->Result<()>{
+async fn prune_voice_cache(directory:&Path,limit_mb:u64)->Result<()>{
  let mut entries=fs::read_dir(directory).await?;
- let mut files=Vec::<(std::time::SystemTime,PathBuf)>::new();
+ let mut files=Vec::<(std::time::SystemTime,u64,PathBuf)>::new();
  while let Some(entry)=entries.next_entry().await?{
-  let path=entry.path();
-  if path.extension().and_then(|v|v.to_str())!=Some("mp3"){continue;}
-  let modified=entry.metadata().await.ok().and_then(|m|m.modified().ok()).unwrap_or(std::time::UNIX_EPOCH);
-  files.push((modified,path));
+  let path=entry.path();if path.extension().and_then(|v|v.to_str())!=Some("mp3"){continue;}
+  let meta=entry.metadata().await?;let modified=meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+  let mut size=meta.len();for ext in ["words.json","timing"]{if let Ok(m)=fs::metadata(path.with_extension(ext)).await{size=size.saturating_add(m.len());}}
+  files.push((modified,size,path));
  }
- if files.len()>keep{
-  files.sort_by_key(|v|v.0);
-  let remove_count=files.len()-keep;
-  for (_,path) in files.into_iter().take(remove_count){
-   let words=path.with_extension("words.json");
-   let timing=path.with_extension("timing");
-   let _=fs::remove_file(&path).await;
-   let _=fs::remove_file(words).await;
-   let _=fs::remove_file(timing).await;
-  }
- }
+ let mut total=files.iter().map(|v|v.1).sum::<u64>();let limit=limit_mb.saturating_mul(1024*1024);
+ if total>limit{files.sort_by_key(|v|v.0);for(_,size,path)in files{if total<=limit{break;}
+  for ext in ["mp3","words.json","timing"]{let _=fs::remove_file(path.with_extension(ext)).await;}
+  total=total.saturating_sub(size);
+ }}
  Ok(())
 }
 
-fn voice_cache_key(text:&str,engine:&str,language:&str,voice:&str,model:&str,rate:&str,instructions:&str)->String{
+fn voice_cache_key(text:&str,engine:&str,language:&str,voice:&str,model:&str,rate:&str,instructions:&str,align:&str)->String{
  let mut hash=Sha256::new();
- for value in [text,engine,language,voice,model,rate,instructions]{hash.update(value.as_bytes());hash.update([0]);}
+ for value in [engine,voice,language,rate,model,instructions,align,text]{hash.update(value.as_bytes());hash.update([0x1f]);}
  hex::encode(hash.finalize())
 }
 
