@@ -1012,7 +1012,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let mut audio=match audio_result{
        Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
       };
-      crate::audio::trim_trailing_voice_silence(&mut audio,&audio_dir).await;
+      let trim_dir=audio_dir.join(format!("job-{id}-trim"));
+      crate::audio::trim_trailing_voice_silence(&mut audio,&trim_dir).await;
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
       let runtime_end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
       let runtime_end_pad=if runtime_end_cta.trim().is_empty(){0.6}else{1.8};
