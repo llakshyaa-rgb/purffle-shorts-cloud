@@ -511,7 +511,7 @@ impl GenerationEngine {
                 for part in 1..parts{
                     let sentence=sentences.get(part).copied().unwrap_or("");
                     let query=if sentence.is_empty(){format!("{} distinct close-up detail alternate angle {}",scene.search_query,part+1)}else{sentence.to_owned()};
-                    let shot_prompt=format!("{base_prompt}\\n\\nAdditional shot {}/{}: {}. Use a clearly different camera angle, framing or action from the previous shot while preserving the same subject, character identity, art direction and visual continuity. Do not repeat the previous composition.",part+1,parts,query);
+                    let shot_prompt=format!("{base_prompt}\n\nAdditional shot {}/{}: {}. Use a clearly different camera angle, framing or action from the previous shot while preserving the same subject, character identity, art direction and visual continuity. Do not repeat the previous composition.",part+1,parts,query);
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                     let local=||self.generate_local_visual(&query,&shot_prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
