@@ -169,11 +169,13 @@ impl SpeechEngine {
         let language = if req.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en").to_owned() } else { req.language };
         let configured_voice=if req.voice.trim().is_empty(){self.config.string("TTS_VOICE").unwrap_or("")}else{req.voice.as_str()};
         let voice=if configured_voice.trim().is_empty(){default_voice(&engine,&language).to_owned()}else{configured_voice.to_owned()};
+        // Python reports the selected Coqui model as its voice identifier.
+        let reported_voice=if engine=="coqui"{self.config.string("TTS_MODEL").filter(|v|!v.trim().is_empty()).unwrap_or("tts_models/en/ljspeech/vits").to_owned()}else{voice.clone()};
         let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
         let path = out_dir.join(format!("{stem}.mp3"));
         let cache_enabled=self.config.boolean("VOICE_CACHE") && ["edge","openai","elevenlabs","kokoro","coqui"].contains(&engine.as_str()) && !voice.contains(',');
         let cache_instructions=if engine=="openai"{self.config.string("TTS_INSTRUCTIONS").unwrap_or("")}else{""};
-        let cache_key=voice_cache_key(&req.text,&engine,&language,&voice,
+        let cache_key=voice_cache_key(&req.text,&engine,&language,configured_voice,
             self.config.string("TTS_MODEL").unwrap_or(""),
             self.config.string("TTS_RATE").unwrap_or(""),
             cache_instructions,
@@ -196,7 +198,7 @@ impl SpeechEngine {
             let _=fs::write(&cache_access,chrono::Utc::now().timestamp().to_string()).await;
             let _=fs::write(&output_words,serde_json::to_vec(&words).unwrap_or_default()).await;
             let _=fs::write(&output_timing,timing.as_bytes()).await;
-            return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words,timing});
+            return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice:reported_voice,duration,words,timing});
         }
         let aligned_words = match engine.as_str() {
             "openai" => { self.openai(&req.text, &voice, &path).await?; None },
@@ -251,7 +253,7 @@ impl SpeechEngine {
                 if writes%24==0{let max_mb=self.config.number("VOICE_CACHE_LIMIT_MB").unwrap_or(400.0).max(1.0) as u64;let _=prune_voice_cache(&cache_dir,max_mb).await;}
             }
         }
-        Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words, timing })
+        Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice:reported_voice, duration, words, timing })
     }
 
 
