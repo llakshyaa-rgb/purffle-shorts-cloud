@@ -67,6 +67,29 @@ async fn detect_silences(path:&Path,duration:f64)->Vec<(f64,f64)>{
  if let Some(begin)=start{if duration>begin{silences.push((begin,duration));}}
  silences
 }
+fn default_edge_voice(language:&str)->&'static str{
+ match language.split('-').next().unwrap_or("en"){
+  "en"=>"en-US-AndrewMultilingualNeural","es"=>"es-MX-JorgeNeural","fr"=>"fr-FR-HenriNeural","de"=>"de-DE-ConradNeural",
+  "it"=>"it-IT-DiegoNeural","pt"=>"pt-BR-AntonioNeural","hi"=>"hi-IN-MadhurNeural","ta"=>"ta-IN-ValluvarNeural",
+  "te"=>"te-IN-MohanNeural","bn"=>"bn-IN-BashkarNeural","mr"=>"mr-IN-ManoharNeural","ur"=>"ur-PK-AsadNeural",
+  "ar"=>"ar-SA-HamedNeural","ru"=>"ru-RU-DmitryNeural","ja"=>"ja-JP-KeitaNeural","ko"=>"ko-KR-InJoonNeural",
+  "zh"=>"zh-CN-YunxiNeural","id"=>"id-ID-ArdiNeural","tr"=>"tr-TR-AhmetNeural","nl"=>"nl-NL-MaartenNeural",
+  "pl"=>"pl-PL-MarekNeural","vi"=>"vi-VN-NamMinhNeural","th"=>"th-TH-NiwatNeural","fil"=>"fil-PH-AngeloNeural",
+  "uk"=>"uk-UA-OstapNeural","sv"=>"sv-SE-MattiasNeural",_=>"en-US-AndrewMultilingualNeural"
+ }
+}
+fn default_kokoro_voice(language:&str)->&'static str{
+ match language.split('-').next().unwrap_or("en"){
+  "en"=>"am_michael","es"=>"em_alex","fr"=>"ff_siwis","hi"=>"hm_omega","it"=>"im_nicola",
+  "pt"=>"pm_alex","ja"=>"jm_kumo","zh"=>"zm_yunxi",_=>"af_heart"
+ }
+}
+fn default_voice(engine:&str,language:&str)->&'static str{
+ match engine{
+  "edge"=>default_edge_voice(language),"openai"=>"onyx","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM",
+  "kokoro"=>default_kokoro_voice(language),"system"=>"system","silent"=>"silent",_=>""
+ }
+}
 fn default_second_edge_voice(language:&str)->&'static str{
  match language.split('-').next().unwrap_or("en"){
   "en"=>"en-US-AvaMultilingualNeural","es"=>"es-MX-DaliaNeural","fr"=>"fr-FR-DeniseNeural","de"=>"de-DE-KatjaNeural",
@@ -90,7 +113,8 @@ impl SpeechEngine {
         fs::create_dir_all(out_dir).await?;
         let engine = if req.engine.trim().is_empty() { self.config.string("TTS_ENGINE").unwrap_or("edge").to_owned() } else { req.engine };
         let language = if req.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en").to_owned() } else { req.language };
-        let voice = if req.voice.trim().is_empty() { self.config.string("TTS_VOICE").unwrap_or("").to_owned() } else { req.voice };
+        let configured_voice=if req.voice.trim().is_empty(){self.config.string("TTS_VOICE").unwrap_or("")}else{req.voice.as_str()};
+        let voice=if configured_voice.trim().is_empty(){default_voice(&engine,&language).to_owned()}else{configured_voice.to_owned()};
         let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
         let path = out_dir.join(format!("{stem}.mp3"));
         let cache_key=voice_cache_key(&req.text,&engine,&language,&voice,
@@ -250,17 +274,7 @@ tts.tts_to_file(text=text,file_path=out)
     }
 
     async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<Option<Vec<Word>>> {
-        let lang=language.split('-').next().unwrap_or("en").to_ascii_lowercase();
-        let default_voice=match lang.as_str(){
-            "en"=>"en-US-AndrewMultilingualNeural","es"=>"es-MX-JorgeNeural","fr"=>"fr-FR-HenriNeural","de"=>"de-DE-ConradNeural",
-            "it"=>"it-IT-DiegoNeural","pt"=>"pt-BR-AntonioNeural","hi"=>"hi-IN-MadhurNeural","ta"=>"ta-IN-ValluvarNeural",
-            "te"=>"te-IN-MohanNeural","bn"=>"bn-IN-BashkarNeural","mr"=>"mr-IN-ManoharNeural","ur"=>"ur-PK-AsadNeural",
-            "ar"=>"ar-SA-HamedNeural","ru"=>"ru-RU-DmitryNeural","ja"=>"ja-JP-KeitaNeural","ko"=>"ko-KR-InJoonNeural",
-            "zh"=>"zh-CN-YunxiNeural","id"=>"id-ID-ArdiNeural","tr"=>"tr-TR-AhmetNeural","nl"=>"nl-NL-MaartenNeural",
-            "pl"=>"pl-PL-MarekNeural","vi"=>"vi-VN-NamMinhNeural","th"=>"th-TH-NiwatNeural","fil"=>"fil-PH-AngeloNeural",
-            "uk"=>"uk-UA-OstapNeural","sv"=>"sv-SE-MattiasNeural",_=>"en-US-AndrewMultilingualNeural"
-        };
-        let voice=if voice.is_empty(){default_voice}else{voice};
+        let voice=if voice.is_empty(){default_edge_voice(language)}else{voice};
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
         let sidecar=path.with_extension("words.json");
         let py=r#"import sys,json,asyncio,edge_tts
@@ -410,11 +424,12 @@ asyncio.run(main())"#;
         let mut timing_labels=Vec::<String>::new();
         let mut voice_labels=Vec::<String>::new();
         let mut cursor=0.0f64;
-        let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
         let engine=engine_override.unwrap_or_else(||self.config.string("TTS_ENGINE").unwrap_or("edge")).to_owned();
+        let configured_voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or(""));
+        let lang=script.language.split('-').next().unwrap_or("en");
+        let voice_a=if configured_voice_a.trim().is_empty(){default_voice(&engine,lang).to_owned()}else{configured_voice_a.to_owned()};
         let mut actual_engine=engine.clone();
         let configured_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or(""));
-        let lang=script.language.split('-').next().unwrap_or("en");
         let default_b=match engine.as_str(){
             "edge"=>default_second_edge_voice(lang),
             "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
