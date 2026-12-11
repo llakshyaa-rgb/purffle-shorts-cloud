@@ -160,6 +160,10 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
   row.get("title").and_then(Value::as_str).unwrap_or(""),
   row.get("description").and_then(Value::as_str).unwrap_or(""),script_value.as_ref()
  ).unwrap_or_else(||config.boolean("MADE_FOR_KIDS"));
+ let category=match script_value.as_ref().and_then(|v|v["category"].as_str()).unwrap_or("education"){
+  "science"=>"28","entertainment"=>"24","people"=>"22","howto"=>"26","news"=>"25","gaming"=>"20",
+  "autos"=>"2","sports"=>"17","travel"=>"19","comedy"=>"23","film"=>"1","music"=>"10","pets"=>"15",_=>"27"
+ };
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":made_for_kids,"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
@@ -172,7 +176,7 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
   }).unwrap_or_else(||json!({}));
  json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
   "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
-  "tags":tags,"categoryId":"22","defaultLanguage":row["language"].as_str().unwrap_or("en"),"defaultAudioLanguage":row["language"].as_str().unwrap_or("en")},
+  "tags":tags,"categoryId":category,"defaultLanguage":row["language"].as_str().unwrap_or("en"),"defaultAudioLanguage":row["language"].as_str().unwrap_or("en")},
   "status":status,"localizations":localizations})
 }
 pub fn quota_day_start()->String{
