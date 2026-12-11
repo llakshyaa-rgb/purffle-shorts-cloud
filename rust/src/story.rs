@@ -44,7 +44,7 @@ fn strip_emoji_text(value:&str)->String{
 fn clean_narration_text(value:&str)->String{
  let plain=strip_emoji_text(value);let mut stripped=String::new();let chars=plain.chars().collect::<Vec<_>>();let mut i=0usize;
  while i<chars.len(){
-  if chars[i]=='['{i+=1;while i<chars.len()&&chars[i]!=']'{i+=1;}i+=usize::from(i<chars.len());stripped.push(' ');continue;}
+  if chars[i]=='['{i+=1;while i<chars.len()&&chars[i]!=']'{i+=1;}if i<chars.len(){i+=1;}stripped.push(' ');continue;}
   if chars[i]=='('{
    let end=(i+1..chars.len()).find(|j|chars[*j]==')');
    if let Some(end)=end{
