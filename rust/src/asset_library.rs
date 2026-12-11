@@ -92,4 +92,10 @@ pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->
  for record in &out{index.entry(record.key.clone()).or_insert_with(||record.clone());}
  write_index(root,&index)?;Ok(out)
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn keys_are_stable_and_dimension_sensitive(){assert_eq!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",512,512,0,""));assert_ne!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",768,512,0,""));}}
+#[cfg(test)]mod tests{use super::*;
+ #[test]fn keys_are_stable_and_dimension_sensitive(){assert_eq!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",512,512,0,""));assert_ne!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",768,512,0,""));}
+ #[test]fn character_key_matches_python_asset_library(){assert_eq!(asset_key("Purffle hooded narrator","REUSABLE CHARACTER: purffle_narrator",1080,1920,0,"purffle_narrator"),"0a2d78ae144d9888d59a268b");}
+ #[test]fn python_asset_index_records_deserialize(){let raw=r#"{\"abc\":{\"id\":\"abc\",\"file\":\"abc.png\",\"query\":\"brain\",\"prompt\":\"diagram\",\"visual_type\":\"diagram\",\"character\":\"symbol\",\"style_key\":\"hybrid\",\"width\":1080,\"height\":1920,\"created_at\":\"2026-01-01T00:00:00+00:00\",\"uses\":2,\"last_used_at\":\"2026-01-02T00:00:00+00:00\"}} "#;
+  let parsed: BTreeMap<String,AssetRecord>=serde_json::from_str(raw.trim()).unwrap();let row=&parsed["abc"];assert_eq!(row.key,"abc");assert_eq!(row.path,"abc.png");assert_eq!(row.uses,2);assert_eq!(row.variation,0);
+ }
+}
