@@ -847,6 +847,18 @@ mod parity_regression_tests{
   let script=ScriptDocument{style:"hybrid".into(),scenes:vec![crate::story::Scene{narration:"Opening".into(),..Default::default()}],..Default::default()};
   assert_eq!(longform_chapter_description("Description",&script,120.0),"Description");
  }
+ #[test]fn final_title_matches_vertical_and_landscape_rules(){
+  assert_eq!(final_title("A useful story",true),"A useful story #shorts");
+  assert_eq!(final_title("A useful story #shorts",false),"A useful story #shorts");
+  assert!(final_title(&"word ".repeat(30),true).chars().count()<=100);
+ }
+ #[test]fn final_description_adds_hashtags_credits_and_source_in_order(){
+  let text=final_description("Description",&vec!["#one".into(),"#shorts".into()],false,&vec!["Pexels: creator".into(),"Commons: author".into()],true,&vec!["Source: https://example.com".into()]);
+  assert!(text.starts_with("Description\n\n#one"));
+  assert!(text.contains("Footage: Commons: author, Pexels: creator"));
+  assert!(text.ends_with("Source: https://example.com"));
+  assert!(!text.contains("#shorts"));
+ }
 }
 
 fn supplied_script(body:&Value)->Option<Value>{
