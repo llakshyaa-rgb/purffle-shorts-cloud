@@ -90,3 +90,12 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 
 - Cross-post uploads now stream Instagram and Upload-Post video bytes from disk rather than buffering the full render, and the cross-post metadata path handles Unicode caption limits, Instagram cover offsets, UTC schedule normalization and relay terminal failures.
 - Learning and analytics now query the full history table for calibration and growth reports instead of limiting the dataset to 1,000 recent videos.
+
+
+## Additional runtime and media parity work
+
+- Measured TTS duration correction now runs before the Rust render stage for generated scripts, preserving scene count and reusing the selected per-video LLM provider/model. Failed or worse replacements retain the original usable script/audio.
+- Rendered scene durations now follow the final measured narration plus a reserved closing/CTA beat, preventing the old target-duration scene clock from leaving an unnecessarily long silent tail.
+- Script Doctor has the dedicated story-payoff pass and configurable multi-round rewrite flow.
+- Native clip scoring and media query stemming were aligned more closely with Python's reference implementation.
+- Remaining known gaps and the release gate are tracked in PARITY_AUDIT.md; no build/runtime certification is claimed.
