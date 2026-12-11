@@ -1,6 +1,8 @@
 //! Stock-media discovery and asset download adapters for Pexels, Pixabay and Wikimedia Commons.
 use anyhow::{Context, Result};
 use reqwest::Client;
+use futures::StreamExt;
+use tokio::io::AsyncWriteExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap,path::{Path,PathBuf},sync::Arc,time::Duration};
@@ -162,14 +164,24 @@ impl MediaClient {
         anyhow::ensure!(url.starts_with("https://"),"only HTTPS media URLs are accepted");
         fs::create_dir_all(directory).await?;
         let response=self.http.get(url).send().await?.error_for_status()?;
-        let kind=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("");
-        let ext=if kind.contains("video"){"mp4"}else if kind.contains("png"){"png"}else if kind.contains("webp"){"webp"}else{"jpg"};
-        let bytes=response.bytes().await?;
-        anyhow::ensure!(!bytes.is_empty(),"downloaded media was empty");
+        let kind=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+        let ext=if kind.contains("video"){"mp4"}else if kind.contains("png"){"png"}else if kind.contains("webp"){"webp"}else if kind.contains("gif"){"gif"}else{"jpg"};
+        let declared=response.content_length().unwrap_or(0);
+        anyhow::ensure!(declared<=2*1024*1024*1024,"media download exceeds the 2 GiB safety limit");
         let digest=crate::cache::ContentCache::key(&[url.as_bytes()]);
         let path=directory.join(format!("{}.{}", &digest[..24],ext));
-        let temp=path.with_extension(format!("{ext}.tmp"));
-        fs::write(&temp,&bytes).await?;fs::rename(temp,&path).await?;
+        if path.is_file(){return Ok(path);}
+        let temp=path.with_extension(format!("{ext}.{}.part",std::process::id()));
+        let mut file=fs::File::create(&temp).await?;
+        let mut stream=response.bytes_stream();let mut written=0u64;
+        while let Some(chunk)=stream.next().await{
+            let chunk=chunk?;written=written.saturating_add(chunk.len() as u64);
+            anyhow::ensure!(written<=2*1024*1024*1024,"media download exceeded the 2 GiB safety limit");
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;drop(file);
+        anyhow::ensure!(written>0,"downloaded media was empty");
+        fs::rename(&temp,&path).await?;
         Ok(path)
     }
 }
