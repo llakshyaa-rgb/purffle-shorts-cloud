@@ -2038,7 +2038,44 @@ async fn asset_library_characters(State(state):State<AppState>)->Result<Json<Val
  }
 }
 async fn visual_preview(Json(spec):Json<crate::visual_library::VisualSpec>)->Json<Value>{
- Json(json!({"format":"svg","svg":crate::visual_library::make_visual(&spec),"visual_type":crate::visual_library::visual_type(&spec.query,&spec.prompt),"character_kind":crate::visual_library::character_kind(&spec.query)}))
+ let svg=crate::visual_library::make_visual(&spec);
+ // Prefer the original Pillow artwork library when it is installed. Keep the native SVG
+ // fallback available so the preview remains usable on minimal Rust-only deployments.
+ let png=tokio::task::spawn_blocking({
+  let spec=spec.clone();
+  move || -> Option<String> {
+   use std::process::Command;
+   use std::sync::atomic::{AtomicU64,Ordering};
+   static NEXT:AtomicU64=AtomicU64::new(0);
+   let id=NEXT.fetch_add(1,Ordering::Relaxed);
+   let path=std::env::temp_dir().join(format!("purffle-visual-{}-{id}.png",std::process::id()));
+   let script=r#"import sys
+from pathlib import Path
+from purffle_shorts.visual_library import make_visual
+q,p,d,w,h,v,m,k=sys.argv[1:]
+make_visual(q,p,Path(d),int(w),int(h),int(v),m or None,k)
+"#;
+   let args=[spec.query.clone(),spec.prompt.clone(),path.display().to_string(),
+    spec.width.clamp(128,2048).to_string(),spec.height.clamp(128,2048).to_string(),
+    spec.variation.to_string(),spec.mode.clone(),spec.style_key.clone()];
+   let mut ok=false;
+   for python in ["python3","python"] {
+    let result=Command::new(python).arg("-c").arg(script).args(&args)
+     .env("PYTHONPATH",std::env::current_dir().unwrap_or_default())
+     .output();
+    match result { Ok(out) if out.status.success() && path.is_file()=>{ok=true;break;},
+     Ok(_)=>break,Err(_)=>continue }
+   }
+   if !ok{return None;}
+   let bytes=std::fs::read(&path).ok();
+   let _=std::fs::remove_file(&path);
+   bytes.map(|b|format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(b)))
+  }
+ }).await.ok().flatten();
+ use base64::Engine as _;
+ Json(json!({"format":if png.is_some(){"png"}else{"svg"},"svg":svg,"png_data_url":png,
+  "visual_type":crate::visual_library::visual_type(&spec.query,&spec.prompt),
+  "character_kind":crate::visual_library::character_kind(&spec.query)}))
 }
 
 async fn direct(Json(script):Json<ScriptDocument>)->Json<Value>{ Json(json!({"scenes":director::direct(&script)})) }
