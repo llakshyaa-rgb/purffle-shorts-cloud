@@ -4,6 +4,7 @@ use anyhow::{Context,Result};
 use reqwest::{Client,header::{AUTHORIZATION,HeaderValue}};
 use serde_json::{json,Value};
 use std::path::Path;
+use tokio_util::sync::CancellationToken;
 use tokio::fs;
 
 const API:&str="https://api.upload-post.com/api";
@@ -20,7 +21,8 @@ fn caption(row:&Value,platform:&str)->String{
  let mut cut=full.chars().take(max.saturating_sub(1)).collect::<String>();if let Some(i)=cut.rfind(' '){cut.truncate(i);}while cut.chars().last().is_some_and(|ch|matches!(ch,' '|','|'.'|';'|':')){cut.pop();}cut.push('…');cut
 }
 fn auth(key:&str)->HeaderValue{HeaderValue::from_str(&format!("Apikey {key}")).unwrap_or(HeaderValue::from_static("Apikey"))}
-pub async fn publish(config:&crate::config::EngineConfig,row:&Value)->Value{
+pub async fn publish(config:&crate::config::EngineConfig,row:&Value,token:&CancellationToken)->Value{
+ if token.is_cancelled(){return json!({"error":"Cancelled"});}
  let requested=config.list("PUBLISH_TO").into_iter().filter(|p|p!="youtube").collect::<Vec<_>>();
  if requested.is_empty(){return json!({});}
  let mut results=serde_json::Map::new();
@@ -31,7 +33,7 @@ pub async fn publish(config:&crate::config::EngineConfig,row:&Value)->Value{
  if direct_instagram{
   let path=row["video_path"].as_str().unwrap_or("");
   let result=if path.is_empty()||!Path::new(path).is_file(){json!({"status":"failed","error":"Video file is missing."})}
-   else{publish_instagram(config,row,path,ig_user,ig_token).await.unwrap_or_else(|e|json!({"status":"failed","error":format!("{e:#}")}))};
+   else{publish_instagram(config,row,path,ig_user,ig_token,token).await.unwrap_or_else(|e|json!({"status":"failed","error":format!("{e:#}")}))};
   results.insert("instagram".into(),result);
  }
  if !relay.is_empty(){
@@ -42,14 +44,14 @@ pub async fn publish(config:&crate::config::EngineConfig,row:&Value)->Value{
   }else{
    let path=row["video_path"].as_str().unwrap_or("");
    let published=if path.is_empty()||!Path::new(path).is_file(){Err(anyhow::anyhow!("Video file is missing."))}
-    else{publish_relay(config,row,path,&relay,key,user).await};
+    else{publish_relay(config,row,path,&relay,key,user,token).await};
    match published{Ok(v)=>if let Some(map)=v.as_object(){for(k,value)in map{results.insert(k.clone(),value.clone());}},
     Err(e)=>for p in relay{results.insert(p,json!({"status":"failed","error":format!("{e:#}")}));}}
   }
  }
  Value::Object(results)
 }
-async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&str,user:&str,token:&str)->Result<Value>{
+async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&str,user:&str,access_token:&str,cancel:&CancellationToken)->Result<Value>{
  // The official Instagram API cannot schedule Reels; Python-compatible behaviour is to publish now.
  let version=config.string("INSTAGRAM_API_VERSION").unwrap_or("v25.0");
  let api=format!("https://graph.facebook.com/{version}");
@@ -58,7 +60,7 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
  let mut params=vec![("media_type".to_owned(),"REELS".to_owned()),("upload_type".to_owned(),"resumable".to_owned()),("caption".to_owned(),caption)];
  if let Some(at)=row["cover_at"].as_f64(){params.push(("thumb_offset".into(),((at*1000.0).round() as i64).to_string()));}
  let container:Value=client.post(format!("{api}/{user}/media"))
-  .query(&params).header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+  .query(&params).header(AUTHORIZATION,format!("OAuth {access_token}")).send().await?.error_for_status()?.json().await?;
  let id=container["id"].as_str().context("Instagram did not return a Reel container ID")?;
  let uri=container["uri"].as_str().map(str::to_owned).unwrap_or_else(||format!("https://rupload.facebook.com/ig-api-upload/{version}/{id}"));
  let file=fs::File::open(path).await?;let size=file.metadata().await?.len();
@@ -88,7 +90,8 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
  };
  Ok(json!({"status":"posted","id":media_id,"url":permalink}))
 }
-async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,platforms:&[String],key:&str,user:&str)->Result<Value>{
+async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,platforms:&[String],key:&str,user:&str,cancel:&CancellationToken)->Result<Value>{
+ anyhow::ensure!(!cancel.is_cancelled(),"Publishing cancelled");
  let file=fs::File::open(path).await.context("open video for cross-posting")?;
  let size=file.metadata().await?.len();
  let stream=tokio_util::io::ReaderStream::new(file);
@@ -111,7 +114,7 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
  let part=reqwest::multipart::Part::stream_with_length(body,size).file_name(name.to_owned()).mime_str("video/mp4")?;
  let form=form.part("video",part);
  let client=Client::builder().timeout(std::time::Duration::from_secs(900)).build()?;
- let response=client.post(format!("{API}/upload")).header(AUTHORIZATION,auth(key)).header("Idempotency-Key",key_id).multipart(form).send().await?;
+ let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.post(format!("{API}/upload")).header(AUTHORIZATION,auth(key)).header("Idempotency-Key",key_id).multipart(form).send()=>result?};
  let status=response.status();let body=response.text().await?;
  if !status.is_success(){
   let hint=match status.as_u16(){401=>" — check UPLOAD_POST_API_KEY",403=>" — your Upload-Post plan may not allow this network",404=>" — check UPLOAD_POST_USER profile name",429=>" — Upload-Post monthly limit may be exhausted",_=>""};
@@ -125,9 +128,9 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
  let request_id=parsed["request_id"].as_str().unwrap_or("");
  if request_id.is_empty(){anyhow::bail!("Upload-Post returned neither results nor request_id");}
  for _ in 0..36{
-  tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-  let response=client.get(format!("{API}/uploadposts/status")).query(&[("request_id",request_id)])
-   .header(AUTHORIZATION,auth(key)).send().await?;
+  tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),_ = tokio::time::sleep(std::time::Duration::from_secs(5))=>{}}
+  let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.get(format!("{API}/uploadposts/status")).query(&[("request_id",request_id)])
+   .header(AUTHORIZATION,auth(key)).send()=>result?};
   if !response.status().is_success(){continue;}
   let value:Value=response.json().await?;
   if matches!(value["status"].as_str(),Some("completed"|"failed")){
