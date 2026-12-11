@@ -786,6 +786,22 @@ print(json.dumps({"path":str(dest),"at":at}))
  Some((path,at))
 }
 
+fn srt_timestamp(seconds:f64)->String{
+ let millis=(seconds.max(0.0)*1000.0).round() as u64;
+ let hours=millis/3_600_000;let minutes=(millis/60_000)%60;let seconds=(millis/1000)%60;let ms=millis%1000;
+ format!("{hours:02}:{minutes:02}:{seconds:02},{ms:03}")
+}
+fn speech_captions_srt(words:&[crate::timing::Word],max_words:usize,total:f64)->String{
+ let chunks=crate::timing::caption_chunks(words,max_words.clamp(1,12),24,Some(total));
+ let mut out=String::new();let mut index=0usize;
+ for chunk in chunks{
+  let text=chunk.words.iter().map(|word|word.text.trim()).filter(|word|!word.is_empty()).collect::<Vec<_>>().join(" ");
+  if text.is_empty()||chunk.end<=chunk.start{continue;}
+  index+=1;out.push_str(&format!("{index}\n{} --> {}\n{}\n\n",srt_timestamp(chunk.start),srt_timestamp(chunk.end),text));
+ }
+ out
+}
+
 fn truncate_title_words(value:&str,limit:usize)->String{
  let text=value.trim();if text.chars().count()<=limit{return text.to_owned();}
  let cut=text.chars().take(limit).collect::<String>();
@@ -1277,6 +1293,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        Ok(result)=>{
         let cover_avoid=shots.iter().skip(1).map(|shot|shot.start).collect::<Vec<_>>();
         let cover=generate_cover(&config,&result.output_path,output.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
+        let captions_path=output.parent().unwrap_or_else(||Path::new(".")).join("captions.srt");
+        let captions=speech_captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize,result.duration);
+        let _=tokio::fs::write(&captions_path,captions).await;
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
@@ -1289,6 +1308,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let description=longform_chapter_description_timed(&description,&project.script,result.duration,&timeline);
         fields.insert("description".into(),json!(description));
         if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
+        fields.insert("captions_path".into(),json!(captions_path.display().to_string()));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
@@ -2065,6 +2085,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    Ok(result)=>{
     let cover_avoid=translation_shots.iter().skip(1).map(|shot|shot.start).collect::<Vec<_>>();
     let cover=generate_cover(&config,&result.output_path,out.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
+    let captions_path=out.parent().unwrap_or_else(||Path::new(".")).join("captions.srt");
+    let captions=speech_captions_srt(&audio.words,config.number("CAPTION_MAX_WORDS").unwrap_or(4.0) as usize,result.duration);
+    let _=tokio::fs::write(&captions_path,captions).await;
     let mature=is_mature_record(&source);
     let private_only=is_private_only_record(&source);
     let mut fields=serde_json::Map::new();
@@ -2079,6 +2102,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     let description=longform_chapter_description_timed(&description,&script,result.duration,&translation_timeline);
     fields.insert("description".into(),json!(description));
     if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
+    fields.insert("captions_path".into(),json!(captions_path.display().to_string()));
     fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
     fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
     fields.insert("status".into(),json!("rendered"));fields.insert("parent_id".into(),json!(source_id));
