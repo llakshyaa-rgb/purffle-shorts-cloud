@@ -1243,6 +1243,17 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,actual,&token).await.ok().flatten();
   let transcript_path=if source_path.with_extension("srt").is_file(){source_path.with_extension("srt")}else{analysis_work.join("transcript.srt")};
   let transcript_raw=tokio::fs::read_to_string(&transcript_path).await.ok();
+  let existing_word_audio=analysis_work.join("transcript-audio.wav");
+  let word_audio=if existing_word_audio.is_file(){Some(existing_word_audio)}else{
+   let path=analysis_work.join("clip-word-timing.wav");
+   let extracted=tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+    r=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-i"]).arg(&source_path)
+     .args(["-vn","-ac","1","-ar","16000","-c:a","pcm_s16le"]).arg(&path).output()=>r};
+   extracted.ok().filter(|o|o.status.success()&&path.is_file()).map(|_|path)
+  };
+  let transcript_words=if let Some(audio)=word_audio.as_ref(){
+   crate::audio::transcribe_words_for_clipper(audio,config.string("LANGUAGE").unwrap_or("en"),&config).await
+  }else{None};
   let semantic_used=semantic.is_some();
   let mut chosen_starts=semantic.unwrap_or_default();
   let native_moments=crate::clip_analysis::rank_native_visual_moments(&native_features,duration,actual,min_seconds,clip_len);
@@ -1303,10 +1314,18 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    else if clip_style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
    else if clip_style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
+   let word_keep=transcript_words.as_ref().map(|words|{
+    let local=words.iter().filter(|w|w.end>start&&w.start<start+clip_len).map(|w|crate::clipper_parity::TimedWord{
+     start:(w.start-start).max(0.0),end:(w.end-start).min(clip_len),text:w.text.clone()
+    }).filter(|w|w.end>w.start).collect::<Vec<_>>();
+    crate::clipper_parity::keep_ranges(&local,clip_len,30,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15)
+   });
    let keep_ranges=if jump_cuts{
-    let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
-     .arg("-t").arg(format!("{clip_len:.3}")).args(["-af","silencedetect=noise=-38dB:d=0.65","-f","null","-"]).output().await;
-    scan.ok().filter(|o|o.status.success()).map(|o|parse_silence_keep_ranges(&String::from_utf8_lossy(&o.stderr),clip_len)).unwrap_or_else(||vec![(0.0,clip_len)])
+    if let Some(ranges)=word_keep.filter(|v|!v.is_empty()){ranges}else{
+     let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
+      .arg("-t").arg(format!("{clip_len:.3}")).args(["-af","silencedetect=noise=-38dB:d=0.65","-f","null","-"]).output().await;
+     scan.ok().filter(|o|o.status.success()).map(|o|parse_silence_keep_ranges(&String::from_utf8_lossy(&o.stderr),clip_len)).unwrap_or_else(||vec![(0.0,clip_len)])
+    }
    }else{vec![(0.0,clip_len)]};
    let captions_path=temp_folder.join("captions.srt");
    let caption_text=transcript_raw.as_ref().map(|raw|crate::clip_analysis::clip_captions_srt(raw,start,&keep_ranges)).unwrap_or_default();
@@ -1366,7 +1385,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if has_captions{let _=tokio::fs::copy(&captions_path,library_folder.join("captions.srt")).await;}
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if let Err(e)=history.update_video(video_id,&patch){jobs.fail(id,format!("Clip rendered but library record update failed: {e}"));return;}
-     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),"source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private,"captions_burned_in":has_captions,"captions_sidecar":if has_captions{json!("captions.srt")}else{Value::Null}}});
+     let metadata=json!({"clipper":{"source":source,"start":start,"duration":clip_len,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"word_timing_available":transcript_words.is_some(),"jump_cut_method":if transcript_words.is_some(){"word_level_filler_and_pause_edl"}else{"silence_detection_fallback"},"analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),"source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private,"captions_burned_in":has_captions,"captions_sidecar":if has_captions{json!("captions.srt")}else{Value::Null}}});
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
