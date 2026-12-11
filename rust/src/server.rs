@@ -1316,12 +1316,10 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    else if clip_style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
    else if clip_style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
-   let word_keep=transcript_words.as_ref().map(|words|{
-    let local=words.iter().filter(|w|w.end>start&&w.start<start+clip_len).map(|w|crate::clipper_parity::TimedWord{
-     start:(w.start-start).max(0.0),end:(w.end-start).min(clip_len),text:w.text.clone()
-    }).filter(|w|w.end>w.start).collect::<Vec<_>>();
-    crate::clipper_parity::keep_ranges(&local,clip_len,30,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15)
-   });
+   let local_transcript_words=transcript_words.as_ref().map(|words|words.iter().filter(|w|w.end>start&&w.start<start+clip_len)
+    .map(|w|crate::clipper_parity::TimedWord{start:(w.start-start).max(0.0),end:(w.end-start).min(clip_len),text:w.text.clone()})
+    .filter(|w|w.end>w.start).collect::<Vec<_>>()).unwrap_or_default();
+   let word_keep=if transcript_words.is_some(){Some(crate::clipper_parity::keep_ranges(&local_transcript_words,clip_len,30,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15))}else{None};
    let keep_ranges=if jump_cuts{
     if let Some(ranges)=word_keep.filter(|v|!v.is_empty()){ranges}else{
      let scan=tokio::process::Command::new("ffmpeg").args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
@@ -1329,6 +1327,16 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      scan.ok().filter(|o|o.status.success()).map(|o|parse_silence_keep_ranges(&String::from_utf8_lossy(&o.stderr),clip_len)).unwrap_or_else(||vec![(0.0,clip_len)])
     }
    }else{vec![(0.0,clip_len)]};
+   let retimed_words=crate::clipper_parity::retime_words(&local_transcript_words,&keep_ranges);
+   let dynamic_zoom_filter=if zoom&&crop!="face"&&!retimed_words.is_empty(){
+    let output_duration=keep_ranges.iter().map(|(a,b)|b-a).sum::<f64>();
+    let plan=crate::clipper_parity::sentence_zoom_plan(&retimed_words,output_duration,1.12,2.0);
+    crate::clipper_parity::sentence_zoom_filter(&plan,1080,1920,30)
+   }else{String::new()};
+   if !dynamic_zoom_filter.is_empty()&&crop!="blur"&&crop!="face"{
+    filters=filters.replace(",scale=iw*1.035:ih*1.035,crop=1080:1920","");
+    filters.push_str(&dynamic_zoom_filter);
+   }
    let captions_path=temp_folder.join("captions.srt");
    let caption_text=transcript_raw.as_ref().map(|raw|crate::clip_analysis::clip_captions_srt(raw,start,&keep_ranges)).unwrap_or_default();
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
@@ -1345,8 +1353,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      labels.push_str(&format!("[v{n}][a{n}]"));
     }
     complex.push_str(&format!("{labels}concat=n={}:v=1:a=1[vcat][acat];",keep_ranges.len()));
-    if crop=="blur"{complex.push_str("[vcat]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg2];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2");complex.push_str(&subtitle_filter);}
-    else{let base=if zoom{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=iw*1.035:ih*1.035,crop=1080:1920"}else{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"};complex.push_str(&format!("[vcat]{base}"));}
+    if crop=="blur"{let fg=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else{"scale=1080:1920:force_original_aspect_ratio=decrease".to_owned()};complex.push_str(&format!("[vcat]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg2];[fg]{fg}[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2"));complex.push_str(&subtitle_filter);}
+    else{let base=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else if zoom{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=iw*1.035:ih*1.035,crop=1080:1920".to_owned()}else{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920".to_owned()};complex.push_str(&format!("[vcat]{base}"));}
     if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
     else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
@@ -1354,7 +1362,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     complex.push_str("[outv];[acat]anull[outa]");
     command.args(["-filter_complex",&complex,"-map","[outv]","-map","[outa]"]);
    }else if crop=="blur"{
-    let mut complex="[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned();
+    let fg=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else{"scale=1080:1920:force_original_aspect_ratio=decrease".to_owned()};
+    let mut complex=format!("[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]{fg}[fg2];[bg][fg2]overlay=(W-w)/2:(H-h)/2");
     if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
     else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
