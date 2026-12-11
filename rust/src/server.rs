@@ -1138,7 +1138,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
         .find(|p|p.extension().and_then(|x|x.to_str()).is_some_and(|x|["mp3","wav","m4a","aac","ogg"].contains(&x.to_ascii_lowercase().as_str())))
       }else{None};
-      let mut scene_starts=Vec::new();let mut cursor=0.0;for scene in &scenes{scene_starts.push(cursor);cursor+=scene.duration;}
+      let sfx_timeline=crate::timing::scene_timeline(&scene_texts,&audio.words,target_scene_total,&language,None,0.0);
+      let scene_starts=sfx_timeline.iter().map(|scene|scene.start).collect::<Vec<_>>();
+      let cursor=target_scene_total;
       let sfx_file=out_dir.join("sound-design.wav");
       let sound_effects=body.get("sound_effects").and_then(Value::as_bool).unwrap_or(config.boolean("SOUND_EFFECTS"));
       let chat_timeline=project.script.style.eq_ignore_ascii_case("chat")||body.get("style").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("chat"));
@@ -1148,18 +1150,17 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let no_emoji=body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false);
       if no_emoji{overlays.retain(|overlay|overlay.kind!="emoji");}
       else if config.boolean("CAPTION_EMOJI"){
-       let mut start=0.0;
-       for scene in &project.script.scenes{
+       for timing in &sfx_timeline{
+        let Some(scene)=project.script.scenes.get(timing.index)else{continue;};
         let text=format!("{} {}",scene.narration,scene.dialogue);
         let chosen_emoji=if !scene.emoji.trim().is_empty(){Some(scene.emoji.trim().to_owned())}else{caption_emoji(&text).map(str::to_owned)};
         if let Some(emoji)=chosen_emoji{
-         let at=start+0.35;
+         let at=timing.start+0.35;
          if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
           let emoji_image=cached_twemoji(&config,&emoji).await;
           overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji,secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image});
          }
         }
-        start+=scene.duration.unwrap_or(4.0);
         if overlays.iter().filter(|v|v.kind=="emoji").count()>=8{break;}
        }
       }
@@ -1167,11 +1168,11 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let chat_style=project.script.style.eq_ignore_ascii_case("chat")
        || body.get("style").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("chat"));
       if chat_style&&!overlays.iter().any(|v|v.kind=="chat"){
-       let mut messages=Vec::new();let mut message_speakers=Vec::new();let mut message_times=Vec::new();let mut elapsed=0.0;
-       for scene in &project.script.scenes{
+       let mut messages=Vec::new();let mut message_speakers=Vec::new();let mut message_times=Vec::new();
+       for timing in &sfx_timeline{
+        let Some(scene)=project.script.scenes.get(timing.index)else{continue;};
         let value=if !scene.dialogue.trim().is_empty(){scene.dialogue.trim()}else{scene.narration.trim()};
-        if !value.is_empty(){messages.push(value.to_owned());message_speakers.push(scene.speaker.clone());message_times.push(elapsed);}
-        elapsed+=scene.duration.unwrap_or(4.0);
+        if !value.is_empty(){messages.push(value.to_owned());message_speakers.push(scene.speaker.clone());message_times.push(timing.start);}
        }
        if !messages.is_empty(){
         overlays.push(RenderOverlay{kind:"chat".into(),text:messages[0].clone(),secondary:"Conversation".into(),
