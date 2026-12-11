@@ -230,3 +230,6 @@ The migration is not yet complete. The remaining source-level parity work is con
 - Expanded the Rust stats endpoint to return the full analytics report and channel metrics, and aligned 3D scene planning with Python's 1,200-character brief and 18-component upper bounds.
 
 These are source-level changes. Build/runtime certification remains unclaimed. Remaining parity work is still present in the areas listed above, especially end-to-end stage orchestration, visual reuse/diversity and provider details, CLI/config edges, Studio payload details, and publish/cross-post destination-specific behaviour.
+
+- Further Studio parity: list-videos now searches the complete history rather than the latest 500 records; automatic caption style is included in /api/options; idea creation accepts the Python subject/topic fields and exact length/style constraints.
+- Schedule and approval controls now require an existing local render, reject private-only and already-published videos, enforce the 15-minute YouTube lead time, prevent duplicate reserved timestamps, and clear approval whenever the schedule changes. The approval endpoint itself checks that the video file exists.
