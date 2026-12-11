@@ -209,3 +209,14 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Script Doctor's score, rubric and feedback are now stored in the typed script fields rather than duplicated in the flattened extension map, keeping generated JSON schema-stable across save/reload and translation.
+
+
+## Additional implementation pass — 2026-12-11 (continued)
+
+- Added an optional multimodal storyboard path to the Rust clipper. It samples up to twelve low-resolution frames, sends them with the transcript to an image-capable OpenAI-compatible or Anthropic provider, validates the returned clip windows, snaps to complete transcript sentences, and rejects out-of-bounds or overlapping selections. Provider/model vision incompatibility is non-fatal: the existing transcript and native-pixel paths remain the fallback. This is now an actual image-input path, not just a prompt claiming visual analysis.
+- Expanded the analytics report with Python-style calibration: score-versus-views and score-versus-average-view correlations, score calibration verdict, per-style median views/engagement/average-view percentage, repeated-topic medians, and timezone-aware publish-hour medians. Studio growth/channel endpoints now pass the configured TIMEZONE into the report.
+- Added focused regression coverage for the calibration dimensions. No compile or runtime certification is implied.
+
+## Remaining work after this pass
+
+The migration is not yet complete. The remaining source-level parity work is concentrated in: provider-specific image edit/reference inputs and multi-scene visual orchestration; full visual-context/vision result metadata and exact clip candidate/idea batch semantics; creative/script planner and localization edge cases; complete cross-post and notification payload/error parity; Studio UI/API request-response parity; TTS cache/LRU and local-model lifecycle; CLI/config edge cases; and a final source-level compile-risk sweep. Runtime/build certification is intentionally not claimed here.
