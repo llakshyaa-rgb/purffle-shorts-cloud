@@ -99,7 +99,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
  for r in &mature{
   styles.entry(if text(r,"style").is_empty(){"other".into()}else{text(r,"style")}).or_default().push(r);
-  let topic=text(r,"topic");if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(r);}
+  let topic=text(r,"topic");let topic=if topic.trim().is_empty(){text(r,"subject")}else{topic};if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(r);}
   if let Some(h)=local_hour(r,timezone){hours.entry(h).or_default().push(num(r,"views"));}
  }
  let style_rows=styles.into_iter().map(|(name,items)|{
@@ -111,7 +111,10 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  }).collect::<Vec<_>>();
  let mut topic_rows=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(name,items)|{
   let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
-  json!({"topic":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0)})
+  let engagement=items.iter().filter(|r|num(r,"views")>0.0).map(|r|100.0*(num(r,"likes")+num(r,"comments"))/num(r,"views")).collect::<Vec<_>>();
+  let retention=items.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>();
+  json!({"topic":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0),
+   "median_engagement_percent":median(engagement),"median_average_view_percentage":median(retention)})
  }).collect::<Vec<_>>();
  topic_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));topic_rows.truncate(8);
  let mut hour_rows=hours.into_iter().filter(|(_,v)|v.len()>=2).map(|(hour,views)|json!({"hour":hour,"videos":views.len(),"median_views":median(views).unwrap_or(0.0)})).collect::<Vec<_>>();
@@ -121,7 +124,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let best_ids=best.iter().filter_map(|r|r["id"].as_i64()).collect::<std::collections::HashSet<_>>();
  let mut low=ranked;low.sort_by(|a,b|crate::analytics::score(a).total_cmp(&crate::analytics::score(b)));low.retain(|r|r["id"].as_i64().map_or(true,|id|!best_ids.contains(&id)));low.truncate(5);
  let examples=|items:Vec<&Value>|items.into_iter().map(|r|json!({"id":r["id"],"title":r["title"],"topic":r["topic"],"style":r["style"],"views":r["views"],"likes":r["likes"],"comments":r["comments"],"average_view_percentage":r["average_view_percentage"],"creative":creative(r,history)})).collect::<Vec<_>>();
- let verdict=match score_views{None=>format!("needs at least 3 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
+ let verdict=match score_views{None=>format!("needs at least 5 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
  let creative_notes=creative_insights(&mature.iter().copied().collect::<Vec<_>>(),history,3);
  let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.{}",
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
@@ -129,8 +132,8 @@ pub fn refresh(history:&History,timezone:&str)->Value{
   if creative_notes.is_empty(){String::new()}else{format!("\n\n{creative_notes}")});
  let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),
-  "videos_with_stats":mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
-  "videos_with_retention":mature.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
+  "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
+  "videos_with_retention":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())&&r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
   "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"notes":notes});
  let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
