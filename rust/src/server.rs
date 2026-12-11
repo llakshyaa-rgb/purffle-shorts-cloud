@@ -1072,34 +1072,27 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       }
       jobs.update(id,"running",58,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
-      let mut rendered_scene_indices=Vec::new();
       let shot_plan=director::direct(&project.script);
-      for (index,scene) in project.script.scenes.iter().enumerate(){
-       let Some(asset)=project.visuals.iter().find(|a|a.scene==index+1) else {continue;};
-       let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-       let effect_pool=crate::effects::library();
-        let effect=if index%4==2&&!effect_pool.is_empty(){
-         effect_pool[(index+project.script.title.len())%effect_pool.len()].id.clone()
-        }else{String::new()};
-        scenes.push(RenderScene{path:asset.path.clone(),duration:scene.duration.unwrap_or((seconds as f64/project.script.scenes.len() as f64).max(1.0)),is_image:asset.is_image,effect,camera});
-        rendered_scene_indices.push(index);
+      // Derive visual timing from the measured spoken-word track, not from
+      // the script's estimated scene durations. Split long scenes at word/pause
+      // boundaries just like the Python production pipeline.
+      let scene_texts=project.script.scenes.iter().map(|scene|format!("{} {}",scene.narration,scene.dialogue)).collect::<Vec<_>>();
+      let target_scene_total=audio.duration+runtime_end_pad;
+      let chat_style=project.script.style.eq_ignore_ascii_case("chat");
+      let timeline=crate::timing::scene_timeline(&scene_texts,&audio.words,target_scene_total,&language,None,if chat_style{4.5}else{1.2});
+      let shots=crate::timing::split_shots(&timeline,&audio.words,if chat_style{0.0}else{config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)},1.6);
+      let effect_plan=crate::effects::choose_effects(&project.script,&shots);
+      let fantasy_style=project.script.style.eq_ignore_ascii_case("fantasy");
+      for (shot_index,shot) in shots.iter().enumerate(){
+       let Some(asset)=project.visuals.iter().find(|a|a.scene==shot.index+1) else {continue;};
+       let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
+       if fantasy_style{
+        camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();
+       }
+       let effect=effect_plan.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
+       scenes.push(RenderScene{path:asset.path.clone(),duration:(shot.end-shot.start).max(0.1),is_image:asset.is_image,effect,camera});
       }
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
-      if !full_background&&!scenes.is_empty(){
-       let end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
-       let target_scene_total=audio.duration+(if end_cta.trim().is_empty(){0.6}else{1.8});
-       let original_total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
-       if original_total.is_finite()&&original_total>0.0&&target_scene_total.is_finite()&&target_scene_total>0.0{
-        let scale=target_scene_total/original_total;
-        for (position,scene) in scenes.iter_mut().enumerate(){
-         scene.duration=(scene.duration*scale).max(0.1);
-         if let Some(index)=rendered_scene_indices.get(position).copied(){
-          if let Some(script_scene)=project.script.scenes.get_mut(index){script_scene.duration=Some(scene.duration);}
-         }
-        }
-        if let Ok(bytes)=serde_json::to_vec_pretty(&project.script){let _=tokio::fs::write(&project.script_path,bytes).await;}
-       }
-      }
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
       let (default_w,default_h)=crate::config::parse_resolution(resolution);
       let (w,h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
