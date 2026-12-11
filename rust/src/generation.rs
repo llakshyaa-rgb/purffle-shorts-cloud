@@ -564,13 +564,22 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
 
+fn stock_stem(word:&str)->String{
+ let mut w=word.to_ascii_lowercase();
+ if w.len()<=3{return w;}
+ if w.ends_with("ies")&&w.len()>4{w.truncate(w.len()-3);w.push('y');}
+ else if ["sses","shes","ches","xes","zes","uses"].iter().any(|s|w.ends_with(s)){w.truncate(w.len()-2);}
+ else if w.ends_with('s')&&!["ss","us","is"].iter().any(|s|w.ends_with(s)){w.pop();}
+ if w.ends_with("ing")&&w.len()>5{w.truncate(w.len()-3);}
+ else if w.ends_with("ed")&&w.len()>4{w.truncate(w.len()-2);}
+ let b=w.as_bytes();
+ if w.len()>3&&b[w.len()-1]==b[w.len()-2]&&b[w.len()-1]!=b'l'&&b[w.len()-1]!=b's'{w.pop();}
+ if w.len()>3&&w.ends_with('e'){w.pop();}
+ w
+}
 fn stock_terms(value:&str)->std::collections::HashSet<String>{
- let stop=["beautiful","amazing","surprising","photo","picture","photograph","image","images","illustration","video","clip","footage","cinematic","documentary","realistic","real","world","portrait","vertical","framing","visible","scene","shot","showing","show","closeup","close","up","the","and","for","with","from","that","this","into","over","under","near","high","quality","detailed","dramatic","lighting","composition","no","text","watermark","4k","hd"];
- value.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.chars().count()>2&&!stop.contains(w)).map(|w|{
-  if w.ends_with("ies")&&w.len()>4{format!("{}y",&w[..w.len()-3)}
-  else if w.ends_with("es")&&w.len()>4{w[..w.len()-2].to_owned()}
-  else if w.ends_with('s')&&w.len()>3{w[..w.len()-1].to_owned()}else{w.to_owned()}
- }).collect()
+ let stop=["beautiful","amazing","surprising","photo","picture","photograph","image","images","illustration","video","clip","footage","cinematic","documentary","realistic","real","world","portrait","vertical","framing","visible","scene","shot","showing","show","closeup","close","up","the","and","for","with","from","that","this","into","over","under","near","high","quality","detailed","dramatic","lighting","composition","no","text","watermark","4k","hd","communicate","communicates","communicating","communicated"];
+ value.to_lowercase().split(|c:char|!c.is_alphabetic()).filter(|w|w.chars().count()>1&&!stop.contains(w)).map(stock_stem).collect()
 }
 fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
  let subject=stock_terms(query);if subject.is_empty(){return 0.0;}
