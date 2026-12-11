@@ -263,3 +263,11 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Generation keyword discovery now uses the same six-word subject core and three English question seeds as Python `search_phrases`, requires the same minimum subject overlap, and preserves autocomplete order/deduplication.
 - Topic question discovery now applies Python's relevance weighting and main-subject bonus, and accepts no more than three suggestions per seed before sorting the combined result.
 - These changes are source-level ports; Rust compilation/runtime certification remains outstanding. Remaining cross-post destination-specific retry/cancellation, local TTS model lifecycle, Studio UI/API payload-by-payload parity, and final end-to-end verification remain open.
+
+
+## Cross-post cancellation pass — 2026-12-11
+
+- The upload job's existing cancellation token now reaches the cross-post layer. Upload-Post submission and its asynchronous status polling stop promptly when the job is cancelled.
+- Direct Instagram Reel publishing now also checks cancellation during container creation, resumable upload, processing-status polling, and final publish submission.
+- The server marks a cancelled cross-post operation as a cancelled job rather than misreporting it as an ordinary publishing failure. Upload-Post idempotency remains in place so a retry does not blindly duplicate an accepted submission.
+- This adds cooperative cancellation; it does not claim that a remote platform can retract a request already accepted by that platform. End-to-end compile/runtime verification remains outstanding.
