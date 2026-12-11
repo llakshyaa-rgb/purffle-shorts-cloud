@@ -185,3 +185,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - YouTube quota failures (quotaExceeded / uploadLimitExceeded) now enter the queued state rather than becoming permanent failures. The quota window is calculated at Pacific midnight, the retry timestamp is persisted, and the background scheduler resumes approved queued uploads after the next Pacific reset; successful retry clears the pending marker. Cross-posting is not duplicated while the YouTube upload is quota-blocked.
+
+
+- YouTube resumable uploads now resume from the server's acknowledged Range header on HTTP 308 responses. A missing Range resets the byte offset to zero instead of assuming the entire chunk arrived, preventing silent corruption after interrupted/partial chunk transfers.
