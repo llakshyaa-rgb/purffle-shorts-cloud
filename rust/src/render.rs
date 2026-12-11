@@ -30,6 +30,7 @@ pub struct RenderOverlay {
 #[derive(Clone,Debug,Deserialize)]
 pub struct RenderRequest {
     pub scenes:Vec<RenderScene>, pub audio_path:String, pub output_path:String,
+    #[serde(default)] pub total_duration:Option<f64>,
     #[serde(default="default_width")] pub width:u32,
     #[serde(default="default_height")] pub height:u32,
     #[serde(default="default_fps")] pub fps:u32,
@@ -226,7 +227,9 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  let full_background=background.is_some()&&!split;
  anyhow::ensure!(!request.scenes.is_empty()||full_background,"render requires scenes unless a full-screen background video is configured");
  let scene_total=request.scenes.iter().map(|s|s.duration).sum::<f64>();
- let total=if full_background{audio_duration(&request.audio_path).await?}else{scene_total};
+ let total=if full_background{
+  match request.total_duration.filter(|v|v.is_finite()&&*v>0.05){Some(value)=>value,None=>audio_duration(&request.audio_path).await?}
+ }else{scene_total};
  // Use a random in-point when a background source is longer than the finished video.
  let background_start=if let Some(path)=background.as_ref(){
   match crate::process::probe(path).await{
