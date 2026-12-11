@@ -18,7 +18,7 @@ fn default_orientation()->String{"portrait".into()}
 pub struct MediaAsset {
     pub source:String,pub id:String,pub title:String,pub url:String,pub preview:String,
     pub width:u32,pub height:u32,pub duration:Option<f64>,pub attribution:String,
-    #[serde(default)] pub rank:usize, #[serde(default)] pub text:String,
+    #[serde(default)] pub rank:usize, #[serde(default)] pub text:String, #[serde(default)] pub description:String, #[serde(default)] pub categories:String,
 }
 
 
@@ -69,7 +69,7 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
  if item.source!="commons"&&searchable.trim().is_empty(){return 0.5;}
  if item.source=="commons"{
   let filename=media_terms(&item.title);
-  let categories=media_terms(&item.text);
+  let categories=media_terms(&item.categories);\n  let description=media_terms(&item.description);
   let filename_hits=subject.intersection(&filename).count();
   let category_hits=subject.intersection(&categories).count();
   let strong_hits=filename_hits+category_hits;
@@ -79,7 +79,7 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
   if subject.len()>=3&&strong_hits<2{return 0.0;}
   let filename_score=filename_hits as f64/subject.len() as f64;
   let category_score=category_hits as f64/subject.len() as f64;
-  return (0.70*filename_score+0.20*category_score+0.10*0.0).min(1.0);
+  let description_score=description_hits as f64/subject.len() as f64;\n  return (0.70*filename_score+0.20*category_score+0.10*description_score).min(1.0);
  }
  let evidence=media_terms(&searchable);
  let hits=subject.intersection(&evidence).count();
@@ -111,7 +111,7 @@ impl MediaClient {
     pub async fn search(&self,request:MediaSearch)->Result<Vec<MediaAsset>>{
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
         let limit=request.limit.clamp(1,30);
-        let cache_key=format!("{}|{}|{}|{}|{}",request.sources.join(","),request.kind,request.orientation,limit,request.query.trim().to_lowercase());
+        let cache_key=format!("{}|{}|{}|{}|{}|{:.2}",request.sources.join(","),request.kind,request.orientation,limit,request.query.trim().to_lowercase(),request.need_seconds);
         let now=chrono::Utc::now().timestamp();
         {
             let mut cache=self.cache.lock().await;
@@ -184,7 +184,7 @@ impl MediaClient {
                 out.push(MediaAsset{source:"pexels".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:item.get("alt").and_then(Value::as_str).unwrap_or(&r.query).into(),preview:item.pointer("/image").and_then(Value::as_str).unwrap_or("").into(),
                     url,width,height,duration:item.get("duration").and_then(Value::as_f64),
-                    attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("alt").and_then(Value::as_str).unwrap_or("").to_owned()});
+                    attribution:format!("Pexels: {}",item.pointer("/photographer").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("alt").and_then(Value::as_str).unwrap_or("").to_owned(),description:String::new(),categories:String::new()});
             }
         }
         Ok(out)
@@ -205,7 +205,7 @@ impl MediaClient {
                 out.push(MediaAsset{source:"pixabay".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
                     title:item.get("tags").and_then(Value::as_str).unwrap_or(&r.query).into(),url:url.into(),preview:preview.unwrap_or("").into(),
                     width:width.unwrap_or(0) as u32,height:height.unwrap_or(0) as u32,duration:item.get("duration").and_then(Value::as_f64),
-                    attribution:format!("Pixabay: {}",item.get("user").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("tags").and_then(Value::as_str).unwrap_or("").to_owned()});
+                    attribution:format!("Pixabay: {}",item.get("user").and_then(Value::as_str).unwrap_or("creator")),rank,text:item.get("tags").and_then(Value::as_str).unwrap_or("").to_owned(),description:String::new(),categories:String::new()});
             }
         }
         Ok(out)
@@ -233,7 +233,7 @@ impl MediaClient {
                 out.push(MediaAsset{source:"commons".into(),id:id.clone(),title:item.get("title").and_then(Value::as_str).unwrap_or(&r.query).into(),
                     url:url.into(),preview:info.get("thumburl").and_then(Value::as_str).unwrap_or(url).into(),
                     width:info.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,height:info.get("height").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    duration:None,attribution:attribution.chars().take(300).collect(),rank,text:format!("{} {}",categories,description)});
+                    duration:None,attribution:attribution.chars().take(300).collect(),rank,text:format!("{} {}",categories,description),description:description.to_owned(),categories});
             }
         }
         Ok(out)
