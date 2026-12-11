@@ -24,7 +24,7 @@ pub fn character_kind(text:&str)-> &'static str{
 }
 fn subject_kind(text:&str)->&'static str{
  let w=words(text);
- let map:[(&[&str],&str);49]=[
+ let map:[(&[&str],&str);57]=[
   (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door"],"door"),(&["room"],"room"),(&["bedroom","bed"],"bedroom"),
   (&["boy","girl","person","man","woman"],"person"),(&["ghost","shadow","monster","creature"],"ghost"),
   (&["house"],"house"),(&["phone","message"],"phone"),(&["clock","time"],"clock"),(&["eye","watching"],"eye"),
@@ -37,7 +37,7 @@ fn subject_kind(text:&str)->&'static str{
   (&["bridge"],"bridge"),(&["cave","tunnel"],"cave"),(&["storm","lightning","rain","cloud"],"storm"),
   (&["dog","cat","bird","wolf","fish","snake","dinosaur","insect"],"animal"),(&["dna"],"dna"),(&["cell","bacteria","virus"],"cell"),
   (&["plant","flower"],"plant"),(&["book"],"book"),(&["map"],"map"),(&["compass"],"compass"),(&["rocket"],"rocket"),
-  (&["satellite"],"satellite"),(&["volcano"],"volcano"),(&["desert"],"desert"),(&["snow"],"snow")
+  (&["satellite"],"satellite"),(&["volcano"],"volcano"),(&["desert"],"desert"),(&["snow"],"snow"),\n  (&["neuron","synapse","prefrontal","cortex","psychology"],"brain"),(&["lung","lungs","breathing"],"lab"),(&["kidney","liver","organ"],"cell"),(&["blood","vein","artery"],"heart"),(&["muscle","muscles","skeleton","bone"],"person"),(&["microbe","pathogen","bacteria","virus"],"cell"),(&["ecosystem","habitat"],"forest"),(&["voltage","circuitry"],"circuit")
  ];
  for (terms,kind) in map{if w.iter().any(|x|terms.contains(&x.as_str())){return kind;}}
  "eye"
