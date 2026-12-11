@@ -28,6 +28,23 @@ pub struct SpeechResult {
     pub words: Vec<Word>,
 }
 
+
+/// Retry transient HTTP failures while preserving provider-specific handling of permanent responses.
+async fn send_retry(request: reqwest::RequestBuilder, label: &str) -> Result<reqwest::Response> {
+    let mut last = None;
+    for attempt in 0..3u32 {
+        let builder = request.try_clone().context("could not replay HTTP request")?;
+        match builder.send().await {
+            Ok(response) if response.status().is_success() => return Ok(response),
+            Ok(response) if response.status().as_u16() != 429 && !response.status().is_server_error() => return Ok(response),
+            Ok(response) => last = Some(anyhow::anyhow!("{label} returned HTTP {}", response.status())),
+            Err(error) => last = Some(anyhow::anyhow!("{label} request failed: {error}")),
+        }
+        if attempt < 2 { tokio::time::sleep(Duration::from_secs(1u64 << attempt)).await; }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("{label} failed after retries")))
+}
+
 #[derive(Clone)]
 pub struct SpeechEngine {
     config: EngineConfig,
