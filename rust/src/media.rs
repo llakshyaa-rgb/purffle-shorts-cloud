@@ -69,9 +69,11 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
  if item.source!="commons"&&searchable.trim().is_empty(){return 0.5;}
  if item.source=="commons"{
   let filename=media_terms(&item.title);
-  let categories=media_terms(&item.categories);\n  let description=media_terms(&item.description);
+  let categories=media_terms(&item.categories);
+  let description=media_terms(&item.description);
   let filename_hits=subject.intersection(&filename).count();
   let category_hits=subject.intersection(&categories).count();
+  let description_hits=subject.intersection(&description).count();
   let strong_hits=filename_hits+category_hits;
   if filename_hits==0{return 0.0;}
   let missing=subject.iter().filter(|w|!filename.contains(*w)&&!categories.contains(*w)).map(String::as_str).collect::<std::collections::HashSet<_>>();
@@ -79,7 +81,8 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
   if subject.len()>=3&&strong_hits<2{return 0.0;}
   let filename_score=filename_hits as f64/subject.len() as f64;
   let category_score=category_hits as f64/subject.len() as f64;
-  let description_score=description_hits as f64/subject.len() as f64;\n  return (0.70*filename_score+0.20*category_score+0.10*description_score).min(1.0);
+  let description_score=description_hits as f64/subject.len() as f64;
+  return (0.70*filename_score+0.20*category_score+0.10*description_score).min(1.0);
  }
  let evidence=media_terms(&searchable);
  let hits=subject.intersection(&evidence).count();
