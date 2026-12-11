@@ -1880,7 +1880,10 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     jobs.fail(job_id,"Translation omitted narration or dialogue from a scene; no partial variant was created.".into());return;
    }
    scene.narration=narration.to_owned();scene.dialogue=dialogue.to_owned();
-   if let Some(emphasis)=item["emphasis"].as_array(){scene.emphasis=emphasis.iter().filter_map(Value::as_str).map(str::to_owned).collect();}
+   let translated_text=format!("{} {}",narration,dialogue).to_lowercase();
+   scene.emphasis=item["emphasis"].as_array().map(|items|items.iter().filter_map(Value::as_str)
+    .map(str::trim).filter(|word|!word.is_empty()&&translated_text.contains(&word.to_lowercase()))
+    .map(str::to_owned).take(5).collect()).unwrap_or_default();
   }
   if let Some(overlays)=value["overlays"].as_array(){script.extra.insert("overlays".into(),json!(overlays));}
   script.language=language.clone();script.extra.insert("translation_of".into(),json!(source_id));
