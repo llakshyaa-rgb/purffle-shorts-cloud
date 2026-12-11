@@ -2022,7 +2022,7 @@ async fn asset_library_list(State(state):State<AppState>,axum::extract::Query(fi
    let rows=items.iter().map(|item|{
     let mut value=json!(item);
     if let Some(name)=Path::new(&item.path).file_name().and_then(|v|v.to_str()){
-     value["url"]=json!(format!("/library-assets/{}",urlencoding::encode(name)));
+     value["url"]=json!(format!("/library-assets/{}",name));
     }
     value
    }).collect::<Vec<_>>();
