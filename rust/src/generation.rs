@@ -574,10 +574,12 @@ fn stock_terms(value:&str)->std::collections::HashSet<String>{
 }
 fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
  let subject=stock_terms(query);if subject.is_empty(){return 0.0;}
- let evidence=stock_terms(&format!("{} {} {}",item.title,item.text,item.attribution));
+ let evidence=stock_terms(&item.text);
  if item.source=="commons"{
   let filename=stock_terms(&item.title);let categories=stock_terms(&item.categories);let description=stock_terms(&item.description);let hits=subject.intersection(&filename).count();let category_hits=subject.intersection(&categories).count();let description_hits=subject.intersection(&description).count();
-  if hits==0||(subject.len()>=3&&hits<2){return 0.0;}
+  if hits==0||(subject.len()>=3&&hits+category_hits<2){return 0.0;}
+  let place_terms=["antarctica","arctic","moon","mars","earth"];
+  if subject.iter().any(|w|place_terms.contains(&w.as_str())&&!filename.contains(w)&&!categories.contains(w)){return 0.0;}
   return (0.70*hits as f64/subject.len() as f64+0.20*category_hits as f64/subject.len() as f64+0.10*description_hits as f64/subject.len() as f64).min(1.0);
  }
  if evidence.is_empty(){return 0.5;}
@@ -598,7 +600,7 @@ fn directed_stock_query(prompt:&str)->String{
  if words.len()>=2{words.join(" ")}else{String::new()}
 }
 fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,prompt:&str)->bool{
- let tags=stock_terms(&format!("{} {} {} {}",item.title,item.text,item.categories,item.description));
+ let tags=stock_terms(&format!("{} {} {}",item.text,item.categories,item.description));
  if tags.is_empty(){return false;}
  let query_terms=stock_terms(query);
  let target_terms={let t=stock_terms(directed);if t.is_empty(){query_terms.clone()}else{t}};
@@ -632,7 +634,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let mut candidates=Vec::new();
         for kind in ["video","photo"]{
             for query in &queries{
-                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,sources:stock_sources.clone()}).await?;
+                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,need_seconds:0.0,sources:stock_sources.clone()}).await?;
                 for item in results.into_iter(){
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
