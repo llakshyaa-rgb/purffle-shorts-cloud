@@ -44,7 +44,7 @@ pub fn register(root:impl AsRef<Path>,record:AssetRecord)->Result<AssetRecord>{
  let mut index=read_index(root)?;index.insert(record.key.clone(),record.clone());write_index(root,&index)?;Ok(record)
 }
 pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
- let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut rows=read_index(root.as_ref())?.into_values().filter(|r|Path::new(&r.path).is_file()).collect::<Vec<_>>();
+ let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut rows=read_index(root.as_ref())?.into_values().filter(|r|Path::new(&r.path).is_file()||r.metadata.get("state").is_some_and(|v|v=="pending_generation")).collect::<Vec<_>>();
  rows.sort_by(|a,b|b.created_at.cmp(&a.created_at));rows.truncate(limit.clamp(1,1000));Ok(rows)
 }
 pub fn remove(root:impl AsRef<Path>,key:&str,delete_file:bool)->Result<bool>{
