@@ -98,9 +98,14 @@ pub async fn run_with_progress<I,S>(
 where I:IntoIterator<Item=S>,S:AsRef<OsStr>{
     let watch=progress.is_some()&&duration>0.0;
     let mut cmd=Command::new(program);
-    cmd.args(args).kill_on_drop(true).stdin(Stdio::null())
-        .stdout(if watch{Stdio::piped()}else{Stdio::piped()})
-        .stderr(Stdio::piped());
+    cmd.kill_on_drop(true).stdin(Stdio::null())
+        .stdout(Stdio::piped()).stderr(Stdio::piped());
+    let is_ffmpeg=Path::new(program).file_name().and_then(OsStr::to_str).is_some_and(|v|v.to_ascii_lowercase().contains("ffmpeg"));
+    if is_ffmpeg{
+        cmd.arg("-nostdin");
+        if watch{cmd.args(["-nostats","-progress","pipe:1"]);}
+    }
+    cmd.args(args);
     #[cfg(unix)] cmd.process_group(0);
     if let Some(dir)=working_dir{cmd.current_dir(dir);}
     let mut child=cmd.spawn().with_context(||format!("could not start {program}"))?;
