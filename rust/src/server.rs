@@ -1012,7 +1012,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        Ok(a)=>a,Err(e)=>{jobs.fail(id,format!("Narration failed: {e:#}"));return;}
       };
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-      if generated_script&&!offline_mode&&config.boolean("RUNTIME_CORRECTION").unwrap_or(true){
+      if generated_script&&!offline_mode{
        let target=seconds.max(1) as f64;
        let max_corrections=if project.script.style=="longform"{4}else{1};
        let tolerance=if project.script.style=="longform"{(target*0.15).max(15.0)}else{(target*0.15).max(7.0)};
