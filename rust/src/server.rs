@@ -1487,8 +1487,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let source_mature=source_record.as_ref().is_some_and(is_mature_record);
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",15,"probe","Reading source duration");
-  let probe=tokio::process::Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(&source_path).output().await;
-  let duration=match probe{Ok(o)if o.status.success()=>String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().unwrap_or(0.0),Ok(o)=>{jobs.fail(id,format!("ffprobe failed: {}",String::from_utf8_lossy(&o.stderr)));return;},Err(e)=>{jobs.fail(id,format!("Could not run ffprobe: {e}"));return;}};
+  let source_probe=match crate::process::probe(&source_path).await{Ok(value)=>value,Err(error)=>{jobs.fail(id,format!("Could not inspect source video: {error:#}"));return;}};
+  if !source_probe.has_video{jobs.fail(id,"Source file does not contain a video stream".into());return;}
+  let duration=source_probe.duration;
   if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
   let actual=count.min((duration/5.0).floor().max(1.0) as usize);
   let min_seconds=body.get("min_seconds").and_then(Value::as_f64).unwrap_or(20.0).clamp(5.0,170.0);
