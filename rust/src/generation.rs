@@ -51,6 +51,27 @@ pub struct VisualAsset {
     pub prompt: String,
 }
 
+fn strip_metadata_emoji(value:&str)->String{
+ value.chars().filter(|ch|{
+  let n=*ch as u32;
+  !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)&&!(0xFE00..=0xFE0F).contains(&n)
+ }).collect()
+}
+fn clean_localized_title(value:&str)->String{
+ let plain=strip_metadata_emoji(value);
+ plain.split_whitespace().filter(|word|!word.starts_with('#')).collect::<Vec<_>>().join(" ")
+  .trim_matches(|ch:char|matches!(ch,' '|'-'|':'|'\\''|'"'|'“'|'”')).chars().take(90).collect()
+}
+fn clean_localized_description(value:&str)->String{
+ let plain=strip_metadata_emoji(value);let mut out=String::new();let mut skip_tag=false;
+ for ch in plain.chars(){
+  if ch=='#'&&(out.chars().last().map_or(true,|p:char|!p.is_alphanumeric()&&p!='_')){skip_tag=true;continue;}
+  if skip_tag{if ch.is_alphanumeric()||ch=='_'{continue;}skip_tag=false;}
+  out.push(ch);
+ }
+ out.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(4900).collect()
+}
+
 impl GenerationEngine {
     pub fn new(config: Arc<EngineConfig>) -> Result<Self> {
         let http = Client::builder()
@@ -195,7 +216,15 @@ impl GenerationEngine {
         if !seo_keywords.is_empty(){script.extra.insert("seo_keywords".into(),json!(seo_keywords));}
         let final_lint=crate::script_doctor::attach_lint(&mut script,seconds);
         if !final_lint.is_empty(){script.extra.insert("script_lint".into(),json!(final_lint));}
-        let localize=self.config.list("LOCALIZE_METADATA");
+        let mut localize=Vec::<String>::new();
+        for language in self.config.list("LOCALIZE_METADATA"){
+            let code=language.trim().to_owned();
+            if code.is_empty()||code==script.language||localize.contains(&code){continue;}
+            let mut parts=code.split('-');let base=parts.next().unwrap_or("");
+            let valid=(2..=3).contains(&base.len())&&base.bytes().all(|b|b.is_ascii_lowercase())
+                &&parts.next().map_or(true,|region|(2..=4).contains(&region.len())&&region.bytes().all(|b|b.is_ascii_alphanumeric())&&parts.next().is_none());
+            if valid{localize.push(code);}
+        }
         if !localize.is_empty(){
             let prompt=format!("Translate only this YouTube title and description into these language codes: {}. Return ONLY JSON {{\"items\":[{{\"language\":\"code\",\"title\":\"translated title\",\"description\":\"translated description\"}}]}}. Preserve names, numbers and factual meaning. Input: {{\"title\":{},\"description\":{}}}",
                 localize.join(", "),serde_json::to_string(&script.title)?,serde_json::to_string(&script.description)?);
@@ -206,9 +235,9 @@ impl GenerationEngine {
                     if let Some(items)=value["items"].as_array(){
                         let clean=items.iter().filter_map(|item|{
                             let language=item["language"].as_str()?.trim();
-                            let title=item["title"].as_str()?.trim();
-                            let description=item["description"].as_str()?.trim();
-                            if language.is_empty()||title.is_empty(){None}else{Some(json!({"language":language,"title":title.chars().take(100).collect::<String>(),"description":description.chars().take(4900).collect::<String>()}))}
+                            let title=clean_localized_title(item["title"].as_str()?);
+                            let description=clean_localized_description(item["description"].as_str().unwrap_or(""));
+                            if !localize.iter().any(|wanted|wanted==language)||title.is_empty(){None}else{Some(json!({"language":language,"title":title,"description":description}))}
                         }).collect::<Vec<_>>();
                         if !clean.is_empty(){script.extra.insert("localizations".into(),json!(clean));}
                     }
