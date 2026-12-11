@@ -480,3 +480,39 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
   assert!(!ranked.is_empty());for pair in ranked.windows(2){assert!(pair[0].end<=pair[1].start||pair[1].end<=pair[0].start);}
  }
 }
+
+/// Produce the same publish-ready metadata as Python's clip planner, using the selected
+/// moments and transcript evidence. If no LLM is configured, callers retain their local fallback.
+pub async fn enrich_clip_metadata(config:&EngineConfig,transcript:&str,starts:&[f64],clip_len:f64,
+ brief:&str,language:&str,token:&CancellationToken)->Result<Vec<Value>>{
+ if starts.is_empty()||token.is_cancelled(){return Ok(Vec::new());}
+ let provider=match providers::resolve_provider(config){Ok(v)=>v,Err(_)=>return Ok(Vec::new())};
+ let segments=parse_srt(transcript);
+ let candidates=starts.iter().enumerate().map(|(index,start)|{
+  let end=(start+clip_len).max(*start);
+  let excerpt=segments.iter().filter(|s|s.end>*start&&s.start<end)
+   .map(|s|format!("[{:.1}-{:.1}] {}",s.start,s.end,s.text)).collect::<Vec<_>>().join("\n");
+  json!({"index":index,"start":start,"end":end,"transcript":if excerpt.is_empty(){"(No transcript available; use only the supplied moment boundaries and avoid inventing spoken content.)".to_owned()}else{excerpt}})
+ }).collect::<Vec<_>>();
+ let system="You are an expert short-form video editor. Create accurate, publish-ready metadata for selected standalone clips. Never invent events or spoken claims. Return one JSON object only.";
+ let prompt=format!("Creator brief: {}\nVideo language: {}\nEach candidate is already selected; do not change its start or end. For every candidate, create a curiosity-driven honest title (maximum 60 characters), an on-screen opening hook (maximum 6 words), a two-sentence description ending with a useful question, 3-5 relevant hashtags, 8-12 search tags, a retention score from 0-100 and one concise evidence-based reason. The opening must make sense to a viewer who has not seen the original video. Use the transcript only; if it is missing, do not invent dialogue. Return {{\"clips\":[{{\"index\":0,\"title\":\"...\",\"hook_text\":\"...\",\"description\":\"...\",\"hashtags\":[],\"tags\":[],\"score\":0,\"reason\":\"...\"}}]}}.\nCandidates:\n{}",if brief.trim().is_empty(){"(No special brief)"}else{brief},if language.trim().is_empty(){"und"}else{language},Value::Array(candidates));
+ let client=ProviderClient::new(config.http_timeout(),8)?;
+ let messages=[ChatMessage{role:"system".into(),content:system.into()},ChatMessage{role:"user".into(),content:prompt}];
+ let raw=tokio::select!{_ = token.cancelled()=>return Ok(Vec::new()),r=client.complete_with_fallback(config,&provider,&messages,0.2,3000)=>match r{Ok(v)=>v,Err(e)=>{tracing::debug!("Clip metadata enrichment unavailable: {e:#}");return Ok(Vec::new());}}};
+ let Some(parsed)=parse_json(&raw)else{return Ok(Vec::new());};
+ let mut out=vec![Value::Null;starts.len()];
+ for item in parsed["clips"].as_array().into_iter().flatten(){
+  let index=item["index"].as_u64().unwrap_or(u64::MAX) as usize;if index>=out.len(){continue;}
+  let clean=|key:&str,max:usize|item[key].as_str().unwrap_or("").trim().chars().take(max).collect::<String>();
+  let list=|key:&str,max:usize|item[key].as_array().into_iter().flatten().filter_map(Value::as_str)
+   .map(|s|s.trim().to_owned()).filter(|s|!s.is_empty()).take(max).collect::<Vec<_>>();
+  let mut hashtags=list("hashtags",5).into_iter().map(|s|if s.starts_with('#'){s}else{format!("#{s}")}).collect::<Vec<_>>();
+  if hashtags.is_empty(){hashtags.push("#shorts".into());}
+  let tags=list("tags",12);
+  let hook=clean("hook_text",100).split_whitespace().take(6).collect::<Vec<_>>().join(" ");
+  out[index]=json!({"title":clean("title",60),"hook_text":hook,"description":clean("description",1200),
+   "hashtags":hashtags,"tags":tags,"score":item["score"].as_i64().unwrap_or(0).clamp(0,100),
+   "reason":clean("reason",500)});
+ }
+ Ok(out.into_iter().filter(|v|!v.is_null()).collect())
+}
