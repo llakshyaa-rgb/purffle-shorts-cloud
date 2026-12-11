@@ -460,7 +460,11 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
         let key=config.string("OPENAI_API_KEY").filter(|v|!v.trim().is_empty())?;
         let bytes=fs::read(path).await.ok()?;
         if bytes.len()>24*1024*1024{return None;}
-        let part=reqwest::multipart::Part::bytes(bytes).file_name("voice.mp3").mime_str("audio/mpeg").ok()?;
+        let (filename,mime)=match path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase().as_str(){
+            "wav"=>("audio.wav","audio/wav"),"m4a"=>("audio.m4a","audio/mp4"),"mp4"=>("audio.mp4","video/mp4"),
+            "webm"=>("audio.webm","audio/webm"),_=>("audio.mp3","audio/mpeg")
+        };
+        let part=reqwest::multipart::Part::bytes(bytes).file_name(filename).mime_str(mime).ok()?;
         let form=reqwest::multipart::Form::new().text("model","whisper-1")
             .text("response_format","verbose_json")
             .text("language",language.split('-').next().unwrap_or(language).to_owned())
