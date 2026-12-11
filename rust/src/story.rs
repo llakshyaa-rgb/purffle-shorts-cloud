@@ -48,14 +48,14 @@ fn clean_narration_text(value:&str)->String{
   if chars[i]=='('{
    let end=(i+1..chars.len()).find(|j|chars[*j]==')');
    if let Some(end)=end{
-    let content=chars[i+1..end].iter().collect::<String>().to_ascii_lowercase();
+    let content=chars[i+1..end].iter().copied().collect::<String>().to_ascii_lowercase();
     if ["pause","beat","music","sfx","laugh"].iter().any(|term|content.trim_start().starts_with(term)){
      i=end+1;stripped.push(' ');continue;
     }
    }
   }
   if chars[i]=='h'{
-   let rest=chars[i..].iter().collect::<String>().to_ascii_lowercase();
+   let rest=chars[i..].iter().copied().collect::<String>().to_ascii_lowercase();
    if ["https://","http://"].iter().any(|url|rest.starts_with(url)){
     while i<chars.len()&&!chars[i].is_whitespace(){i+=1;}stripped.push(' ');continue;
    }
