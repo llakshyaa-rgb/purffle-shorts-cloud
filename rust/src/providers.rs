@@ -10,6 +10,10 @@ pub struct ProviderClient { client: Client }
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatMessage { pub role: String, pub content: String }
 
+
+#[derive(Clone, Debug)]
+pub struct VisionImage { pub timestamp:f64, pub mime:String, pub base64:String }
+
 #[derive(Debug, Deserialize)]
 pub struct ChatResponse { pub choices: Vec<Choice> }
 #[derive(Debug, Deserialize)]
@@ -88,6 +92,60 @@ impl ProviderClient {
             if let Some(error)=last{errors.push(format!("{key}: {error:#}"));}
         }
         anyhow::bail!("All LLM providers failed:\n  {}",errors.join("\n  "))
+    }
+
+
+    /// Multimodal storyboard completion for providers exposing OpenAI-compatible
+    /// image_url inputs or Anthropic's native image blocks. Unsupported models fail
+    /// softly at the caller, which retains transcript/native-pixel selection.
+    pub async fn complete_vision(&self,provider:&ResolvedProvider,system:&str,prompt:&str,
+        images:&[VisionImage],temperature:f32,max_tokens:u32)->Result<String>{
+        anyhow::ensure!(!images.is_empty(),"vision request has no storyboard frames");
+        let content=if provider.kind==ProviderKind::Anthropic{
+            let mut blocks=vec![json!({"type":"text","text":prompt})];
+            for image in images{
+                let mime=if image.mime=="image/png"{"image/png"}else{"image/jpeg"};
+                blocks.push(json!({"type":"image","source":{"type":"base64","media_type":mime,"data":image.base64}}));
+            }
+            json!([{"role":"user","content":blocks}])
+        }else{
+            let mut blocks=vec![json!({"type":"text","text":prompt})];
+            for image in images{
+                let mime=if image.mime=="image/png"{"image/png"}else{"image/jpeg"};
+                blocks.push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{}",image.base64)}}));
+            }
+            json!([{"role":"user","content":blocks}])
+        };
+        let (url,payload)=if provider.kind==ProviderKind::Anthropic{
+            (format!("{}/v1/messages",provider.base_url.trim_end_matches('/')),
+             json!({"model":provider.model,"system":system,"messages":content,
+                    "temperature":temperature,"max_tokens":max_tokens}))
+        }else{
+            (format!("{}/chat/completions",provider.base_url.trim_end_matches('/')),
+             json!({"model":provider.model,"messages":[
+                {"role":"system","content":system},
+                {"role":"user","content":content[0]["content"]}
+             ],"temperature":temperature,"max_tokens":max_tokens}))
+        };
+        let mut request=self.client.post(url).header(CONTENT_TYPE,"application/json");
+        if provider.kind==ProviderKind::Anthropic{
+            request=request.header("x-api-key",&provider.api_key).header("anthropic-version","2023-06-01");
+        }else{request=request.header(AUTHORIZATION,format!("Bearer {}",provider.api_key));}
+        let response=request.json(&payload).send().await.context("multimodal provider request failed")?;
+        let status=response.status();let raw=response.text().await.context("multimodal provider response unreadable")?;
+        let body:Value=serde_json::from_str(&raw).unwrap_or_else(|_|json!({"message":raw}));
+        if !status.is_success(){
+            let message=body.pointer("/error/message").or_else(||body.get("message")).and_then(Value::as_str).unwrap_or("unknown vision provider error");
+            anyhow::bail!("vision provider HTTP {status}: {message}");
+        }
+        if provider.kind==ProviderKind::Anthropic{
+            let text=body.get("content").and_then(Value::as_array).into_iter().flatten()
+                .filter(|v|v["type"]=="text").filter_map(|v|v["text"].as_str()).collect::<Vec<_>>().join("\n");
+            anyhow::ensure!(!text.trim().is_empty(),"vision provider returned empty text");Ok(text)
+        }else{
+            body.pointer("/choices/0/message/content").and_then(Value::as_str).map(str::to_owned)
+                .filter(|v|!v.trim().is_empty()).context("vision provider returned empty text")
+        }
     }
 
     /// Reuses a pooled HTTP client; callers should share this across jobs.
