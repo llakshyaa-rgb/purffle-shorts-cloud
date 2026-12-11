@@ -18,7 +18,9 @@ pub async fn send(client:&Client,webhook:&str,event:&str,data:Value)->Result<()>
   json!({"content":text.chars().take(1900).collect::<String>(),"username":"PurffleShorts"})
  }else if webhook.contains("hooks.slack.com"){json!({"text":text.replace("**","*")})}
  else{let mut obj=data.as_object().cloned().unwrap_or_default();obj.insert("event".into(),json!(event));obj.insert("text".into(),json!(text));Value::Object(obj)};
- let response=client.post(webhook).json(&body).send().await?;
+ // Python notifications use a 15-second timeout and run off the render thread.
+ // Bound this request too, so a stalled webhook cannot hold up a completed job.
+ let response=client.post(webhook).timeout(std::time::Duration::from_secs(15)).json(&body).send().await?;
  if !response.status().is_success(){anyhow::bail!("notification webhook returned HTTP {}",response.status());}
  Ok(())
 }
