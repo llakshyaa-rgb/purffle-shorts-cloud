@@ -762,6 +762,27 @@ mod mature_record_tests{
 }
 
 
+fn truncate_title_words(value:&str,limit:usize)->String{
+ let text=value.trim();if text.chars().count()<=limit{return text.to_owned();}
+ let cut=text.chars().take(limit).collect::<String>();
+ cut.rfind(' ').map(|index|cut[..index].trim_end_matches(" ,.;:-").to_owned()).filter(|v|!v.is_empty()).unwrap_or(cut)
+}
+fn final_title(value:&str,vertical:bool)->String{
+ let title=value.trim();
+ if vertical&&title.chars().count()+8<=100{format!("{title} #shorts")}else{truncate_title_words(title,100)}
+}
+fn final_description(description:&str,hashtags:&[String],vertical:bool,credits:&[String],credit_footage:bool,extra:&[String])->String{
+ let mut parts=Vec::<String>::new();let body=description.trim();if !body.is_empty(){parts.push(body.to_owned());}
+ let tags=hashtags.iter().filter(|tag|vertical||!tag.eq_ignore_ascii_case("#shorts")).map(|v|v.trim()).filter(|v|!v.is_empty()).collect::<Vec<_>>();
+ if !tags.is_empty(){parts.push(tags.join(" "));}
+ if credit_footage{
+  let mut names=credits.iter().map(|v|v.trim()).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+  names.sort();names.dedup();if !names.is_empty(){parts.push(format!("Footage: {}",names.join(", ")));}
+ }
+ parts.extend(extra.iter().map(|v|v.trim()).filter(|v|!v.is_empty()).map(str::to_owned));
+ parts.join("\n\n")
+}
+
 fn longform_chapter_description(description:&str,script:&ScriptDocument,total:f64)->String{
  let weights=script.scenes.iter().map(|scene|scene.duration.filter(|v|v.is_finite()&&*v>0.0).unwrap_or(total/script.scenes.len().max(1) as f64)).collect::<Vec<_>>();
  let sum=weights.iter().sum::<f64>().max(f64::EPSILON);
@@ -1218,10 +1239,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
-        fields.insert("title".into(),json!(project.script.title));
-        let mut description=longform_chapter_description_timed(&project.script.description,&project.script,result.duration,&timeline);
+        fields.insert("title".into(),json!(final_title(&project.script.title,w<=h)));
+        let description=longform_chapter_description_timed(&project.script.description,&project.script,result.duration,&timeline);
         let source_url=body.get("url").and_then(Value::as_str).filter(|v|v.starts_with("http://")||v.starts_with("https://"));
-        if let Some(url)=source_url{description.push_str(&format!("\n\nSource: {url}"));}
+        let extra=source_url.map(|url|format!("Source: {url}")).into_iter().collect::<Vec<_>>();
+        let credits=project.visuals.iter().map(|asset|asset.credit.clone()).collect::<Vec<_>>();
+        let description=final_description(&description,&project.script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
         fields.insert("description".into(),json!(description));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
@@ -2003,8 +2026,11 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     fields.insert("created_at".into(),json!(chrono::Utc::now().to_rfc3339()));
     fields.insert("subject".into(),source["subject"].clone());fields.insert("source".into(),json!("translated_variant"));
     fields.insert("topic".into(),json!(script.topic));fields.insert("style".into(),json!(script.style));
-    fields.insert("language".into(),json!(language));fields.insert("title".into(),json!(script.title));
-    fields.insert("description".into(),json!(longform_chapter_description_timed(&script.description,&script,result.duration,&translation_timeline)));
+    fields.insert("language".into(),json!(language));fields.insert("title".into(),json!(final_title(&script.title,w<=h)));
+    let description=longform_chapter_description_timed(&script.description,&script,result.duration,&translation_timeline);
+    let credits=visuals.iter().filter_map(|v|v["credit"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+    let description=final_description(&description,&script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&[]);
+    fields.insert("description".into(),json!(description));
     fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
     fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
     fields.insert("status".into(),json!("rendered"));fields.insert("parent_id".into(),json!(source_id));
