@@ -15,7 +15,7 @@ pub fn score(row:&Value)->f64{
  let retention=row.get("average_view_percentage").and_then(Value::as_f64);
  log_views(row)+engagement(row)+retention.map(|v|(v.clamp(0.0,110.0)-50.0)/100.0).unwrap_or(0.0)
 }
-fn mature(row:&Value,now:chrono::DateTime<chrono::Utc>)->bool{
+fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
  row.get("uploaded_at").or_else(||row.get("created_at")).and_then(Value::as_str)
   .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
   .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
@@ -38,7 +38,7 @@ fn ranked_row(row:&Value)->Value{let mut v=row.clone();if let Some(o)=v.as_objec
 /// Complete channel summary. Reach totals include all uploads; comparative rankings use mature uploads only.
 pub fn report(rows:&[Value])->Value{
  let uploaded=rows.iter().filter(|r|!s(r,"youtube_id").is_empty()).collect::<Vec<_>>();
- let now=chrono::Utc::now();let mature=uploaded.iter().filter(|r|mature(r,now)).copied().collect::<Vec<_>>();
+ let now=chrono::Utc::now();let mature=uploaded.iter().filter(|r|mature(r,&now)).copied().collect::<Vec<_>>();
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
  let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
  for r in &mature{
