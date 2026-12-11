@@ -18,6 +18,24 @@ pub struct MediaAsset {
     pub width:u32,pub height:u32,pub duration:Option<f64>,pub attribution:String,
 }
 
+
+fn media_terms(text:&str)->std::collections::HashSet<String>{
+ text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2)
+  .map(|w|match w { "people"=>"person".into(),"men"|"women"=>"person".into(),"children"=>"child".into(),_=>w.to_owned() }).collect()
+}
+fn media_score(item:&MediaAsset,request:&MediaSearch)->f64{
+ let query=media_terms(&request.query);let title=media_terms(&format!("{} {}",item.title,item.attribution));
+ let overlap=query.intersection(&title).count() as f64;
+ let relevance=if query.is_empty(){0.0}else{overlap/query.len() as f64};
+ let ratio=if item.height==0{1.0}else{item.width as f64/item.height as f64};
+ let target=match request.orientation.as_str(){"portrait"=>9.0/16.0,"square"=>1.0,_=>16.0/9.0};
+ let aspect=(1.0-(ratio/target).ln().abs().min(2.0)/2.0).max(0.0);
+ let pixels=(item.width as f64*item.height as f64).max(1.0);
+ let quality=(pixels.log10()/7.0).clamp(0.0,1.0);
+ let source=match item.source.as_str(){"pexels"=>0.025,"pixabay"=>0.02,_=>0.0};
+ relevance*0.78+aspect*0.14+quality*0.055+source
+}
+
 #[derive(Clone,Serialize,Deserialize)]
 struct SearchCacheEntry{saved_at:i64,items:Vec<MediaAsset>}
 #[derive(Clone)]
@@ -52,7 +70,9 @@ impl MediaClient {
         if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
         if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
-        out.sort_by_key(|a|match a.source.as_str(){"commons"=>0,"pixabay"=>1,"pexels"=>2,_=>3});
+        // Relevance-first selection: a source preference must not outrank a better visual match.
+        out.sort_by(|a,b|media_score(b,&request).total_cmp(&media_score(a,&request)));
+        out.dedup_by(|a,b|a.url==b.url);
         out.truncate(limit);
         {
             let mut cache=self.cache.lock().await;
