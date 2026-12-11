@@ -163,13 +163,33 @@ impl JobRegistry{
   if seconds.is_finite()&&seconds>0.0{Some(seconds.ceil().min(86400.0) as u64)}else{None}
  }
 
+ pub fn heartbeat(&self){
+  let now=chrono::Utc::now().timestamp();let mut changed=false;
+  if let Ok(mut jobs)=self.inner.lock(){
+   for job in jobs.values_mut(){
+    if job.get("status").and_then(Value::as_str)!=Some("running"){continue;}
+    let last=job["last_activity"].as_i64().or_else(||job["started"].as_i64()).unwrap_or(now);
+    let previous=job["last_heartbeat"].as_i64().unwrap_or(0);
+    if now-previous<15{continue;}
+    let stage=job["stage"].as_str().unwrap_or("initializing").to_owned();
+    let pct=job["pct"].as_u64().unwrap_or(0);
+    let silent=now.saturating_sub(last).max(0);
+    if let Some(log)=job["log"].as_array_mut(){
+     log.push(json!(format!("HEARTBEAT stage={stage} pct={pct} no_progress_for={silent}s")));
+     if log.len()>200{log.remove(0);}
+    }
+    job["last_heartbeat"]=json!(now);changed=true;
+   }
+  }
+  if changed{self.emit();}
+ }
  pub fn subscribe(&self)->broadcast::Receiver<String>{self.events.subscribe()}
  pub fn create(&self,kind:&str,label:&str)->(u64,CancellationToken){self.create_with_input(kind,label,Value::Null)}
  pub fn create_with_input(&self,kind:&str,label:&str,input:Value)->(u64,CancellationToken){
   let id=self.next.fetch_add(1,Ordering::Relaxed);let token=CancellationToken::new();
   if let Ok(mut m)=self.tokens.lock(){m.insert(id,token.clone());}
   if let Ok(mut m)=self.inner.lock(){
-   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":"","eta_seconds":null,"eta":null,"eta_updated_at":null}));
+   m.insert(id,json!({"id":id,"kind":kind,"label":label,"input":input,"status":"queued","progress":0,"pct":0,"stage":"queued","created":chrono::Utc::now().timestamp(),"started":null,"finished":null,"log":["Job queued"],"result":null,"message":"","eta_seconds":null,"eta":null,"eta_updated_at":null,"last_activity":chrono::Utc::now().timestamp(),"last_heartbeat":null}));
    while m.len()>MAX_HISTORY{
     let remove=m.iter().find(|(_,v)|!matches!(v.get("status").and_then(Value::as_str),Some("queued"|"running"|"cancelling"))).map(|(k,_)|*k);
     if let Some(key)=remove{m.remove(&key);}else{break;}
@@ -189,7 +209,7 @@ impl JobRegistry{
   if let Some((old,seconds))=changed{self.record_stage_sample(&old,seconds);}
   if let Ok(mut m)=self.inner.lock(){if let Some(j)=m.get_mut(&id){
    j["status"]=json!(status);j["progress"]=json!(progress.min(100));j["pct"]=json!(progress.min(100));
-   j["stage"]=json!(stage);j["message"]=json!(message);
+   j["stage"]=json!(stage);j["message"]=json!(message);j["last_activity"]=json!(chrono::Utc::now().timestamp());
    if status=="running"{
     let kind=j["kind"].as_str().unwrap_or("").to_owned();
     if let Some(eta)=self.estimate_eta(&kind,stage,progress.min(100)){j["eta_seconds"]=json!(eta);j["eta"]=json!(eta);j["eta_updated_at"]=json!(chrono::Utc::now().timestamp());}
