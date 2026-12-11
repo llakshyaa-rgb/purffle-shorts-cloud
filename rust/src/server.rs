@@ -1938,6 +1938,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let translation_texts=script.scenes.iter().map(|scene|format!("{} {}",scene.narration,scene.dialogue)).collect::<Vec<_>>();
   let translation_chat=script.style.eq_ignore_ascii_case("chat");
   let translation_timeline=crate::timing::scene_timeline(&translation_texts,&audio.words,translation_total,&language,None,if translation_chat{4.5}else{1.2});
+  let translation_precise_timeline=crate::timing::scene_timeline(&translation_texts,&audio.words,translation_total,&language,None,0.0);
   let translation_shots=crate::timing::split_shots(&translation_timeline,&audio.words,if translation_chat{0.0}else{config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)},1.6);
   let translation_effects=crate::effects::choose_effects(&script,&translation_shots);
   if background_video.is_none(){for (shot_index,shot) in translation_shots.iter().enumerate(){
@@ -1958,18 +1959,17 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let subtitles=if !subtitle_text.trim().is_empty()&&tokio::fs::write(&subtitle_path,subtitle_text).await.is_ok(){Some(subtitle_path.display().to_string())}else{None};
   let mut overlays=serde_json::from_value::<Vec<RenderOverlay>>(script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
   if config.boolean("CAPTION_EMOJI"){
-   let mut elapsed=0.0;
-   for scene in &script.scenes{
+   for timing in &translation_precise_timeline{
+    let Some(scene)=script.scenes.get(timing.index)else{continue;};
     let text=format!("{} {}",scene.narration,scene.dialogue);
     let emoji=if !scene.emoji.trim().is_empty(){Some(scene.emoji.trim().to_owned())}else{caption_emoji(&text).map(str::to_owned)};
     if let Some(emoji)=emoji{
-     let at=elapsed+0.35;
+     let at=timing.start+0.35;
      if !overlays.iter().any(|v|v.kind=="emoji"&&(v.start-at).abs()<1.0){
       let emoji_image=cached_twemoji(&config,&emoji).await;
       overlays.push(RenderOverlay{kind:"emoji".into(),text:emoji,secondary:String::new(),body:String::new(),start:at,duration:1.25,position:"center".into(),accent:"#172033".into(),animation:"pop".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image});
      }
     }
-    elapsed+=scene.duration.unwrap_or(4.0);
     if overlays.iter().filter(|v|v.kind=="emoji").count()>=8{break;}
    }
   }
