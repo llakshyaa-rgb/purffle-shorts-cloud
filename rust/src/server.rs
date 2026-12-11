@@ -1929,11 +1929,19 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let audio=match audio{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Localized voice generation failed: {e:#}"));return;}};
   let mut scenes=Vec::new();
   let shot_plan=director::direct(&script);
-  if background_video.is_none(){for (index,scene) in script.scenes.iter().enumerate(){
-   if let Some(asset)=visuals.iter().find(|v|v["scene"].as_u64()==Some((index+1) as u64)){
+  let translation_total=audio.duration+if config.string("END_CTA").is_some_and(|v|!v.trim().is_empty()){1.8}else{0.6};
+  let translation_texts=script.scenes.iter().map(|scene|format!("{} {}",scene.narration,scene.dialogue)).collect::<Vec<_>>();
+  let translation_chat=script.style.eq_ignore_ascii_case("chat");
+  let translation_timeline=crate::timing::scene_timeline(&translation_texts,&audio.words,translation_total,&language,None,if translation_chat{4.5}else{1.2});
+  let translation_shots=crate::timing::split_shots(&translation_timeline,&audio.words,if translation_chat{0.0}else{config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)},1.6);
+  let translation_effects=crate::effects::choose_effects(&script,&translation_shots);
+  if background_video.is_none(){for (shot_index,shot) in translation_shots.iter().enumerate(){
+   if let Some(asset)=visuals.iter().find(|v|v["scene"].as_u64()==Some((shot.index+1) as u64)){
     let path=asset["path"].as_str().unwrap_or("").to_owned();
-    let camera=shot_plan.get(index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
-    scenes.push(RenderScene{path,duration:scene.duration.unwrap_or(4.0),is_image:asset["is_image"].as_bool().unwrap_or(false),effect:String::new(),camera});
+    let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
+    if script.style.eq_ignore_ascii_case("fantasy"){camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();}
+    let effect=translation_effects.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
+    scenes.push(RenderScene{path,duration:(shot.end-shot.start).max(0.1),is_image:asset["is_image"].as_bool().unwrap_or(false),effect,camera});
    }
   }}
   let out=folder.join("video.mp4");
@@ -1991,7 +1999,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     fields.insert("subject".into(),source["subject"].clone());fields.insert("source".into(),json!("translated_variant"));
     fields.insert("topic".into(),json!(script.topic));fields.insert("style".into(),json!(script.style));
     fields.insert("language".into(),json!(language));fields.insert("title".into(),json!(script.title));
-    fields.insert("description".into(),json!(longform_chapter_description(&script.description,&script,result.duration)));
+    fields.insert("description".into(),json!(longform_chapter_description_timed(&script.description,&script,result.duration,&translation_timeline)));
     fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
     fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
     fields.insert("status".into(),json!("rendered"));fields.insert("parent_id".into(),json!(source_id));
