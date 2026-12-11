@@ -74,6 +74,55 @@ fn parse_json(raw:&str)->Option<Value>{
   let a=clean.find('{')?;let b=clean.rfind('}')?;serde_json::from_str(&clean[a..=b]).ok()
  })
 }
+
+async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,
+ clip_len:f64,count:usize,sentences:&[crate::clipper_parity::SentenceSpan],token:&CancellationToken)->Result<Option<Vec<f64>>>{
+ if token.is_cancelled()||duration<=0.0{return Ok(None);}
+ let provider=match providers::resolve_provider(config){Ok(v)=>v,Err(_)=>return Ok(None)};
+ let folder=work.join("vision-storyboard");let _=tokio::fs::remove_dir_all(&folder).await;
+ tokio::fs::create_dir_all(&folder).await?;
+ let interval=(duration/12.0).max(1.0);let pattern=folder.join("frame-%02d.jpg");
+ let output=tokio::select!{
+  _=token.cancelled()=>return Ok(None),
+  r=Command::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
+   .args(["-vf",&format!("fps={:.6},scale=384:-2:flags=fast_bilinear",1.0/interval),"-frames:v","12","-q:v","7"]).arg(&pattern).output()=>r?
+ };
+ if !output.status.success(){return Ok(None);}
+ let mut entries=tokio::fs::read_dir(&folder).await?;let mut files=Vec::new();
+ while let Some(entry)=entries.next_entry().await?{files.push(entry.path());}
+ files.sort();
+ let mut images=Vec::new();use base64::Engine as _;
+ for (index,path) in files.iter().enumerate(){
+  if path.extension().and_then(|v|v.to_str())!=Some("jpg"){continue;}
+  let Ok(bytes)=tokio::fs::read(path).await else{continue;};if bytes.is_empty(){continue;}
+  images.push(providers::VisionImage{timestamp:index as f64*interval,mime:"image/jpeg".into(),
+   base64:base64::engine::general_purpose::STANDARD.encode(bytes)});
+ }
+ if images.len()<2{return Ok(None);}
+ let system="You are a precise short-form video editor. Use only visible storyboard evidence and the supplied transcript. Never invent events. Return only valid JSON.";
+ let transcript=if sentences.is_empty(){"No transcript available; choose only visually clear action or scene changes.".to_owned()}
+ else{sentences.iter().take(180).map(|s|format!("[{:.1}-{:.1}] {}",s.start,s.end,s.text)).collect::<Vec<_>>().join("\n")};
+ let prompt=format!("Storyboard frames are chronological; adjacent images are approximately {:.1} seconds apart. Select up to {count} distinct clips from a source lasting {duration:.1}s. Each should be approximately {clip_len:.1}s (acceptable range {:.1}-{:.1}s), with a visible hook/action or meaningful spoken beat and a complete payoff. Avoid intros, repeated sections and overlaps. Align to complete transcript sentences where possible. Transcript:\n{transcript}\nReturn {{\"clips\":[{{\"start\":0.0,\"end\":30.0,\"score\":0-100,\"title\":\"...\",\"reason\":\"...\"}}]}}.",interval,(clip_len*0.75).max(5.0),clip_len*1.25);
+ let client=ProviderClient::new(config.http_timeout(),8)?;
+ let raw=tokio::select!{_=token.cancelled()=>return Ok(None),r=client.complete_vision(&provider,system,&prompt,&images,0.2,2400)=>match r{
+  Ok(v)=>v,Err(e)=>{tracing::debug!("Storyboard vision selection unavailable: {e:#}");return Ok(None);}
+ }};
+ let Some(parsed)=parse_json(&raw)else{return Ok(None);};
+ let mut selected=Vec::<(f64,f64)>::new();
+ for item in parsed["clips"].as_array().into_iter().flatten(){
+  let (Some(start),Some(end))=(item["start"].as_f64(),item["end"].as_f64())else{continue;};
+  if start<0.0||end>duration||end<=start{continue;}let length=end-start;
+  if length<(clip_len*0.65).max(5.0)||length>clip_len*1.4{continue;}
+  let (start,end)=if sentences.is_empty(){(start,end)}else{crate::clipper_parity::snap_to_sentences(start,end,duration,sentences,1.5)};
+  if end<=start||end-start<(clip_len*0.65).max(5.0)||end-start>clip_len*1.4{continue;}
+  if selected.iter().any(|(a,b)|start<*b&&end>*a){continue;}
+  selected.push((start,item["score"].as_f64().unwrap_or(0.0)));if selected.len()>=count{break;}
+ }
+ if selected.is_empty(){return Ok(None);}selected.sort_by(|a,b|b.1.total_cmp(&a.1));
+ let mut starts=selected.into_iter().map(|v|v.0).collect::<Vec<_>>();starts.sort_by(f64::total_cmp);starts.truncate(count);
+ Ok(Some(starts))
+}
+
 pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,clip_len:f64,count:usize,token:&CancellationToken)->Result<Option<Vec<f64>>>{
  if token.is_cancelled(){return Ok(None);}
  let srt=source.with_extension("srt");
@@ -107,6 +156,9 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
   let text=segments.iter().filter(|s|s.end>=*start&&s.start<=end).map(|s|s.text.as_str()).collect::<Vec<_>>().join(" ");
   json!({"index":i,"start":(start*100.0).round()/100.0,"transcript":text.chars().take(700).collect::<String>()})
  }).collect::<Vec<_>>();
+ if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&sentence_spans,token).await?{
+  if !vision.is_empty(){return Ok(Some(vision));}
+ }
  let provider=match providers::resolve_provider(config){Ok(p)=>p,Err(_)=>return Ok(None)};
  let client=ProviderClient::new(config.http_timeout(),8)?;
  let system="You select the strongest short-form video excerpts from timestamped transcripts. Choose moments with a clear hook, self-contained context, useful information or payoff, and a satisfying ending. Avoid intros, repeated points, incomplete sentences, and context-dependent fragments. Do not invent transcript content. Return ONLY JSON: {\"selected\":[{\"index\":0,\"score\":0-100}]} sorted strongest first.";
