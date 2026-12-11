@@ -173,3 +173,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Optional YouTube metadata localization now deduplicates and validates requested language codes, skips the video's own language, rejects unrequested model-returned languages, strips hashtags/emoji and quotes from localized titles, strips hashtags/emoji from descriptions, and applies YouTube title/description length limits. Localization remains advisory and never fails the render.
+
+
+- Director-selected sound cues (`hit`, `pop`, `whoosh`) now feed the procedural SFX renderer with Python's 1.4-second minimum spacing; chat-format timelines retain their message-pop treatment and the existing procedural fallback remains available.
