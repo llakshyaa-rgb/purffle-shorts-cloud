@@ -13,6 +13,8 @@ use crate::{config::EngineConfig, story::ScriptDocument, timing::{estimate_timin
 static VOICE_CACHE_WRITES:AtomicUsize=AtomicUsize::new(0);
 
 const LOCAL_TTS_WORKER: &str = r#"import sys,json,os,contextlib,traceback
+protocol_out=os.fdopen(os.dup(1),"w",buffering=1)
+os.dup2(2,1)
 models={}
 def synth(req):
     engine=req["engine"]; text=req["text"]; voice=req.get("voice") or ""; lang=req.get("language","en").split("-")[0].lower()
@@ -49,9 +51,9 @@ for raw in sys.stdin:
         req=json.loads(raw)
         with contextlib.redirect_stdout(sys.stderr):
             synth(req)
-        print(json.dumps({"ok":True}),flush=True)
+        protocol_out.write(json.dumps({"ok":True})+"\\n");protocol_out.flush()
     except BaseException as exc:
-        print(json.dumps({"ok":False,"error":str(exc),"trace":traceback.format_exc()[-2000:]}),flush=True)
+        protocol_out.write(json.dumps({"ok":False,"error":str(exc),"trace":traceback.format_exc()[-2000:]})+"\\n");protocol_out.flush()
 "#;
 
 
