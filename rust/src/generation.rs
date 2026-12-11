@@ -475,7 +475,7 @@ impl GenerationEngine {
             let min_shot=self.config.number("MIN_SHOT_SECONDS").unwrap_or(1.6).clamp(0.8,4.0);
             for(index,scene)in script.scenes.iter().enumerate(){
                 let duration=scene.duration.unwrap_or(4.0).max(0.1);
-                let parts=((duration/max_shot).ceil() as usize).min((duration/min_shot).floor() as usize).clamp(1,4);
+                let parts=if script.style.eq_ignore_ascii_case("chat"){1}else{((duration/max_shot).ceil() as usize).min((duration/min_shot).floor() as usize).clamp(1,6)};
                 if parts<=1{continue;}
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
@@ -510,7 +510,7 @@ impl GenerationEngine {
                 if offline{scene_sources.clear();}
                 for part in 1..parts{
                     let sentence=sentences.get(part).copied().unwrap_or("");
-                    let query=if sentence.is_empty(){format!("{} distinct close-up detail alternate angle {}",scene.search_query,part+1)}else{sentence.to_owned()};
+                    let query=if sentence.is_empty(){format!("{} distinct close-up detail alternate angle {}",scene.search_query,part+1)}else{format!("{} {}",scene.search_query,sentence)};
                     let shot_prompt=format!("{base_prompt}\n\nAdditional shot {}/{}: {}. Use a clearly different camera angle, framing or action from the previous shot while preserving the same subject, character identity, art direction and visual continuity. Do not repeat the previous composition.",part+1,parts,query);
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
