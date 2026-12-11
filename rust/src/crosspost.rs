@@ -59,19 +59,21 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
  let caption=caption(row,"instagram");
  let mut params=vec![("media_type".to_owned(),"REELS".to_owned()),("upload_type".to_owned(),"resumable".to_owned()),("caption".to_owned(),caption)];
  if let Some(at)=row["cover_at"].as_f64(){params.push(("thumb_offset".into(),((at*1000.0).round() as i64).to_string()));}
- let container:Value=client.post(format!("{api}/{user}/media"))
-  .query(&params).header(AUTHORIZATION,format!("OAuth {access_token}")).send().await?.error_for_status()?.json().await?;
+ let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.post(format!("{api}/{user}/media"))
+  .query(&params).header(AUTHORIZATION,format!("OAuth {access_token}")).send()=>result?};
+ let container:Value=response.error_for_status()?.json().await?;
  let id=container["id"].as_str().context("Instagram did not return a Reel container ID")?;
  let uri=container["uri"].as_str().map(str::to_owned).unwrap_or_else(||format!("https://rupload.facebook.com/ig-api-upload/{version}/{id}"));
  let file=fs::File::open(path).await?;let size=file.metadata().await?.len();
  let stream=tokio_util::io::ReaderStream::new(file);
- client.post(uri).header(AUTHORIZATION,format!("OAuth {token}")).header("offset","0")
-  .header("file_size",size.to_string()).body(reqwest::Body::wrap_stream(stream)).send().await?.error_for_status()?;
+ tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.post(uri).header(AUTHORIZATION,format!("OAuth {access_token}")).header("offset","0")
+  .header("file_size",size.to_string()).body(reqwest::Body::wrap_stream(stream)).send()=>{result?.error_for_status()?;}};
  let mut finished=false;
  for _ in 0..60{
-  tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-  let status:Value=client.get(format!("{api}/{id}")).query(&[("fields","status_code,status")])
-   .header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+  tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),_ = tokio::time::sleep(std::time::Duration::from_secs(5))=>{}}
+  let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.get(format!("{api}/{id}")).query(&[("fields","status_code,status")])
+   .header(AUTHORIZATION,format!("OAuth {access_token}")).send()=>result?};
+  let status:Value=response.error_for_status()?.json().await?;
   match status["status_code"].as_str().unwrap_or(""){
    "FINISHED"|"PUBLISHED"=>{finished=true;break;},
    "ERROR"|"EXPIRED"=>anyhow::bail!("Instagram video processing failed: {}",status["status"].as_str().unwrap_or("unknown error")),
@@ -79,11 +81,12 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
   }
  }
  anyhow::ensure!(finished,"Instagram is still processing this Reel; retry the Instagram destination later.");
- let published:Value=client.post(format!("{api}/{user}/media_publish")).query(&[("creation_id",id)])
-  .header(AUTHORIZATION,format!("OAuth {token}")).send().await?.error_for_status()?.json().await?;
+ let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.post(format!("{api}/{user}/media_publish")).query(&[("creation_id",id)])
+  .header(AUTHORIZATION,format!("OAuth {access_token}")).send()=>result?};
+ let published:Value=response.error_for_status()?.json().await?;
  let media_id=published["id"].as_str().unwrap_or("");
  let permalink=if media_id.is_empty(){String::new()}else{
-  match client.get(format!("{api}/{media_id}")).query(&[("fields","permalink")]).header(AUTHORIZATION,format!("OAuth {token}")).send().await{
+  match client.get(format!("{api}/{media_id}")).query(&[("fields","permalink")]).header(AUTHORIZATION,format!("OAuth {access_token}")).send().await{
    Ok(response)=>response.json::<Value>().await.ok().and_then(|v|v["permalink"].as_str().map(str::to_owned)).unwrap_or_default(),
    Err(_)=>String::new()
   }
