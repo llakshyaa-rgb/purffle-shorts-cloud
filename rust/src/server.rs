@@ -1255,11 +1255,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
         fields.insert("title".into(),json!(final_title(&project.script.title,w<=h)));
-        let description=longform_chapter_description_timed(&project.script.description,&project.script,result.duration,&timeline);
         let source_url=body.get("url").and_then(Value::as_str).filter(|v|v.starts_with("http://")||v.starts_with("https://"));
-        let extra=source_url.map(|url|format!("Source: {url}")).into_iter().collect::<Vec<_>>();
+        let mut extra=source_url.map(|url|format!("Source: {url}")).into_iter().collect::<Vec<_>>();
+        if overlays.iter().any(|overlay|overlay.kind=="emoji"&&overlay.emoji_image.is_some()){extra.push("Emoji: Twemoji (CC-BY 4.0)".into());}
         let credits=project.visuals.iter().map(|asset|asset.credit.clone()).collect::<Vec<_>>();
-        let description=final_description(&description,&project.script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
+        let description=final_description(&project.script.description,&project.script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
+        let description=longform_chapter_description_timed(&description,&project.script,result.duration,&timeline);
         fields.insert("description".into(),json!(description));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
@@ -2042,9 +2043,11 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     fields.insert("subject".into(),source["subject"].clone());fields.insert("source".into(),json!("translated_variant"));
     fields.insert("topic".into(),json!(script.topic));fields.insert("style".into(),json!(script.style));
     fields.insert("language".into(),json!(language));fields.insert("title".into(),json!(final_title(&script.title,w<=h)));
-    let description=longform_chapter_description_timed(&script.description,&script,result.duration,&translation_timeline);
+    let mut extra=Vec::new();
+    if overlays.iter().any(|overlay|overlay.kind=="emoji"&&overlay.emoji_image.is_some()){extra.push("Emoji: Twemoji (CC-BY 4.0)".into());}
     let credits=visuals.iter().filter_map(|v|v["credit"].as_str().map(str::to_owned)).collect::<Vec<_>>();
-    let description=final_description(&description,&script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&[]);
+    let description=final_description(&script.description,&script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
+    let description=longform_chapter_description_timed(&description,&script,result.duration,&translation_timeline);
     fields.insert("description".into(),json!(description));
     fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
     fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
