@@ -200,3 +200,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Rust Studio jobs now emit persisted 15-second heartbeat log entries with current stage, percentage and seconds without progress, matching Python Studio's long-running-job visibility without falsely advancing progress.
+
+
+- Rust config startup now validates the same numeric environment settings eagerly instead of silently defaulting on malformed values, accepts Python-style decimal integer inputs by truncating toward zero, and keeps the documented legacy aliases in the validation path.
