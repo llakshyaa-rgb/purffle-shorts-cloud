@@ -1182,7 +1182,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let effect_plan=crate::effects::choose_effects(&project.script,&shots);
       let fantasy_style=project.script.style.eq_ignore_ascii_case("fantasy");
       for (shot_index,shot) in shots.iter().enumerate(){
-       let Some(asset)=project.visuals.iter().find(|a|a.scene==shot.index+1) else {continue;};
+       let asset=project.visuals.iter().find(|a|a.scene==shot.index+1&&a.part==shot.part)
+        .or_else(||project.visuals.iter().find(|a|a.scene==shot.index+1&&a.part==0));
+       let Some(asset)=asset else {continue;};
        let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
        if fantasy_style{
         camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();
@@ -2030,7 +2032,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let translation_shots=crate::timing::split_shots(&translation_timeline,&audio.words,if translation_chat{0.0}else{config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)},1.6);
   let translation_effects=crate::effects::choose_effects(&script,&translation_shots);
   if background_video.is_none(){for (shot_index,shot) in translation_shots.iter().enumerate(){
-   if let Some(asset)=visuals.iter().find(|v|v["scene"].as_u64()==Some((shot.index+1) as u64)){
+   let asset=visuals.iter().find(|v|v["scene"].as_u64()==Some((shot.index+1) as u64)&&v["part"].as_u64()==Some(shot.part as u64))
+    .or_else(||visuals.iter().find(|v|v["scene"].as_u64()==Some((shot.index+1) as u64)&&v["part"].as_u64().unwrap_or(0)==0));
+   if let Some(asset)=asset{
     let path=asset["path"].as_str().unwrap_or("").to_owned();
     let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
     if script.style.eq_ignore_ascii_case("fantasy"){camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][shot.part%6].to_owned();}
