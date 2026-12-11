@@ -158,3 +158,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - The translated-video workflow now sends and restores `hook_text`, cast, category and scene emphasis as well as title/description/tags, while preserving Reddit community/user handles and original visual/search metadata. Previously only narration/dialogue and basic upload metadata were localized.
+
+
+- The clipper now reads the source/Whisper SRT transcript, retimes subtitle cues through the exact kept intervals used by silence-based jump cuts, burns those captions into all crop/render branches, and stores a matching `captions.srt` sidecar in each clip's library folder. Caption timing follows the continuous post-cut audio/video clock rather than the original source timeline.
