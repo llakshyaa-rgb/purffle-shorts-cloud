@@ -42,6 +42,116 @@ fn format_grammar(style:&str)->(&'static str,&'static str) {
         _=>("evidence_led_documentary","Use subject-specific evidence, relevant footage, details and comparisons; graphics only when useful.")
     }
 }
+
+/// Apply an editorial shot-rhythm pass: vary framing, avoid repeated camera moves,
+/// and make every visual prompt carry a concrete production instruction.
+fn editorial_pass(script:&ScriptDocument,mut plan:Vec<Value>)->Vec<Value>{
+ let roles=[
+  ("hook","close_up","three_quarter","portrait_85mm","open directly on the specific subject or action already in progress"),
+  ("establishing","wide","eye_level","wide_24mm","establish the real location and spatial context with a naturally composed frame"),
+  ("action","medium","three_quarter","standard_35mm","show the specific physical action in progress with believable mechanics"),
+  ("evidence_detail","insert","profile","macro_100mm","cut to the actual detail or evidence supporting this spoken beat"),
+  ("human_reaction","medium_close","eye_level","portrait_85mm","show a candid human reaction only when a person belongs in this beat"),
+  ("payoff","top_down","high","natural_50mm","show the consequence, result or revealing detail rather than another broad topic shot")
+ ];
+ let mut previous_frame=String::new();let mut previous_camera=String::new();let mut previous_subject=String::new();
+ for (i,(scene,beat)) in script.scenes.iter().zip(plan.iter_mut()).enumerate(){
+  let text=format!("{} {}",scene.narration,scene.search_query).to_lowercase();
+  let tokens=words().find_iter(&text).map(|m|m.as_str()).collect::<Vec<_>>();
+  let has_any=|set:&[&str]|tokens.iter().any(|w|set.contains(w));
+  let role_index=if has_any(&["connects","signals","sends","pathway","flows","moves","moving","pulls","motion","causes","mechanism","process"]){2}
+   else if has_any(&["person","people","talks","said","felt","feels","reacts","therapy","patient"]){3}
+   else if has_any(&["result","therefore","finally","reveals","revealed","means","because"]){5}
+   else if i==0{0}else{(i+1)%roles.len()};
+  let mut role=roles[role_index];
+  if role.1==previous_frame {role=*roles.iter().filter(|r|r.1!=previous_frame).nth(i%5).unwrap_or(&roles[2]);}
+  let camera=beat["camera"].as_str().unwrap_or("static");
+  let camera=if camera==previous_camera {["pan_left","push_in","pull_out","pan_right"][i%4]}else{camera};
+  beat["camera"]=json!(camera);beat["framing"]=json!(role.1);beat["angle"]=json!(role.2);beat["lens"]=json!(role.3);
+  beat["edit_role"]=json!(role.0);beat["edit_note"]=json!(role.4);
+  let subject=if !scene.search_query.trim().is_empty(){scene.search_query.trim()}else{scene.narration.trim()};
+  let repeat=if !previous_subject.is_empty()&&subject.eq_ignore_ascii_case(&previous_subject){
+   format!(" Previous beat focused on {:?}; choose a visibly different moment, composition or evidence detail.",previous_subject.chars().take(90).collect::<String>())
+  }else{String::new()};
+  let tactile=match beat["visual_mode"].as_str().unwrap_or("footage"){
+   "footage"|"photo"=>" HUMAN-MADE EDITORIAL FEEL: prefer authentic footage or editorial photography, natural available light, believable material texture, motivated depth and candid composition; avoid sterile centered stock poses, plastic surfaces and generic floating shapes.",
+   "illustration"=>" HUMAN-MADE ART DIRECTION: deliberate editorial illustration, visible brush or print texture, expressive shape design and intentional negative space; avoid generic AI wallpaper and repeated icon layouts.",
+   "diagram"=>" EDITORIAL GRAPHIC DESIGN: make the mechanism physically understandable with a few large connected elements and readable labels; avoid tiny flowchart text or decorative nodes.",
+   _=>" EDITORIAL COMPOSITION: keep the frame purposeful, restrained and specific to this beat; avoid generic floating shapes or repeated topic wallpaper."
+  };
+  let old=beat["visual_prompt"].as_str().unwrap_or("");
+  beat["visual_prompt"]=json!(format!("{old} EDITOR'S SHOT PLAN ({}): {}. Preserve the exact narrated subject and action. {tactile}{repeat}",role.0,role.4).chars().take(1800).collect::<String>());
+  let reason=beat["reason"].as_str().unwrap_or("");
+  beat["reason"]=json!(format!("{reason} Editor's beat: {}; {}.",role.0,role.4).chars().take(240).collect::<String>());
+  previous_frame=role.1.into();previous_camera=camera.into();previous_subject=subject.into();
+ }
+ plan
+}
+
+/// Select a format-native animation language before generic topic inference.
+pub fn animation_style(script:&ScriptDocument)->(String,String){
+ let text=format!("{} {} {}",script.topic,script.title,script.scenes.iter().map(|s|s.visual_prompt.as_str()).collect::<Vec<_>>().join(" ")).to_lowercase();
+ let presets:[(&[&str],&str,&str);7]=[
+  (&["anime","japanese animation","anime edit","shonen","shojo","seinen"],"anime","premium 2D Japanese anime key art, clean expressive linework, deliberate cel shading, rich controlled color design, dynamic perspective and readable silhouettes"),
+  (&["manga","manga style"],"manga","high-contrast manga illustration, confident ink lines, screentone texture and dramatic composition"),
+  (&["chibi","super deformed"],"chibi","polished chibi 2D animation design, compact proportions and expressive consistent costume"),
+  (&["3d animation","3d animated","stylized 3d"],"stylized_3d","high-quality stylized 3D animated film look, original character design, expressive posing and cinematic lighting"),
+  (&["stop motion","claymation","clay animation"],"stop_motion","crafted stop-motion puppet aesthetic, tactile miniature sets and practical lighting"),
+  (&["pixel art","pixel animation","8-bit","16-bit"],"pixel","coherent pixel-art animation, limited palette and crisp readable silhouettes"),
+  (&["cartoon","2d animation","western animation"],"2d_cartoon","polished original 2D cartoon, strong shape language and expressive poses")
+ ];
+ for (terms,key,prompt) in presets {if terms.iter().any(|v|text.contains(v)){return(key.into(),prompt.into());}}
+ let (key,prompt)=match script.style.as_str(){
+  "gaming"=>("gameplay_native_visuals","accurate game-native environment, recognizable characters and actual mechanics; no generic wallpaper"),
+  "fantasy"=>("cinematic_fantasy_film","grounded cinematic fantasy film frame, coherent practical environments, expressive acting and prop continuity"),
+  "story"=>("narrative_cinematic_illustration","cinematic narrative illustration, expressive acting and environmental storytelling"),
+  "reddit"=>("editorial_confessional_illustration","first-person confessional storytelling, sequential incidents and restrained graphic-novel composition"),
+  "chat"=>("messaging_interface_story","believable smartphone messaging interface, legible hierarchy and timing-led reveals"),
+  "dialogue"=>("performed_conversation_cinema","two-person conversation coverage, expressive faces, listener reactions and natural eye-lines"),
+  "mystery"=>("noir_investigation_visuals","investigative noir, evidence close-ups, practical objects and clue continuity"),
+  "adventure"=>("adventure_concept_cinema","geographic progression, dynamic action silhouettes and consistent props"),
+  "comedy"=>("expressive_comedy_storyboards","expressive poses, readable reactions, visual callbacks and timing-aware composition"),
+  "whatif"=>("speculative_visual_simulation","coherent speculative world, visible cause and effect and consistent hypothetical rules"),
+  "motivational"=>("human_profile_documentary","human-centered documentary photography, candid action and natural light"),
+  "facts"=>("evidence_documentary","realistic documentary imagery, accurate subject detail and evidence-led composition"),
+  "explainer"=>("visual_explanation_design","precise explanatory design, concrete demonstrations and restrained mechanism diagrams"),
+  "quiz"=>("question_reveal_graphics","clear challenge frame, deliberate reveal space and concise supporting evidence"),
+  "myth"=>("claim_evidence_editorial","grounded claim-versus-evidence visuals and clear comparisons"),
+  "listicle"=>("editorial_countdown_design","distinct ranked-entry treatment and escalating visual impact"),
+  "news"=>("newsroom_reportage","restrained reportage, documentary event imagery and verified documents"),
+  "longform"=>("chaptered_documentary_cinema","chaptered progression, varied evidence and meaningful visual development"),
+  _=>("episode_specific_visual_identity","choose a visual medium matching the episode; avoid generic fact-card layouts")
+ };
+ (key.into(),prompt.into())
+}
+
+/// Stable fictional character identity seeded from episode details.
+pub fn character_bible(script:&ScriptDocument,character:&str,style_prompt:&str)->String{
+ use std::hash::{Hash,Hasher};
+ let mut hasher=std::collections::hash_map::DefaultHasher::new();
+ format!("{}|{}|{}",script.topic,character,style_prompt).to_lowercase().hash(&mut hasher);
+ let seed=hasher.finish() as usize;
+ let palettes=["midnight blue and copper","jade green and warm ivory","plum and antique gold","charcoal and vermilion","teal and silver","ochre and deep violet"];
+ let hair=["short tousled dark hair","long braided auburn hair","silver undercut","curly black hair","dark hair tied in a high knot","shoulder-length ash-brown hair"];
+ let details=["small star-shaped hair clip","single geometric earring","distinctive scarf clasp","thin cheek scar","round glasses","embroidered sleeve insignia"];
+ format!("original fictional character, {}, {} signature palette, {}; fixed face, hairstyle, proportions, costume and palette across every scene; only pose, expression and action may change; {}",hair[seed%6],palettes[(seed/7)%6],details[(seed/13)%6],style_prompt)
+}
+
+/// Render concise, user-facing production notes from a completed scene plan.
+pub fn notes_markdown(script:&ScriptDocument,plan:&[Value])->String{
+ let mut out=format!("# Director's Notes — {}\n\nBackground production plan. These are concise production decisions, not private reasoning.\n\n",script.title);
+ for beat in plan{
+  let i=beat["scene"].as_u64().unwrap_or(0) as usize;
+  let narration=if i>0&&i<=script.scenes.len(){script.scenes[i-1].narration.as_str()}else{""};
+  let field=|k:&str,default:&str|beat[k].as_str().unwrap_or(default).replace('_'," ");
+  out.push_str(&format!("## Scene {i}: {}\n- **Narration:** {narration}\n- **Visual:** {} — {}\n- **Character:** {}\n- **Camera:** {}\n- **Framing / angle / lens:** {} / {} / {}\n- **Lighting:** {}\n- **Emotion:** {}\n- **Continuity:** {}\n- **Transition:** {}\n- **Sound:** {}\n- **Why:** {}\n\n",
+   field("purpose","beat"),field("visual_mode","illustration"),field("visual_prompt",""),field("character","none"),
+   field("camera","static"),field("framing","medium"),field("angle","eye_level"),field("lens","natural_50mm"),
+   field("lighting",""),field("emotion",""),field("continuity_anchor",""),field("transition","cut"),field("sound","none"),field("reason","")));
+ }
+ out
+}
+
 pub fn direct(script:&ScriptDocument)->Vec<Value>{
     let style=script.style.to_lowercase();
     let (treatment,grammar)=format_grammar(&style);
@@ -92,7 +202,7 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
             "emotion":if has(&text,&["fear","danger","mystery","threat","reveal"]){"tension and anticipation"}else{"curiosity and discovery"},
             "continuity_anchor":query.chars().take(180).collect::<String>(),"visual_treatment":treatment,"format_grammar":grammar}));
     }
-    plan
+    editorial_pass(script,plan)
 }
 
 #[cfg(test)]
