@@ -179,3 +179,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Sentence-boundary zoom is now connected to the real clip render: source word timings are retimed through the chosen cut list, the framing toggles between a neutral frame and a restrained 1.12× punch-in at sentence starts, and the resulting zoompan timeline follows the post-cut clock. The centre and blur crop modes use this plan when word timing is available; face tracking remains its own framing path.
+
+
+- When word timings are available, clip records now derive a readable title from the first spoken sentence (dropping leading fillers), a description fallback, searchable tags, a short hook and Shorts hashtags instead of always using a generic “Clip N — source” title.
