@@ -365,3 +365,15 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Instagram direct publishing now reports a still-processing Reel as `submitted` rather than incorrectly marking it failed at the polling deadline. Upload-Post idempotency keys now follow the Python reference's created-at/folder/platform identity.
 
 These are source-level changes only. No Rust build, runtime publishing, or device verification was performed in this environment.
+
+
+## Follow-through batch — remaining six parity areas
+
+- **Visual library:** expanded the native Rust subject classifier with additional brain/neuron, breathing, organ, blood, muscle/skeleton, pathogen, ecosystem and circuitry subjects. The production local-asset route continues to call the Python Pillow asset library, preserving its richer artwork rather than silently replacing it with the simpler SVG preview.
+- **Translations:** translated scene emphasis is now accepted only when each emphasis term actually appears in the translated narration/dialogue. Missing or source-language emphasis no longer leaks into the localized captions; original scene visuals, prompts, search queries and speaker metadata remain sourced from the original script.
+- **Analytics/learning:** topic grouping now falls back from topic to subject and reports median engagement and average-view percentage, matching the Python learning snapshot. Score correlations now require five mature examples, and tracked view/retention counts include all uploads while comparisons remain maturity-gated.
+- **Studio:** bounded the live jobs response to the same seven most-recent jobs used by Python Studio, and bounded job history to 100 entries. Removed a duplicated topic-key assignment in the generation request path.
+- **CLI/configuration:** corrected the history command default to 25 entries and added a `stats --limit` argument to the Rust CLI. The stats request carries the limit for compatible service implementations.
+- **Research/generation:** added the Python topic-source sensitive-event filter to Rust YouTube autocomplete phrase hygiene, preventing tragedy, crime and political-election phrases from entering ordinary search-topic suggestions.
+
+These are implementation-level parity improvements. They do not establish that every Python feature is ported or that the Rust crate compiles; no build or device runtime certification was performed here.
