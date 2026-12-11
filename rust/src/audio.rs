@@ -407,6 +407,7 @@ asyncio.run(main())"#;
         fs::create_dir_all(out_dir).await?;
         let mut paths=Vec::<PathBuf>::new();
         let mut words=Vec::<Word>::new();
+        let mut timing_labels=Vec::<String>::new();
         let mut cursor=0.0f64;
         let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
         let engine=engine_override.unwrap_or_else(||self.config.string("TTS_ENGINE").unwrap_or("edge")).to_owned();
@@ -431,6 +432,7 @@ asyncio.run(main())"#;
                 let use_b=speaker=="B";
                 let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
                 let part=self.synthesize_with_fallback(SpeechRequest{text:text.trim().to_owned(),language:script.language.clone(),voice:voice.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
+                timing_labels.push(part.timing.clone());
                 let cut0=part.words.first().map(|w|(w.start-0.05).max(0.0)).unwrap_or(0.0);
                 let cut1=part.words.last().map(|w|(w.end+0.15).min(part.duration)).unwrap_or(part.duration);
                 let retained=(cut1-cut0).max(0.05);
@@ -464,8 +466,11 @@ asyncio.run(main())"#;
         let output=out_dir.join("narration.mp3");
         concat_audio(&paths,&output).await?;
         let duration=probe_duration(&output).await.unwrap_or(cursor);
+        let timing=["estimated","anchored","aligned","native"].iter().find(|kind|timing_labels.iter().any(|v|v==**kind)).unwrap_or(&"estimated").to_string();
+        let _=fs::write(output.with_extension("words.json"),serde_json::to_vec(&words).unwrap_or_default()).await;
+        let _=fs::write(output.with_extension("timing"),&timing).await;
         Ok(SpeechResult{audio_path:output.display().to_string(),engine,
-            voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words})
+            voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words,timing})
     }
 }
 
