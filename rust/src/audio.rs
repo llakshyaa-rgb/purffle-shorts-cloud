@@ -136,6 +136,7 @@ impl SpeechEngine {
             let aligned=fs::read(&cache_words).await.ok().and_then(|raw|serde_json::from_slice::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
             let words=aligned.unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
             let timing=fs::read_to_string(&cache_timing).await.unwrap_or_else(|_|"estimated".into());
+            let _=fs::write(&cache_timing,timing.as_bytes()).await; // refresh access timestamp for least-recently-used eviction
             let _=fs::write(&output_words,serde_json::to_vec(&words).unwrap_or_default()).await;
             let _=fs::write(&output_timing,timing.as_bytes()).await;
             return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words,timing});
