@@ -355,7 +355,7 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
    let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("queued"))]));
    if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
     let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
-    metadata["youtube_error"]=json!(reason);metadata["quota_retry_pending"]=json!(true);
+    metadata["youtube_error"]=json!(reason);metadata["quota_retry_pending"]=json!(true);metadata["quota_retry_after"]=json!(youtube::next_quota_reset());
     let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
    }
    notify_event(&config,"queued",json!({"title":row["title"],"detail":format!("Video #{video_id} is queued until YouTube's upload quota resets")}));
@@ -370,7 +370,7 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
   }
   if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
    let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
-   metadata["crosspost"]=networks.clone();if let Err(error)=&yt_result{metadata["youtube_error"]=json!(error);}
+   metadata["crosspost"]=networks.clone();metadata["quota_retry_pending"]=json!(false);metadata.as_object_mut().map(|object|object.remove("quota_retry_after"));if let Err(error)=&yt_result{metadata["youtube_error"]=json!(error);}
    let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
   }else{
    let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"crosspost":networks.clone(),"youtube_error":yt_result.as_ref().err()}).to_string()));
@@ -1808,10 +1808,20 @@ fn start_publish_scheduler(state:AppState){
    let youtube_ready=youtube::status(&state.config).await.connected;
    let relay_ready=state.config.string("UPLOAD_POST_API_KEY").is_some_and(|v|!v.trim().is_empty())&&state.config.string("UPLOAD_POST_USER").is_some_and(|v|!v.trim().is_empty());
    if !youtube_ready&&!relay_ready{continue;}
-   let rows=state.history.pending_uploads(&["scheduled"]).unwrap_or_default();
+   let rows=state.history.pending_uploads(&["scheduled","queued"]).unwrap_or_default();
    for row in rows{
     if row["youtube_id"].as_str().is_some_and(|v|!v.is_empty()){continue;}
     if row["approval_status"].as_str()!=Some("approved"){continue;}
+    if row["status"].as_str()==Some("queued"){
+     if !youtube_ready{continue;}
+     let id=row["id"].as_i64().unwrap_or_default();
+     let retry_at=state.history.get_meta(&format!("video_{id}_metadata")).ok().flatten()
+      .and_then(|raw|serde_json::from_str::<Value>(&raw).ok())
+      .and_then(|meta|meta["quota_retry_after"].as_str().map(str::to_owned));
+     let due=retry_at.as_deref().and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
+      .is_some_and(|at|at.with_timezone(&chrono::Utc)<=chrono::Utc::now());
+     if !due{continue;}
+    }
     if let Some(id)=row["id"].as_i64(){let _=state.history.update_video(id,&serde_json::Map::from_iter([("status".into(),json!("uploading"))]));let _=spawn_youtube_upload(state.clone(),id);}
    }
   }
