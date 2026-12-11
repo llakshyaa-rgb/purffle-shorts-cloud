@@ -167,8 +167,8 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
    crate::process::measure_loudness(Path::new(effects),"")
   );
   let gain=match (voice_loudness,effect_loudness){
-   (Some(voice),Some(effect))=>request.sfx_volume.clamp(0.0,2.0)*10.0_f64.powf((voice-11.0-effect).clamp(-30.0,12.0)/20.0),
-   _=>0.25*request.sfx_volume.clamp(0.0,2.0)
+   (Some(voice),Some(effect))=>(request.sfx_volume.clamp(0.0,2.0) as f64)*10.0_f64.powf((voice-11.0-effect).clamp(-30.0,12.0)/20.0),
+   _=>0.25*(request.sfx_volume.clamp(0.0,2.0) as f64)
   };
   args.extend(["-i".into(),effects.clone()]);
   graph.push(format!("[{input}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain:.4},apad=whole_dur={total:.3},atrim=0:{total:.3}[fx]"));
