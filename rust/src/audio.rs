@@ -107,18 +107,8 @@ pub struct SpeechEngine {
 }
 
 async fn detect_silences(path:&Path,duration:f64)->Vec<(f64,f64)>{
- let output=Command::new("ffmpeg").args(["-hide_banner","-nostats","-loglevel","info","-i"]).arg(path)
-  .args(["-vn","-af","silencedetect=noise=-38dB:d=0.12","-f","null","-"])
-  .stdout(Stdio::null()).stderr(Stdio::piped()).output().await;
- let Ok(output)=output else{return Vec::new();};if !output.status.success(){return Vec::new();}
- let stderr=String::from_utf8_lossy(&output.stderr);let mut start=None;let mut silences=Vec::new();
- for line in stderr.lines(){
-  if let Some(value)=line.split("silence_start:").nth(1).and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<f64>().ok()){start=Some(value.max(0.0));}
-  if let Some(value)=line.split("silence_end:").nth(1).and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<f64>().ok()){
-   if let Some(begin)=start.take(){if value>begin{silences.push((begin,value));}}
-  }
- }
- if let Some(begin)=start{if duration>begin{silences.push((begin,duration));}}
+ let mut silences=crate::process::silences(path,-38.0,0.12).await.unwrap_or_default();
+ if let Some((start,_))=silences.last().copied(){if start<duration{if let Some(last)=silences.last_mut(){last.1=duration;}}}
  silences
 }
 fn default_edge_voice(language:&str)->&'static str{
@@ -792,10 +782,7 @@ async fn concat_audio(paths: &[PathBuf], output: &Path) -> Result<()> {
 }
 
 async fn probe_duration(path: &Path) -> Result<f64> {
-    let output=Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"])
-        .arg(path).output().await.context("ffprobe is required to inspect generated audio")?;
-    anyhow::ensure!(output.status.success(),"ffprobe failed");
-    Ok(String::from_utf8_lossy(&output.stdout).trim().parse()?)
+    crate::process::duration(path).await.context("FFmpeg/ffprobe is required to inspect generated audio")
 }
 fn estimate_duration(text:&str)->f64 { (text.split_whitespace().count() as f64/2.5).max(0.4) }
 fn safe_stem(name:&str)->String {
