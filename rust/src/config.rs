@@ -74,6 +74,48 @@ impl EngineConfig {
             let (w,h) = parse_resolution(&resolution);
             settings.insert("RESOLUTION".into(), json!(format!("{w}x{h}")));
         }
+        // Python treats END_CTA as a special optional string: an explicitly empty
+        // environment value disables the end card, while an absent value keeps the default.
+        if let Ok(value) = env::var("END_CTA") {
+            settings.insert("END_CTA".into(), json!(value.trim()));
+        }
+        // Match Python's case normalization before validating providers and modes.
+        for key in ["SCRIPT_STYLE","STYLE","LANGUAGE","LLM_PROVIDER","SCRIPT_REVIEW","TTS_ENGINE",
+            "ALIGN","BACKGROUND_LAYOUT","TRANSITION","COLOR_GRADE","CAPTION_STYLE","CAPTION_POSITION",
+            "YT_PRIVACY","PRIVACY","AUDIENCE_MODE"] {
+            if let Some(value) = settings.get(key).and_then(Value::as_str).map(|v|v.to_ascii_lowercase()) {
+                settings.insert(key.into(), json!(value));
+            }
+        }
+        for key in ["TOPIC_SOURCES","LLM_FALLBACKS","VISUAL_SOURCES","PUBLISH_TO"] {
+            if let Some(values) = settings.get_mut(key).and_then(Value::as_array_mut) {
+                for value in values {
+                    if let Some(s) = value.as_str() { *value = json!(s.to_ascii_lowercase()); }
+                }
+            }
+        }
+        let languages = settings.get("LOCALIZE_METADATA").and_then(Value::as_array)
+            .map(|a|a.iter().filter_map(Value::as_str).filter(|v|valid_language_code(v))
+                .map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+        settings.insert("LOCALIZE_METADATA".into(), json!(languages));
+        let rounds = number_setting(&settings,"SCRIPT_REVIEW_ROUNDS",1usize).clamp(1,4);
+        settings.insert("SCRIPT_REVIEW_ROUNDS".into(),json!(rounds));
+        let score = number_setting(&settings,"SCRIPT_TARGET_SCORE",80usize).min(100);
+        settings.insert("SCRIPT_TARGET_SCORE".into(),json!(score));
+        let batch_size = number_setting(&settings,"BATCH_SIZE",1usize).max(1);
+        settings.insert("BATCH_SIZE".into(),json!(batch_size));
+        let batch_delay = number_setting(&settings,"BATCH_DELAY",60usize);
+        settings.insert("BATCH_DELAY".into(),json!(batch_delay));
+        let caption_words = number_setting(&settings,"CAPTION_MAX_WORDS",4usize).max(1);
+        settings.insert("CAPTION_MAX_WORDS".into(),json!(caption_words));
+        for key in ["MUSIC_VOLUME","SFX_VOLUME","TRANSITION_SECONDS","MAX_SHOT_SECONDS"] {
+            if let Some(value) = settings.get(key).and_then(Value::as_f64) {
+                settings.insert(key.into(),json!(value.max(0.0)));
+            }
+        }
+        if let Some(value) = settings.get("CLIP_MAX_PAUSE").and_then(Value::as_f64) {
+            settings.insert("CLIP_MAX_PAUSE".into(),json!(value.max(0.2)));
+        }
         let visual_sources_explicit = env::var("VISUAL_SOURCES").map(|v| !v.trim().is_empty()).unwrap_or(false);
         let account = nonempty_env("CLOUDFLARE_ACCOUNT_ID");
         let token = nonempty_env("CLOUDFLARE_API_TOKEN");
@@ -191,6 +233,15 @@ fn defaults() -> BTreeMap<String, Value> {
     m
 }
 
+fn valid_language_code(value:&str)->bool {
+    let mut parts=value.split('-');
+    let first=parts.next().unwrap_or("");
+    if !(2..=3).contains(&first.len()) || !first.bytes().all(|b|b.is_ascii_lowercase()) { return false; }
+    match parts.next() {
+        None => true,
+        Some(region) => (2..=4).contains(&region.len()) && region.bytes().all(|b|b.is_ascii_alphanumeric()) && parts.next().is_none(),
+    }
+}
 fn first_env(key: &str, aliases: &[&str]) -> Option<String> {
     std::iter::once(key).chain(aliases.iter().copied())
         .find_map(|k| env::var(k).ok().filter(|v| !v.trim().is_empty()))
@@ -239,6 +290,12 @@ pub fn parse_resolution(value:&str)->(u32,u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn language_codes_match_python_localization_filter(){
+        assert!(valid_language_code("en"));
+        assert!(valid_language_code("zh-Hant"));
+        assert!(!valid_language_code("english"));
+        assert!(!valid_language_code("en-US-extra"));
+    }
     #[test] fn aspect_presets_match_python_defaults(){assert_eq!(aspect_resolution("9:16"),Some((1080,1920)));assert_eq!(aspect_resolution("16/9"),Some((1920,1080)));}
     #[test] fn resolution_is_even(){assert_eq!(parse_resolution("1081x1921"),(1080,1920));}
     #[test] fn list_parser_accepts_semicolons(){assert_eq!(parse_value("NICHES","one; two,three"),json!(["one","two","three"]));}
