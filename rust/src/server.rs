@@ -926,7 +926,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let sfx_file=out_dir.join("sound-design.wav");
       let sound_effects=body.get("sound_effects").and_then(Value::as_bool).unwrap_or(config.boolean("SOUND_EFFECTS"));
       let chat_timeline=project.script.style.eq_ignore_ascii_case("chat")||body.get("style").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("chat"));
-      let sfx_path=crate::sfx::build(&scene_starts,cursor,&sfx_file,sound_effects,config.number("SFX_VOLUME").unwrap_or(0.75),chat_timeline).await.ok().flatten();
+      let director_sounds=shot_plan.iter().map(|beat|beat["sound"].as_str().unwrap_or("none").to_owned()).collect::<Vec<_>>();
+      let sfx_path=crate::sfx::build_with_director(&scene_starts,&director_sounds,cursor,&sfx_file,sound_effects,config.number("SFX_VOLUME").unwrap_or(0.75),chat_timeline).await.ok().flatten();
       let mut overlays:Vec<RenderOverlay>=serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
       let no_emoji=body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false);
       if no_emoji{overlays.retain(|overlay|overlay.kind!="emoji");}
