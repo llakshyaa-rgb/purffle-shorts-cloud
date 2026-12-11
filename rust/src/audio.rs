@@ -51,9 +51,9 @@ for raw in sys.stdin:
         req=json.loads(raw)
         with contextlib.redirect_stdout(sys.stderr):
             synth(req)
-        protocol_out.write(json.dumps({"ok":True})+"\\n");protocol_out.flush()
+        protocol_out.write(json.dumps({"ok":True})+"\n");protocol_out.flush()
     except BaseException as exc:
-        protocol_out.write(json.dumps({"ok":False,"error":str(exc),"trace":traceback.format_exc()[-2000:]})+"\\n");protocol_out.flush()
+        protocol_out.write(json.dumps({"ok":False,"error":str(exc),"trace":traceback.format_exc()[-2000:]})+"\n");protocol_out.flush()
 "#;
 
 
