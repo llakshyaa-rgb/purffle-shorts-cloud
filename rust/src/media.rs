@@ -230,7 +230,6 @@ impl MediaClient {
         Ok(out)
     }
     async fn commons_search(&self,r:&MediaSearch,limit:usize)->Result<Vec<MediaAsset>>{
-        let mime=if r.kind=="photo"{"image"}else{"video"};
         let body=self.http.get("https://commons.wikimedia.org/w/api.php")
             .query(&[("action","query"),("generator","search"),("gsrsearch",r.query.as_str()),("gsrnamespace","6"),("gsrlimit","25"),("prop","imageinfo|categories"),("cllimit","max"),("iiprop","url|size|mime|extmetadata"),("format","json")])
             .header("User-Agent","PurffleRustEngine/0.1 (media discovery)")
@@ -246,13 +245,19 @@ impl MediaClient {
                 let mime=info.get("mime").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
                 if r.kind=="photo"&&!["image/jpeg","image/png"].contains(&mime.as_str()){continue;}
                 if r.kind!="photo"&&!["video/webm","video/ogg","video/mp4"].contains(&mime.as_str()){continue;}
-                let categories=item.get("categories").and_then(Value::as_array).map(|a|a.iter().filter_map(|v|v.get("title").and_then(Value::as_str)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
-                let description=meta.pointer("/ImageDescription/value").and_then(Value::as_str).unwrap_or("");
-                let attribution=meta.pointer("/Artist/value").and_then(Value::as_str).or_else(||meta.pointer("/Credit/value").and_then(Value::as_str)).unwrap_or("Wikimedia Commons contributor");
-                out.push(MediaAsset{source:"commons".into(),id:id.clone(),title:item.get("title").and_then(Value::as_str).unwrap_or(&r.query).into(),
+                let page_title=item.get("title").and_then(Value::as_str).unwrap_or(&r.query);
+                let filename=page_title.strip_prefix("File:").unwrap_or(page_title).replace('_'," ");
+                let categories=item.get("categories").and_then(Value::as_array).map(|a|a.iter().filter_map(|v|v.get("title").and_then(Value::as_str)).map(|v|v.strip_prefix("Category:").unwrap_or(v)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                let description=strip_metadata_html(meta.pointer("/ImageDescription/value").and_then(Value::as_str).unwrap_or(""));
+                let attribution=strip_metadata_html(meta.pointer("/Artist/value").and_then(Value::as_str).or_else(||meta.pointer("/Credit/value").and_then(Value::as_str)).unwrap_or("Wikimedia Commons contributor"));
+                let width=info.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
+                let height=info.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+                if r.orientation=="portrait"&&width>0&&height>0&&width as u64>height as u64*2{continue;}
+                let searchable=format!("{filename} {description} {categories}");
+                out.push(MediaAsset{source:"commons".into(),id:filename.clone(),title:filename,
                     url:url.into(),preview:info.get("thumburl").and_then(Value::as_str).unwrap_or(url).into(),
-                    width:info.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,height:info.get("height").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    duration:None,attribution:attribution.chars().take(300).collect(),rank,text:format!("{} {}",categories,description),description:description.to_owned(),categories});
+                    width,height,duration:info.get("duration").and_then(Value::as_f64),
+                    attribution:attribution.chars().take(300).collect(),rank,text:searchable,description,categories});
             }
         }
         Ok(out)
