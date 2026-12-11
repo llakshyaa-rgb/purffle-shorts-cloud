@@ -35,8 +35,71 @@ fn spearman(x:&[f64],y:&[f64])->Option<f64>{
  if sx==0.0||sy==0.0{None}else{Some((cov/(sx*sy)*1000.0).round()/1000.0)}
 }
 fn ranked_row(row:&Value)->Value{let mut v=row.clone();if let Some(o)=v.as_object_mut(){o.insert("performance_score".into(),json!(score(row)));}v}
+
+fn median(values:&mut [f64])->Option<f64>{
+ if values.is_empty(){return None;}
+ values.sort_by(f64::total_cmp);let n=values.len();
+ Some(if n%2==1{values[n/2]}else{(values[n/2-1]+values[n/2])/2.0})
+}
+fn local_hour(row:&Value,timezone:&str)->Option<u32>{
+ let raw=row.get("publish_at").or_else(||row.get("uploaded_at")).and_then(Value::as_str)?;
+ let parsed=chrono::DateTime::parse_from_rfc3339(raw).ok()?.with_timezone(&chrono::Utc);
+ if let Ok(tz)=timezone.parse::<chrono_tz::Tz>(){Some(parsed.with_timezone(&tz).hour())}
+ else{Some(parsed.with_timezone(&chrono::Local).hour())}
+}
+fn calibration(rows:&[Value],timezone:&str)->Value{
+ let scored=rows.iter().filter(|r|!r["score"].is_null()&&!r["views"].is_null()).collect::<Vec<_>>();
+ let retained=scored.iter().filter(|r|!r["average_view_percentage"].is_null()).collect::<Vec<_>>();
+ let score_views=spearman(&scored.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|n(r,"views")).collect::<Vec<_>>());
+ let score_retention=spearman(&retained.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&retained.iter().map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>());
+ let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
+ let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
+ let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
+ for row in rows{
+  styles.entry(if s(row,"style").is_empty(){"other".into()}else{s(row,"style")}).or_default().push(row);
+  let topic=s(row,"topic");let topic=if topic.trim().is_empty(){s(row,"subject")}else{topic};
+  if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(row);}
+  if let Some(hour)=local_hour(row,timezone){hours.entry(hour).or_default().push(n(row,"views"));}
+ }
+ let style_rows=styles.into_iter().map(|(style,items)|{
+  let mut views=items.iter().map(|r|n(r,"views")).collect::<Vec<_>>();
+  let mut engagement=items.iter().filter_map(|r|{
+   let v=n(r,"views");if v<=0.0{None}else{Some(100.0*(n(r,"likes")+n(r,"comments"))/v)}
+  }).collect::<Vec<_>>();
+  let mut retention=items.iter().filter(|r|!r["average_view_percentage"].is_null()).map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>();
+  json!({"style":style,"videos":items.len(),"median_views":median(&mut views).unwrap_or(0.0) as u64,
+   "median_engagement_percent":median(&mut engagement),"median_average_view_percentage":median(&mut retention)})
+ }).collect::<Vec<_>>();
+ let mut topic_rows=topics.into_iter().filter(|(_,items)|items.len()>=2).map(|(topic,items)|{
+  let mut views=items.iter().map(|r|n(r,"views")).collect::<Vec<_>>();
+  let mut engagement=items.iter().filter_map(|r|{let v=n(r,"views");if v>0.0{Some(100.0*(n(r,"likes")+n(r,"comments"))/v)}else{None}}).collect::<Vec<_>>();
+  let mut retention=items.iter().filter(|r|!r["average_view_percentage"].is_null()).map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>();
+  json!({"topic":topic,"videos":items.len(),"median_views":median(&mut views).unwrap_or(0.0) as u64,
+   "median_engagement_percent":median(&mut engagement),"median_average_view_percentage":median(&mut retention)})
+ }).collect::<Vec<_>>();
+ style_rows.sort_by(|a,b|b["median_views"].as_u64().unwrap_or(0).cmp(&a["median_views"].as_u64().unwrap_or(0)));
+ topic_rows.sort_by(|a,b|b["median_views"].as_u64().unwrap_or(0).cmp(&a["median_views"].as_u64().unwrap_or(0)));
+ topic_rows.truncate(8);
+ let mut hour_rows=hours.into_iter().filter_map(|(hour,mut values)|{
+  if values.len()<2{return None;}let count=values.len();Some(json!({"hour":hour,"videos":count,"median_views":median(&mut values).unwrap_or(0.0) as u64}))
+ }).collect::<Vec<_>>();
+ hour_rows.sort_by(|a,b|b["median_views"].as_u64().unwrap_or(0).cmp(&a["median_views"].as_u64().unwrap_or(0)));
+ hour_rows.truncate(5);
+ let verdict=match score_views{
+  None=>format!("needs at least 5 scored videos with stats (has {})",scored.len()),
+  Some(v) if v>=0.5=>"the score predicts views well".into(),
+  Some(v) if v>=0.25=>"the score predicts views somewhat".into(),
+  Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),
+  Some(_)=>"higher scores went with fewer views here: trust your own judgement over the score".into()
+ };
+ json!({"videos":rows.len(),"scored":scored.len(),"retention_scored":retained.len(),
+  "timezone":if timezone.is_empty(){"server local time"}else{timezone},"score_vs_views":score_views,
+  "score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,"hours":hour_rows})
+}
+
 /// Complete channel summary. Reach totals include all uploads; comparative rankings use mature uploads only.
-pub fn report(rows:&[Value])->Value{
+pub fn report(rows:&[Value])->Value{ report_with_timezone(rows, "") }
+pub fn report_with_timezone(rows:&[Value],timezone:&str)->Value{
  let uploaded=rows.iter().filter(|r|!s(r,"youtube_id").is_empty()).collect::<Vec<_>>();
  let now=chrono::Utc::now();let mature=uploaded.iter().filter(|r|mature(r,&now)).copied().collect::<Vec<_>>();
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
@@ -79,7 +142,7 @@ pub fn report(rows:&[Value])->Value{
   "videos_with_retention":with_retention.len(),"total_views":views as u64,"total_likes":likes as u64,
   "total_comments":comments as u64,"average_views":if uploaded.is_empty(){0.0}else{views/uploaded.len() as f64},
   "score_vs_views":correlation,"score_vs_retention":retention_correlation,"styles":style_rows,
-  "repeated_topics":topic_rows,"top_videos":best,"lower_performers":low,
+  "repeated_topics":topic_rows,"top_videos":best,"lower_performers":low,"calibration":calibration(rows,timezone),
   "note":"Reach, capped engagement and optional average-view percentage are comparative proxies. Only videos at least 48 hours old are used for rankings; public metrics are not second-by-second audience retention."})
 }
 
