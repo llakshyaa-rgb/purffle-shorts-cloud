@@ -418,61 +418,89 @@ asyncio.run(main())"#;
             "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
-        let total_lines=script.scenes.iter().map(|scene|(if !scene.narration.trim().is_empty(){1usize}else{0usize})+(if !scene.dialogue.trim().is_empty(){1usize}else{0usize})).sum::<usize>();
+        let mut line_inputs=Vec::<(String,String,String,String)>::new();
+        for scene in &script.scenes{
+            let dialogue_speaker=match scene.speaker.trim().to_ascii_uppercase().as_str(){"B"|"C"|"D"|"E"|"F"=>scene.speaker.trim().to_ascii_uppercase(),_=>"A".into()};
+            if !scene.narration.trim().is_empty(){
+                line_inputs.push((scene.narration.trim().to_owned(),"A".into(),voice_a.clone(),voice_b.clone()));
+            }
+            if !scene.dialogue.trim().is_empty(){
+                let speaker=dialogue_speaker;
+                let voice=if speaker=="B"&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
+                let alternate=if speaker=="A"{voice_b.clone()}else if speaker=="B"{voice_a.clone()}else{String::new()};
+                line_inputs.push((scene.dialogue.trim().to_owned(),speaker,voice,alternate));
+            }
+        }
+        let total_lines=line_inputs.len();
+        anyhow::ensure!(total_lines>0,"script contains no narration or dialogue");
+        // Python serializes Edge streams on Android, but synthesizes OpenAI/ElevenLabs
+        // lines with four workers. Keep the same bounded policy and preserve source order.
+        let workers=if matches!(engine.as_str(),"openai"|"elevenlabs"){4}else{1};
+        let permits=std::sync::Arc::new(tokio::sync::Semaphore::new(workers));
+        let mut tasks=tokio::task::JoinSet::new();
+        for (index,(text,speaker,voice,alternate)) in line_inputs.into_iter().enumerate(){
+            let speech=(*self).clone();let output_dir=out_dir.to_path_buf();let engine_name=engine.clone();let gate=permits.clone();
+            tasks.spawn(async move{
+                let _permit=gate.acquire_owned().await.context("speech worker semaphore closed")?;
+                let part=speech.synthesize_with_fallback(SpeechRequest{
+                    text,language:script.language.clone(),voice,engine:engine_name,filename:format!("line-{index:04}")
+                },&output_dir,if alternate.trim().is_empty(){None}else{Some(&alternate)}).await?;
+                Ok::<_,anyhow::Error>((index,speaker,part))
+            });
+        }
+        let mut completed=std::iter::repeat_with(||None).take(total_lines).collect::<Vec<Option<(String,SpeechResult)>>>();
+        while let Some(result)=tasks.join_next().await{
+            let (index,speaker,part)=result.context("speech worker task panicked")??;
+            completed[index]=Some((speaker,part));
+        }
         let gap=out_dir.join("dialogue-gap.wav");
         let gap_status=Command::new("ffmpeg").args(["-y","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-t","0.180","-c:a","pcm_s16le"])
             .arg(&gap).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
             .context("ffmpeg could not create the dialogue line gap")?;
         anyhow::ensure!(gap_status.success(),"ffmpeg could not create the dialogue line gap");
-        let mut line_index=0usize;
-        for scene in &script.scenes {
-            let dialogue_speaker=match scene.speaker.trim().to_ascii_uppercase().as_str(){"B"|"C"|"D"|"E"|"F"=>scene.speaker.trim().to_ascii_uppercase(),_=>"A".into()};
-            for (text,speaker) in [(&scene.narration,"A"),(&scene.dialogue,dialogue_speaker.as_str())] {
-                if text.trim().is_empty(){continue;}
-                let use_b=speaker=="B";
-                let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
-                let part=self.synthesize_with_fallback(SpeechRequest{text:text.trim().to_owned(),language:script.language.clone(),voice:voice.clone(),engine:engine.clone(),filename:format!("line-{line_index:04}")},out_dir,Some(&voice_b)).await?;
-                timing_labels.push(part.timing.clone());
-                let cut0=part.words.first().map(|w|(w.start-0.05).max(0.0)).unwrap_or(0.0);
-                let cut1=part.words.last().map(|w|(w.end+0.15).min(part.duration)).unwrap_or(part.duration);
-                let retained=(cut1-cut0).max(0.05);
-                let wav=out_dir.join(format!("line-{line_index:04}.wav"));
-                let mut filter=format!("atrim=start={cut0:.3}:end={cut1:.3},asetpts=PTS-STARTPTS");
-                if script.style=="fantasy" && matches!(speaker,"B"|"C"|"D"|"E"|"F") {
-                    let (pitch,volume)=match speaker{
-                        "B"=>(0.97,0.96),"C"=>(0.99,0.98),"D"=>(0.95,0.94),"E"=>(1.02,0.97),"F"=>(0.98,0.95),_=>(0.97,0.96)
-                    };
-                    filter.push_str(&format!(",asetrate=48000*{pitch},aresample=48000,atempo={:.5},volume={volume}",1.0/pitch));
-                }
-                let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&part.audio_path).arg("-af").arg(&filter)
-                    .args(["-ar","48000","-ac","1","-c:a","pcm_s16le"]).arg(&wav)
-                    .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
-                    .context("ffmpeg could not trim and normalize a dialogue line")?;
-                anyhow::ensure!(status.success()&&fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
-                    "ffmpeg could not normalize dialogue line {}",line_index+1);
-                for mut word in part.words.iter().cloned(){
-                    word.start=(word.start-cut0+cursor).max(cursor);
-                    word.end=(word.end-cut0+cursor).max(word.start);
-                    word.speaker=speaker.to_owned();
-                    words.push(word);
-                }
-                paths.push(wav);
-                cursor+=retained;
-                line_index+=1;
-                if line_index<total_lines { paths.push(gap.clone()); cursor+=0.18; }
+        for (line_index,item) in completed.into_iter().enumerate(){
+            let (speaker,part)=item.context("speech worker did not return a line")?;
+            timing_labels.push(part.timing.clone());
+            let cut0=part.words.first().map(|w|(w.start-0.05).max(0.0)).unwrap_or(0.0);
+            let cut1=part.words.last().map(|w|(w.end+0.15).min(part.duration)).unwrap_or(part.duration);
+            let retained=(cut1-cut0).max(0.05);
+            let wav=out_dir.join(format!("line-{line_index:04}.wav"));
+            let mut filter=format!("atrim=start={cut0:.3}:end={cut1:.3},asetpts=PTS-STARTPTS");
+            if script.style=="fantasy"&&matches!(speaker.as_str(),"B"|"C"|"D"|"E"|"F"){
+                let (pitch,volume)=match speaker.as_str(){
+                    "B"=>(0.97,0.96),"C"=>(0.99,0.98),"D"=>(0.95,0.94),"E"=>(1.02,0.97),"F"=>(0.98,0.95),_=>(0.97,0.96)
+                };
+                filter.push_str(&format!(",asetrate=48000*{pitch},aresample=48000,atempo={:.5},volume={volume}",1.0/pitch));
             }
+            let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&part.audio_path).arg("-af").arg(&filter)
+                .args(["-ar","48000","-ac","1","-c:a","pcm_s16le"]).arg(&wav)
+                .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+                .context("ffmpeg could not trim and normalize a dialogue line")?;
+            anyhow::ensure!(status.success()&&fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
+                "ffmpeg could not normalize dialogue line {}",line_index+1);
+            for mut word in part.words.iter().cloned(){
+                word.start=(word.start-cut0+cursor).max(cursor);
+                word.end=(word.end-cut0+cursor).max(word.start);
+                word.speaker=speaker.clone();
+                words.push(word);
+            }
+            paths.push(wav);
+            cursor+=retained;
+            if line_index+1<total_lines{paths.push(gap.clone());cursor+=0.18;}
         }
-        anyhow::ensure!(!paths.is_empty(),"script contains no narration or dialogue");
         let output=out_dir.join("narration.mp3");
         concat_audio(&paths,&output).await?;
         let duration=probe_duration(&output).await.unwrap_or(cursor);
-        let timing=(if timing_labels.iter().any(|v|v=="estimated"){"estimated"}else if timing_labels.iter().any(|v|v=="anchored"){"anchored"}else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}).to_owned();
+        let timing=(if timing_labels.iter().any(|v|v=="estimated"){"estimated"}
+            else if timing_labels.iter().any(|v|v=="anchored"){"anchored"}
+            else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}).to_owned();
         let _=fs::write(output.with_extension("words.json"),serde_json::to_vec(&words).unwrap_or_default()).await;
         let _=fs::write(output.with_extension("timing"),timing.as_bytes()).await;
         Ok(SpeechResult{audio_path:output.display().to_string(),engine,
             voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words,timing})
     }
 }
+
 
 
 
