@@ -196,6 +196,7 @@ impl MediaClient {
                     (true,true)=>if r.prefer_4k{a.cmp(&b)}else{b.cmp(&a)},_=>a.cmp(&b)}
             });
             if let Some((url,width,height))=selected{
+                let url=if r.kind=="photo"{format!("{url}{}auto=compress&cs=tinysrgb&h=2400",if url.contains("?"){"&"}else{"?"})}else{url};
                 let alt=item.get("alt").and_then(Value::as_str).unwrap_or("");
                 let slug=item.get("url").and_then(Value::as_str).map(media_url_slug).unwrap_or_default();
                 let tags=item.get("tags").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default();
@@ -210,14 +211,21 @@ impl MediaClient {
     }
     async fn pixabay_search(&self,r:&MediaSearch,key:&str,limit:usize)->Result<Vec<MediaAsset>>{
         let endpoint=if r.kind=="photo"{"https://pixabay.com/api/"}else{"https://pixabay.com/api/videos/"};
-        let body=self.http.get(endpoint).query(&[("key",key),("q",r.query.as_str()),("orientation",if r.orientation=="portrait"{"vertical"}else{"horizontal"}),("per_page",&limit.to_string())])
-            .send().await.context("Pixabay search failed")?.error_for_status()?.json::<Value>().await?;
+        let query=r.query.chars().take(100).collect::<String>();
+        let body=if r.kind=="photo"{
+            let orientation=match r.orientation.as_str(){"portrait"=>"vertical","landscape"=>"horizontal",_=>"all"};
+            self.http.get(endpoint).query(&[("key",key),("q",query.as_str()),("image_type","photo"),("orientation",orientation),("per_page","20"),("safesearch","true")])
+                .send().await.context("Pixabay photo search failed")?.error_for_status()?.json::<Value>().await?
+        }else{
+            self.http.get(endpoint).query(&[("key",key),("q",query.as_str()),("per_page","20"),("safesearch","true")])
+                .send().await.context("Pixabay video search failed")?.error_for_status()?.json::<Value>().await?
+        };
         let mut out=Vec::new();
         for (rank,item) in body.get("hits").and_then(Value::as_array).into_iter().flatten().enumerate(){
             let (url,width,height,preview)=if r.kind=="photo"{
                 (item.pointer("/largeImageURL").and_then(Value::as_str),item.get("imageWidth").and_then(Value::as_u64),item.get("imageHeight").and_then(Value::as_u64),item.pointer("/previewURL").and_then(Value::as_str))
             }else{
-                let v=item.pointer("/videos/large").or_else(||item.pointer("/videos/medium")).or_else(||item.pointer("/videos/small"));
+                let v=if r.prefer_4k{item.pointer("/videos/large").or_else(||item.pointer("/videos/medium")).or_else(||item.pointer("/videos/small"))}else{item.pointer("/videos/medium").or_else(||item.pointer("/videos/large")).or_else(||item.pointer("/videos/small"))};
                 (v.and_then(|x|x.get("url")).and_then(Value::as_str),v.and_then(|x|x.get("width")).and_then(Value::as_u64),v.and_then(|x|x.get("height")).and_then(Value::as_u64),v.and_then(|x|x.get("thumbnail")).and_then(Value::as_str))
             };
             if let Some(url)=url{
