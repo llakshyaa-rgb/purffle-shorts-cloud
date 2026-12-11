@@ -317,3 +317,12 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - The media endpoint accepts the Python photo-only provider aliases. Provider defaults now query Commons, Pixabay, then Pexels, while final selection remains relevance-first.
 - Rust clip creation now requests LLM-written, standalone title/hook/description/hashtags/tags/score/reason metadata for its already-selected clips. It falls back to transcript-derived metadata if enrichment is unavailable and preserves candidate indices when individual metadata entries are missing.
 - These additions close further parity gaps but do not complete every Python visual-library archetype, local model reuse, every less-common provider response, all clipper orchestration details, or final compilation/runtime certification.
+
+## Follow-up parity pass — visual-library mode and identity semantics
+
+- The Rust visual preview now accepts explicit `mode`, `style_key`, and `variation` fields, with serde defaults so existing preview requests remain compatible.
+- Character-mode artwork derives its palette seed from the stable character key rather than the scene query/variation, matching Python's reusable-character identity rule; ordinary illustrations continue to vary by query, prompt, style key and variation.
+- Visual-type classification now follows Python's diagram-versus-illustration decision, including the horror/story exception that prevents phrases such as "how the ghost appeared" from being forced into a diagram.
+- Character archetype classification now distinguishes detective, scientist, explorer, mysterious figure, hooded narrator, human silhouette and symbolic mascot. Subject recognition now covers the broader Python object vocabulary, including lab/science, transport, weather, animals, plants, books and space objects.
+- Regression tests were added for narrative-vs-diagram classification, additional subject archetypes and character classifications. These are source additions; no Rust build or test execution is claimed.
+- This is classifier and stable-identity parity, not full Pillow rendering parity: the native SVG renderer still has fewer detailed subject compositions than Python's 606-line Pillow library.
