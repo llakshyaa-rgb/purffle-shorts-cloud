@@ -1214,20 +1214,35 @@ async fn set_approval(State(state):State<AppState>,axum::extract::Path(id):axum:
 }
 async fn set_schedule(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let value=body.get("publish_at").and_then(Value::as_str).unwrap_or("").trim();
- let publish_at=if value.is_empty(){None}else{
-  let parsed=chrono::DateTime::parse_from_rfc3339(value).map_err(|_|(StatusCode::BAD_REQUEST,Json(json!({"error":"publish_at must be an ISO-8601 timestamp"}))))?;
-  let minimum=if state.config.list("PUBLISH_TO").iter().any(|p|p=="youtube"){15*60}else{60};
-  if parsed.timestamp()<=chrono::Utc::now().timestamp()+minimum{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":format!("Choose a publish time at least {} minutes in the future",minimum/60)}))));}
-  Some(parsed.to_rfc3339())
- };
- match state.history.get_video(id){
-  Ok(Some(row)) if is_private_only_record(&row) && publish_at.is_some()=>return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Private-only videos cannot be scheduled"})))),
-  Ok(Some(_))=>{},
+ let row=match state.history.get_video(id){
+  Ok(Some(row))=>row,
   Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
+ };
+ let path=row.get("video_path").and_then(Value::as_str).unwrap_or("");
+ if path.is_empty()||!Path::new(path).is_file(){return Err((StatusCode::CONFLICT,Json(json!({"error":"Video file is missing; render it again before scheduling."}))));}
+ if is_private_only_record(&row){return Err((StatusCode::FORBIDDEN,Json(json!({"error":"Dark & Mature projects are private-only and cannot be scheduled or published."}))));}
+ if row.get("youtube_id").and_then(Value::as_str).is_some_and(|v|!v.is_empty()){
+  return Err((StatusCode::CONFLICT,Json(json!({"error":"This video is already on YouTube; edit its schedule on YouTube Studio."}))));
  }
+ let publish_at=if value.is_empty(){None}else{
+  let parsed=chrono::DateTime::parse_from_rfc3339(value).map_err(|_|(StatusCode::BAD_REQUEST,Json(json!({"error":"Enter a valid date and time with a timezone."}))))?.with_timezone(&chrono::Utc);
+  if parsed<chrono::Utc::now()+chrono::Duration::minutes(15){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"Choose a publish time at least 15 minutes in the future (required by YouTube scheduling)."}))));}
+  let current=row.get("publish_at").and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok()).map(|v|v.with_timezone(&chrono::Utc));
+  for reserved in state.history.scheduled_times().unwrap_or_default(){
+   if let Ok(dt)=chrono::DateTime::parse_from_rfc3339(&reserved){
+    let dt=dt.with_timezone(&chrono::Utc);
+    if dt.timestamp()==parsed.timestamp()&&current.map(|v|v.timestamp())!=Some(dt.timestamp()){
+     return Err((StatusCode::CONFLICT,Json(json!({"error":"Another video already reserves that publish time. Choose a different slot."}))));
+    }
+   }
+  }
+  Some(parsed.to_rfc3339_opts(chrono::SecondsFormat::Secs,true))
+ };
  state.history.set_publish_at(id,publish_at.as_deref()).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
- let status=if publish_at.is_some(){"scheduled"}else{"rendered"};let _=state.history.update_video(id,&serde_json::Map::from_iter([("status".into(),json!(status))]));
+ let _=state.history.set_approval(id,false);
+ let status=if publish_at.is_some(){"scheduled"}else{"rendered"};
+ let _=state.history.update_video(id,&serde_json::Map::from_iter([("status".into(),json!(status))]));
  Ok(Json(json!({"ok":true,"id":id,"publish_at":publish_at,"status":status})))
 }
 async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
