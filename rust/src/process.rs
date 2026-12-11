@@ -168,7 +168,7 @@ pub async fn measure_loudness(path:&Path,filters:&str)->Option<f64>{
     let ff=ffmpeg_bin().ok()?;
     let chain=if filters.trim().is_empty(){ "aformat=channel_layouts=stereo,loudnorm=print_format=json".to_owned() }
         else{format!("aformat=channel_layouts=stereo,{},loudnorm=print_format=json",filters.trim().trim_matches(','))};
-    let out=run(ff.to_string_lossy().as_ref(),["-hide_banner","-loglevel","info","-i",path.to_string_lossy().as_ref(),"-vn","-af",chain.as_str(),"-f","null","-"],None,180).await.ok()?;
+    let out=run(ff.to_string_lossy().as_ref(),["-hide_banner","-loglevel","info","-i",path.to_string_lossy().as_ref(),"-vn","-af",chain.as_str(),"-f","null","-"],None,1800).await.ok()?;
     let report=loudnorm_report(&String::from_utf8_lossy(&out.stderr))?;
     let value=report.get("input_i")?.as_str()?.parse::<f64>().ok()?;
     (value>-70.0).then_some(value)
