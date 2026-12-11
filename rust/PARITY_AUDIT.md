@@ -342,3 +342,12 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Rust asset listing resolves files relative to the configured library root, sorts by last use, applies Python's 300-item bound, and returns a served /library-assets/... URL. Deletion is constrained to files inside the library directory.
 - Added source-level regression coverage for Python character-key identity and Python index-record deserialization. The Rust visual preview also opportunistically returns the original Pillow-rendered PNG when Python/Pillow is available, retaining native SVG as its fallback.
 - These changes improve cross-language cache and preview interoperability. They do not complete the remaining local TTS model-lifecycle, full clipper orchestration, provider/publishing edge cases, exact CLI semantics, Studio payload/mobile parity, or build/runtime certification.
+
+
+## Clip and creator-learning follow-through — 2026-12-11
+
+- Clip requests now accept the Python CLI's `prompt` field as an alias for the Studio `brief` field, so the requested moment/topic focus reaches clip metadata enrichment instead of being silently ignored.
+- Restored the Python clipper's long-form candidate window support (up to 170 seconds rather than hard-capping all requests at 60 seconds), while retaining the 20–58 second defaults.
+- Local and remote clip sources accept both HTTP and HTTPS URLs. Invalid crop/edit-style values safely fall back to the supported defaults.
+- Ported the Python `analytics.creative_insights` evidence report into Rust creator learning. It compares mature higher/lower performers, saved opening/ending lines, visual coverage, source/search/prompt evidence and average-view metrics; it explicitly avoids inventing swipe-away or second-by-second retention conclusions.
+- The existing Rust clipper already performs transcript/semantic and native-visual selection, scene-change fallback, optional face framing, synchronized pause removal, captions, per-clip metadata and optional YouTube upload. Remaining differences include Python's full multimodal `pick_visual_clips` schema/variable-duration candidate ranking and finer face-tracking/jump-cut timeline parity. Provider and Studio request/response edge cases plus build/runtime certification also remain open.
