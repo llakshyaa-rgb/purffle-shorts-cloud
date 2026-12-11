@@ -125,9 +125,7 @@ fn drawtext(text:&str,y:&str,size:u32)->String{
 }
 
 async fn audio_duration(path:&str)->Result<f64>{
- let output=Command::new("ffprobe").args(["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1"]).arg(path).output().await?;
- anyhow::ensure!(output.status.success(),"ffprobe could not read narration duration");
- let duration=String::from_utf8_lossy(&output.stdout).trim().parse::<f64>()?;
+ let duration=crate::process::duration(Path::new(path)).await.context("FFmpeg/ffprobe could not read narration duration")?;
  anyhow::ensure!(duration.is_finite()&&duration>0.05,"narration audio has invalid duration");
  Ok(duration)
 }
@@ -230,7 +228,8 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
    }}
   }
  }
- let mut cmd=Command::new("ffmpeg"); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
+ let ffmpeg=crate::process::ffmpeg_bin().context("FFmpeg executable is unavailable")?;
+  let mut cmd=Command::new(ffmpeg); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
  let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
  let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
