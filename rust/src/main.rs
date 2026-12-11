@@ -41,7 +41,7 @@ enum CommandKind {
     },
     /// Show recent video history from the Rust database.
     History {
-        #[arg(long, default_value_t = 20)]
+        #[arg(long, default_value_t = 25)]
         limit: usize,
         #[arg(long)]
         json: bool,
