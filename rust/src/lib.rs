@@ -6,6 +6,7 @@ pub mod audience;
 pub mod audio;
 pub mod cache;
 pub mod clip_analysis;
+pub mod clipper_parity;
 pub mod config;
 pub mod crosspost;
 pub mod director;
