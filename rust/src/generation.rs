@@ -306,7 +306,8 @@ impl GenerationEngine {
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
-                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job);
+                let reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
+                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if offline{
                     self.generate_offline_visual(prompt,index+1).await
                 }else if local_assets&&local_first{
@@ -327,7 +328,7 @@ impl GenerationEngine {
 
 
 
-    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>,reference:Option<&Path>)->Result<VisualAsset>{
         let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
         let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
@@ -359,7 +360,7 @@ impl GenerationEngine {
                 match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
                     Err(stock_error)=>{
-                        self.generate_selected_ai(prompt,scene,&order).await
+                        self.generate_selected_ai(prompt,scene,&order,reference).await
                             .map_err(|image_error|anyhow::anyhow!("selected stock sources failed ({stock_error:#}); selected AI sources failed ({image_error:#})"))
                     }
                 }
@@ -374,11 +375,11 @@ impl GenerationEngine {
         }
     }
 
-    async fn generate_selected_ai(&self,prompt:&str,scene:usize,order:&[String])->Result<VisualAsset>{
+    async fn generate_selected_ai(&self,prompt:&str,scene:usize,order:&[String],reference:Option<&Path>)->Result<VisualAsset>{
         let mut errors=Vec::new();
         for source in order{
             let result=match source.as_str(){
-                "openai"|"openai-images"|"ai"|"dalle"|"gpt-image"=>self.generate_openai_image(prompt,scene).await,
+                "openai"|"openai-images"|"ai"|"dalle"|"gpt-image"=>self.generate_openai_image(prompt,scene,reference).await,
                 "pollinations"=>self.generate_pollinations_image(prompt,scene).await,
                 
                 "cloudflare"=>self.generate_image(prompt,scene).await,
@@ -545,18 +546,35 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             is_image:kind=="photo",media_key:key,prompt:prompt.to_owned()})
     }
 
-    async fn generate_openai_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+    async fn generate_openai_image(&self,prompt:&str,scene:usize,reference:Option<&Path>)->Result<VisualAsset>{
         let key=self.config.string("OPENAI_API_KEY").context("OPENAI_API_KEY is required for the OpenAI image source")?;
         let model=self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1");
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let size=if width>height{"1536x1024"}else if height>width{"1024x1536"}else{"1024x1024"};
-        let cache_key=ContentCache::key(&[b"openai-image",model.as_bytes(),prompt.as_bytes(),size.as_bytes()]);
+        let reference_bytes=if model.starts_with("gpt-image"){
+            if let Some(path)=reference.filter(|p|p.is_file()){Some(tokio::fs::read(path).await?) }else{None}
+        }else{None};
+        let reference_hash=reference_bytes.as_ref().map(|b|ContentCache::key(&[b"reference",b]));
+        let ref_key=reference_hash.as_deref().unwrap_or("");
+        let cache_key=ContentCache::key(&[b"openai-image",model.as_bytes(),prompt.as_bytes(),size.as_bytes(),ref_key.as_bytes()]);
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
             return Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
         }
-        let response=self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
-            .json(&json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":"medium"}))
-            .send().await.context("OpenAI image request failed")?;
+        let response=if let Some(bytes)=reference_bytes{
+            let filename=reference.and_then(|p|p.file_name()).and_then(|n|n.to_str()).unwrap_or("reference.png");
+            let mime=if filename.to_ascii_lowercase().ends_with(".jpg")||filename.to_ascii_lowercase().ends_with(".jpeg"){"image/jpeg"}else{"image/png"};
+            let part=reqwest::multipart::Part::bytes(bytes).file_name(filename.to_owned()).mime_str(mime)?;
+            let form=reqwest::multipart::Form::new()
+                .text("model",model.to_owned()).text("prompt",prompt.chars().take(4000).collect::<String>())
+                .text("n","1").text("size",size.to_owned()).text("quality","medium")
+                .part("image",part);
+            self.http.post("https://api.openai.com/v1/images/edits").bearer_auth(key).multipart(form)
+                .send().await.context("OpenAI reference-image edit request failed")?
+        }else{
+            self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
+                .json(&json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":"medium"}))
+                .send().await.context("OpenAI image request failed")?
+        };
         let status=response.status();let body:Value=response.json().await.context("OpenAI image response was not JSON")?;
         anyhow::ensure!(status.is_success(),"OpenAI image HTTP {status}: {}",body.to_string().chars().take(500).collect::<String>());
         let item=body["data"].as_array().and_then(|v|v.first()).context("OpenAI image response contained no data item")?;
@@ -565,7 +583,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             else{anyhow::bail!("OpenAI image response contained neither b64_json nor url")};
         anyhow::ensure!(!bytes.is_empty(),"OpenAI returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
-        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height}))).await;
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height,"reference_image":reference.map(|p|p.display().to_string())}))).await;
         Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
     }
 
