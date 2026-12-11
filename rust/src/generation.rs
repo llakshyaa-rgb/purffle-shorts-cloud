@@ -306,7 +306,27 @@ impl GenerationEngine {
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
-                let reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
+                let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
+                let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
+                    &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
+                    &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
+                let is_character_scene=script.style.eq_ignore_ascii_case("fantasy")||prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:");
+                let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
+                if reference_image.is_none()&&openai_reference_enabled&&is_character_scene&&character_identity!="none"&&!character_identity.trim().is_empty(){
+                    let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
+                    let digest=ContentCache::key(&[b"character-sheet-v2",identity.to_lowercase().as_bytes()]);
+                    let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets").join("character_references");
+                    let _=tokio::fs::create_dir_all(&root).await;
+                    let sheet_path=root.join(format!("{}.png",&digest[..20]));
+                    if !sheet_path.is_file(){
+                        let sheet_prompt=format!("ORIGINAL FICTIONAL CHARACTER DESIGN REFERENCE BOARD for one person only. Show the EXACT SAME individual in three aligned views: front full-body neutral standing pose, side-profile full-body view, and a large three-quarter face close-up. Keep the same face, eye spacing, nose, mouth, hairstyle, skin tone, body proportions, costume, accessories and color palette in all three views. Natural human anatomy, believable hands and feet, clean silhouette, neutral studio lighting, plain uncluttered light background. This is one production model sheet, not three people. No labels, text, logos, watermarks, extra characters or borders. Character identity: {identity}");
+                        match self.generate_openai_image(&sheet_prompt,index+1,None).await{
+                            Ok(asset)=>{if let Err(error)=tokio::fs::copy(&asset.path,&sheet_path).await{tracing::warn!("Could not persist character reference sheet: {error}");}},
+                            Err(error)=>tracing::warn!("Character reference generation unavailable; using textual character bible: {error:#}")
+                        }
+                    }
+                    if sheet_path.is_file(){reference_image=Some(sheet_path);}
+                }
                 let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if offline{
                     self.generate_offline_visual(prompt,index+1).await
