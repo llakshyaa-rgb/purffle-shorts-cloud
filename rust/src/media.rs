@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 use tokio::fs;
 
 #[derive(Clone,Debug,Deserialize)]
-pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub kind:String, #[serde(default="default_orientation")] pub orientation:String, #[serde(default)] pub limit:usize, #[serde(default)] pub sources:Vec<String> }
+pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub kind:String, #[serde(default="default_orientation")] pub orientation:String, #[serde(default)] pub limit:usize, #[serde(default)] pub need_seconds:f64, #[serde(default)] pub sources:Vec<String> }
 fn default_kind()->String{"video".into()}
 fn default_orientation()->String{"portrait".into()}
 
@@ -91,7 +91,7 @@ fn media_score(item:&MediaAsset,request:&MediaSearch)->f64{
  let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
  let mut score=4.0*relevance+2.0/(1.0+0.25*item.rank as f64);
  if shape==request.orientation||(request.orientation=="square"&&item.width>0&&item.height>0){score+=2.5;}
- if request.kind!="photo"{let duration=item.duration.unwrap_or(0.0);let need=request.limit.max(1) as f64;let _=need;if duration>0.0{score+=if duration>=5.0{2.0}else if duration>=3.0{1.0}else{0.0};}}
+ if request.kind!="photo"{let duration=item.duration.unwrap_or(0.0);let need=request.need_seconds.max(0.0);if need>0.0{score+=if duration>=need{2.0}else if duration>=need*0.6{1.0}else{0.0};}}
  if item.width.min(item.height)>=1080{score+=1.0;}
  score
 }
@@ -213,7 +213,7 @@ impl MediaClient {
     async fn commons_search(&self,r:&MediaSearch,limit:usize)->Result<Vec<MediaAsset>>{
         let mime=if r.kind=="photo"{"image"}else{"video"};
         let body=self.http.get("https://commons.wikimedia.org/w/api.php")
-            .query(&[("action","query"),("generator","search"),("gsrsearch",&format!("{} filetype:{mime}",r.query)),("gsrnamespace","6"),("gsrlimit",&limit.to_string()),("prop","imageinfo"),("iiprop","url|extmetadata"),("iiurlwidth","900"),("format","json")])
+            .query(&[("action","query"),("generator","search"),("gsrsearch",&format!("{} filetype:{mime}",r.query)),("gsrnamespace","6"),("gsrlimit",&limit.to_string()),("prop","imageinfo|categories"),("cllimit","10"),("iiprop","url|extmetadata"),("iiurlwidth","900"),("format","json")])
             .header("User-Agent","PurffleRustEngine/0.1 (media discovery)")
             .send().await.context("Wikimedia Commons search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
@@ -227,11 +227,13 @@ impl MediaClient {
                 let mime=info.get("mime").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
                 if r.kind=="photo"&&!mime.starts_with("image/"){continue;}
                 if r.kind!="photo"&&!mime.starts_with("video/"){continue;}
+                let categories=item.get("categories").and_then(Value::as_array).map(|a|a.iter().filter_map(|v|v.get("title").and_then(Value::as_str)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                let description=meta.pointer("/ImageDescription/value").and_then(Value::as_str).unwrap_or("");
                 let attribution=meta.pointer("/Artist/value").and_then(Value::as_str).or_else(||meta.pointer("/Credit/value").and_then(Value::as_str)).unwrap_or("Wikimedia Commons contributor");
                 out.push(MediaAsset{source:"commons".into(),id:id.clone(),title:item.get("title").and_then(Value::as_str).unwrap_or(&r.query).into(),
                     url:url.into(),preview:info.get("thumburl").and_then(Value::as_str).unwrap_or(url).into(),
                     width:info.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,height:info.get("height").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    duration:None,attribution:attribution.chars().take(300).collect(),rank,text:item.get("title").and_then(Value::as_str).unwrap_or("").to_owned()});
+                    duration:None,attribution:attribution.chars().take(300).collect(),rank,text:format!("{} {}",categories,description)});
             }
         }
         Ok(out)
