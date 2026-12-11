@@ -176,3 +176,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - Director-selected sound cues (`hit`, `pop`, `whoosh`) now feed the procedural SFX renderer with Python's 1.4-second minimum spacing; chat-format timelines retain their message-pop treatment and the existing procedural fallback remains available.
+
+
+- Sentence-boundary zoom is now connected to the real clip render: source word timings are retimed through the chosen cut list, the framing toggles between a neutral frame and a restrained 1.12× punch-in at sentence starts, and the resulting zoompan timeline follows the post-cut clock. The centre and blur crop modes use this plan when word timing is available; face tracking remains its own framing path.
