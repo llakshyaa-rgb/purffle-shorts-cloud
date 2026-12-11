@@ -383,7 +383,7 @@ asyncio.run(main())"#;
             "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
-        let total_lines=script.scenes.iter().map(|scene|usize::from(!scene.narration.trim().is_empty())+usize::from(!scene.dialogue.trim().is_empty())).sum::<usize>();
+        let total_lines=script.scenes.iter().map(|scene|if !scene.narration.trim().is_empty(){1usize}else{0usize}+if !scene.dialogue.trim().is_empty(){1usize}else{0usize}).sum::<usize>();
         let gap=out_dir.join("dialogue-gap.wav");
         let gap_status=Command::new("ffmpeg").args(["-y","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-t","0.180","-c:a","pcm_s16le"])
             .arg(&gap).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
@@ -391,7 +391,8 @@ asyncio.run(main())"#;
         anyhow::ensure!(gap_status.success(),"ffmpeg could not create the dialogue line gap");
         let mut line_index=0usize;
         for scene in &script.scenes {
-            for (text,speaker) in [(&scene.narration,"A"),(&scene.dialogue,if scene.speaker.to_ascii_lowercase().contains('b')||scene.speaker.to_ascii_lowercase().contains("two")||scene.speaker.contains('2'){"B"}else{"A"})] {
+            let dialogue_speaker=match scene.speaker.trim().to_ascii_uppercase().as_str(){"B"|"C"|"D"|"E"|"F"=>scene.speaker.trim().to_ascii_uppercase(),_=>"A".into()};
+            for (text,speaker) in [(&scene.narration,"A"),(&scene.dialogue,dialogue_speaker.as_str())] {
                 if text.trim().is_empty(){continue;}
                 let use_b=speaker=="B";
                 let voice=if use_b&&!voice_b.is_empty(){voice_b.clone()}else{voice_a.clone()};
@@ -401,8 +402,8 @@ asyncio.run(main())"#;
                 let retained=(cut1-cut0).max(0.05);
                 let wav=out_dir.join(format!("line-{line_index:04}.wav"));
                 let mut filter=format!("atrim=start={cut0:.3}:end={cut1:.3},asetpts=PTS-STARTPTS");
-                if script.style=="fantasy" && use_b {
-                    let (pitch,volume)=match scene.speaker.as_str(){
+                if script.style=="fantasy" && matches!(speaker,"B"|"C"|"D"|"E"|"F") {
+                    let (pitch,volume)=match speaker{
                         "B"=>(0.97,0.96),"C"=>(0.99,0.98),"D"=>(0.95,0.94),"E"=>(1.02,0.97),"F"=>(0.98,0.95),_=>(0.97,0.96)
                     };
                     filter.push_str(&format!(",asetrate=48000*{pitch},aresample=48000,atempo={:.5},volume={volume}",1.0/pitch));
