@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 use tokio::fs;
 
 #[derive(Clone,Debug,Deserialize)]
-pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub kind:String, #[serde(default="default_orientation")] pub orientation:String, #[serde(default)] pub limit:usize, #[serde(default)] pub need_seconds:f64, #[serde(default)] pub sources:Vec<String> }
+pub struct MediaSearch { pub query:String, #[serde(default="default_kind")] pub kind:String, #[serde(default="default_orientation")] pub orientation:String, #[serde(default)] pub limit:usize, #[serde(default)] pub need_seconds:f64, #[serde(default)] pub prefer_4k:bool, #[serde(default)] pub sources:Vec<String> }
 fn default_kind()->String{"video".into()}
 fn default_orientation()->String{"portrait".into()}
 
@@ -56,7 +56,7 @@ fn commons_license_allowed(meta:&Value)->bool{
  !combined.contains("noncommercial")&&!combined.contains("non-commercial")&&!combined.contains("by-nc")&&!combined.contains("nc 4.0")
   &&!combined.contains("no derivatives")&&!combined.contains("no-derivatives")&&!combined.contains("by-nd")&&!combined.contains("by nd")
   &&!combined.contains("nd 2.0")&&!combined.contains("nd 3.0")&&!combined.contains("nd 4.0")
-  &&(combined.contains("creative commons")||combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by"))
+  &&(combined.contains("creative commons")||combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by")||combined.contains("cc-by"))
 }
 
 fn media_relevance(item:&MediaAsset,query:&str)->f64{
@@ -114,7 +114,7 @@ impl MediaClient {
     pub async fn search(&self,request:MediaSearch)->Result<Vec<MediaAsset>>{
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
         let limit=request.limit.clamp(1,30);
-        let cache_key=format!("{}|{}|{}|{}|{}|{:.2}",request.sources.join(","),request.kind,request.orientation,limit,request.query.trim().to_lowercase(),request.need_seconds);
+        let cache_key=format!("{}|{}|{}|{}|{}|{:.2}|{}",request.sources.join(","),request.kind,request.orientation,limit,request.query.trim().to_lowercase(),request.need_seconds,request.prefer_4k);
         let now=chrono::Utc::now().timestamp();
         {
             let mut cache=self.cache.lock().await;
@@ -129,17 +129,17 @@ impl MediaClient {
             }
         }
         let mut out=Vec::new();
-        let allow=if request.sources.is_empty(){vec!["pexels".to_owned(),"pixabay".to_owned(),"commons".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
-        if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
-        if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
+        let allow=if request.sources.is_empty(){vec!["commons".to_owned(),"pixabay".to_owned(),"pexels".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
+        if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay { out.extend(self.pixabay_search(&request,key,limit).await.unwrap_or_default()); }}
+        if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels { out.extend(self.pexels_search(&request,key,limit).await.unwrap_or_default()); }}
         // Expand only when the exact query produced no candidates; retain its subject nouns.
         if out.is_empty(){
             for variant in query_variants(&request.query){
                 let mut relaxed=request.clone();relaxed.query=variant;
-                if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels{out.extend(self.pexels_search(&relaxed,key,limit).await.unwrap_or_default());}}
-                if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay{out.extend(self.pixabay_search(&relaxed,key,limit).await.unwrap_or_default());}}
                 if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&relaxed,limit).await.unwrap_or_default());}
+                if allow.iter().any(|v|v=="pixabay"){if let Some(key)=&self.pixabay{out.extend(self.pixabay_search(&relaxed,key,limit).await.unwrap_or_default());}}
+                if allow.iter().any(|v|v=="pexels"){if let Some(key)=&self.pexels{out.extend(self.pexels_search(&relaxed,key,limit).await.unwrap_or_default());}}
                 if !out.is_empty(){break;}
             }
         }
@@ -168,20 +168,23 @@ impl MediaClient {
     async fn pexels_search(&self,r:&MediaSearch,key:&str,limit:usize)->Result<Vec<MediaAsset>>{
         let endpoint=if r.kind=="photo"{"https://api.pexels.com/v1/search"}else{"https://api.pexels.com/videos/search"};
         let body=self.http.get(endpoint).header("Authorization",key)
-            .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",&limit.to_string())])
+            .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",&limit.to_string()),("size","medium")])
             .send().await.context("Pexels search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
         for (rank,item) in body.get(if r.kind=="photo"{"photos"}else{"videos"}).and_then(Value::as_array).into_iter().flatten().enumerate(){
             let files=if r.kind=="photo"{vec![item.get("src").cloned().unwrap_or(Value::Null)]}else{item.get("video_files").and_then(Value::as_array).cloned().unwrap_or_default()};
             let selected=files.iter().filter_map(|f|{
-                let url=f.get("link").or_else(||f.get("large")).or_else(||f.get("original")).and_then(Value::as_str)?;
+                let url=if r.kind=="photo"{f.get("original").or_else(||f.get("large"))}else{f.get("link")}.and_then(Value::as_str)?;
                 let width=f.get("width").and_then(Value::as_u64).unwrap_or(0) as u32;
                 let height=f.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+                if width==0||height==0{return None;}
+                if r.kind!="photo"&&f.get("file_type").and_then(Value::as_str).unwrap_or("video/mp4")!="video/mp4"{return None;}
                 Some((url.to_owned(),width,height))
             }).max_by(|(_,aw,ah),(_,bw,bh)|{
-                let target=match r.orientation.as_str(){"portrait"=>9.0/16.0,"square"=>1.0,_=>16.0/9.0};
-                let quality=|w:u32,h:u32|{let ratio=if h==0{target}else{w as f64/h as f64};let fit=1.0-(ratio/target).ln().abs().min(2.0)/2.0;fit*1_000_000_000.0+(w as f64*h as f64).sqrt()};
-                quality(*aw,*ah).total_cmp(&quality(*bw,*bh))
+                let a=(*aw).min(*ah);let b=(*bw).min(*bh);let cap=if r.prefer_4k{4096}else{2160};
+                let ag=a>=1080&&a<=cap;let bg=b>=1080&&b<=cap;
+                match (ag,bg){(true,false)=>std::cmp::Ordering::Greater,(false,true)=>std::cmp::Ordering::Less,
+                    (true,true)=>if r.prefer_4k{a.cmp(&b)}else{b.cmp(&a)},_=>a.cmp(&b)}
             });
             if let Some((url,width,height))=selected{
                 out.push(MediaAsset{source:"pexels".into(),id:item.get("id").map(Value::to_string).unwrap_or_default(),
@@ -216,7 +219,7 @@ impl MediaClient {
     async fn commons_search(&self,r:&MediaSearch,limit:usize)->Result<Vec<MediaAsset>>{
         let mime=if r.kind=="photo"{"image"}else{"video"};
         let body=self.http.get("https://commons.wikimedia.org/w/api.php")
-            .query(&[("action","query"),("generator","search"),("gsrsearch",&format!("{} filetype:{mime}",r.query)),("gsrnamespace","6"),("gsrlimit",&limit.to_string()),("prop","imageinfo|categories"),("cllimit","10"),("iiprop","url|extmetadata"),("iiurlwidth","900"),("format","json")])
+            .query(&[("action","query"),("generator","search"),("gsrsearch",r.query.as_str()),("gsrnamespace","6"),("gsrlimit","25"),("prop","imageinfo|categories"),("cllimit","max"),("iiprop","url|size|mime|extmetadata"),("format","json")])
             .header("User-Agent","PurffleRustEngine/0.1 (media discovery)")
             .send().await.context("Wikimedia Commons search failed")?.error_for_status()?.json::<Value>().await?;
         let mut out=Vec::new();
@@ -228,8 +231,8 @@ impl MediaClient {
                 let meta=info.get("extmetadata").unwrap_or(&Value::Null);
                 if !commons_license_allowed(meta){continue;}
                 let mime=info.get("mime").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-                if r.kind=="photo"&&!mime.starts_with("image/"){continue;}
-                if r.kind!="photo"&&!mime.starts_with("video/"){continue;}
+                if r.kind=="photo"&&!["image/jpeg","image/png"].contains(&mime.as_str()){continue;}
+                if r.kind!="photo"&&!["video/webm","video/ogg","video/mp4"].contains(&mime.as_str()){continue;}
                 let categories=item.get("categories").and_then(Value::as_array).map(|a|a.iter().filter_map(|v|v.get("title").and_then(Value::as_str)).collect::<Vec<_>>().join(" ")).unwrap_or_default();
                 let description=meta.pointer("/ImageDescription/value").and_then(Value::as_str).unwrap_or("");
                 let attribution=meta.pointer("/Artist/value").and_then(Value::as_str).or_else(||meta.pointer("/Credit/value").and_then(Value::as_str)).unwrap_or("Wikimedia Commons contributor");
