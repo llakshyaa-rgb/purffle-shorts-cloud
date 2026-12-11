@@ -469,6 +469,73 @@ impl GenerationEngine {
                     Err(error)=>warnings.push(format!("Scene {} visual: {error:#}",index+1)),
                 }
             }
+            // Long scenes receive distinct per-shot assets instead of reusing one
+            // still for every split shot. This mirrors Python's (scene, part) media map.
+            let max_shot=self.config.number("MAX_SHOT_SECONDS").unwrap_or(3.5).clamp(2.0,12.0);
+            let min_shot=self.config.number("MIN_SHOT_SECONDS").unwrap_or(1.6).clamp(0.8,4.0);
+            for(index,scene)in script.scenes.iter().enumerate(){
+                let duration=scene.duration.unwrap_or(4.0).max(0.1);
+                let parts=((duration/max_shot).ceil() as usize).min((duration/min_shot).floor() as usize).clamp(1,4);
+                if parts<=1{continue;}
+                let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
+                let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
+                let sentences=scene.narration.split(|ch|".!?".contains(ch)).map(str::trim).filter(|v|!v.is_empty()).collect::<Vec<_>>();
+                let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
+                let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
+                let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
+                let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
+                let style_key=if character.is_empty(){script.style.as_str()}else{character};
+                let local_first=visual_sources.first().is_some_and(|v|v.eq_ignore_ascii_case("local"))||matches!(visual_mode,"illustration"|"diagram");
+                let character_film=script.style.eq_ignore_ascii_case("fantasy");
+                let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
+                    &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
+                    &&visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
+                let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
+                let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
+                if reference_image.is_none()&&openai_reference_enabled&&character_film&&character_identity!="none"&&!character_identity.trim().is_empty(){
+                    let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
+                    let digest=ContentCache::key(&[b"character-sheet-v2",identity.to_lowercase().as_bytes()]);
+                    let sheet=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets").join("character_references").join(format!("{}.png",&digest[..20]));
+                    if sheet.is_file(){reference_image=Some(sheet);}
+                }
+                let mut scene_sources=visual_sources.to_vec();
+                if character_film{
+                    scene_sources.retain(|v|["openai","openai-images","ai","dalle","gpt-image","pollinations","cloudflare"].contains(&v.to_ascii_lowercase().as_str()));
+                    if scene_sources.is_empty(){
+                        if self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()){scene_sources.push("cloudflare".into());}
+                        else if self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()){scene_sources.push("openai".into());}
+                        else if self.config.string("POLLINATIONS_API_KEY").is_some_and(|v|!v.trim().is_empty()){scene_sources.push("pollinations".into());}
+                    }
+                }
+                if offline{scene_sources.clear();}
+                for part in 1..parts{
+                    let sentence=sentences.get(part).copied().unwrap_or("");
+                    let query=if sentence.is_empty(){format!("{} distinct close-up detail alternate angle {}",scene.search_query,part+1)}else{sentence.to_owned()};
+                    let shot_prompt=format!("{base_prompt}\\n\\nAdditional shot {}/{}: {}. Use a clearly different camera angle, framing or action from the previous shot while preserving the same subject, character identity, art direction and visual continuity. Do not repeat the previous composition.",part+1,parts,query);
+                    let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
+                    let mut remote=||self.generate_remote_visual(&query,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
+                    let visual=if character_film&&scene_sources.is_empty(){
+                        Err(anyhow::anyhow!("Character Film requires a configured AI image provider for every shot"))
+                    }else if offline{
+                        self.generate_offline_visual(&shot_prompt,index+1).await
+                    }else if local_assets&&local_first{
+                        match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await.map_err(|remote_error|anyhow::anyhow!("local shot artwork failed ({local_error:#}); remote shot failed ({remote_error:#})"))}
+                    }else if local_requested{
+                        let remote_result=remote().await;drop(remote);
+                        match remote_result{Ok(asset)=>Ok(asset),Err(remote_error)=>{
+                            match self.generate_local_media(&query,index+1,avoid_media_ids,&mut used_media_in_job).await{
+                                Ok(asset)=>Ok(asset),
+                                Err(media_error) if local_assets=>local().await.map_err(|local_error|anyhow::anyhow!("remote shot failed ({remote_error:#}); local media failed ({media_error:#}); local artwork failed ({local_error:#})")),
+                                Err(media_error)=>Err(anyhow::anyhow!("remote shot failed ({remote_error:#}); local media failed ({media_error:#})"))
+                            }
+                        }}
+                    }else if local_assets&&!character_film{
+                        match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await.map_err(|local_error|anyhow::anyhow!("remote shot failed ({remote_error:#}); local artwork failed ({local_error:#})"))}
+                    }else{remote().await};
+                    match visual{Ok(mut asset)=>{asset.part=part;visuals.push(asset);},Err(error)=>warnings.push(format!("Scene {} shot {} visual: {error:#}",index+1,part+1))}
+                }
+            }
         }
         Ok(GeneratedProject{script,script_path:script_path.display().to_string(),visuals,warnings})
     }
