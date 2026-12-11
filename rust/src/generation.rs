@@ -763,7 +763,8 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             Err(first_error)=>{
                 let message=first_error.to_string().to_ascii_lowercase();
                 if ["nsfw","safety","unsafe","moderation"].iter().any(|v|message.contains(v)){
-                    let compact=prompt.split_once("REUSABLE CHARACTER:").map(|v|v.0).unwrap_or(prompt);
+                    let upper_prompt=prompt.to_ascii_uppercase();
+                    let compact=upper_prompt.find("REUSABLE CHARACTER:").map(|index|&prompt[..index]).unwrap_or(prompt);
                     let unsafe_words=regex::Regex::new(r"(?i)\b(?:boy|girl|child|children|kid|kids|teenager|teen|minor|young person|bedroom|bed|sleeping|underwear|naked|nudity|sexual|blood|gore)\b")?;
                     let compact=unsafe_words.replace_all(compact,"character");
                     let compact=compact.split_whitespace().collect::<Vec<_>>().join(" ");
