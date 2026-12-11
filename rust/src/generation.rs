@@ -443,8 +443,12 @@ impl GenerationEngine {
                     match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
                 }else if local_assets&&local_requested{
-                    match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
-                        .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
+                    match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>{
+                        match self.generate_local_media(&scene.search_query,index+1,avoid_media_ids,&mut used_media_in_job).await{
+                            Ok(asset)=>Ok(asset),
+                            Err(media_error)=>local().await.map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local media failed ({media_error:#}); local artwork fallback failed ({local_error:#})"))
+                        }
+                    }}
                 }else if local_assets&&!character_film{
                     match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
                         .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
@@ -641,6 +645,51 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
  }
  stock_relevance(item,query)>=0.34
 }
+    async fn generate_local_media(&self,query:&str,scene:usize,avoid:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+        let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media"));
+        anyhow::ensure!(root.is_dir(),"local media directory does not exist: {}",root.display());
+        let mut stack=vec![root.clone()];let mut candidates=Vec::<(usize,PathBuf,String)>::new();
+        let wanted=crate::media::media_terms(query);
+        let background=self.config.string("BACKGROUND_VIDEO").map(PathBuf::from);
+        while let Some(directory)=stack.pop(){
+            let mut entries=tokio::fs::read_dir(&directory).await?;
+            while let Some(entry)=entries.next_entry().await?{
+                let path=entry.path();let name=path.file_name().and_then(|v|v.to_str()).unwrap_or("");
+                if name.starts_with('.')||name.eq_ignore_ascii_case("backgrounds")||name.eq_ignore_ascii_case(".purffle_assets"){continue;}
+                let kind=entry.file_type().await?;
+                if kind.is_dir(){stack.push(path);continue;}
+                if !kind.is_file(){continue;}
+                let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+                let is_video=["mp4","mov","m4v","webm","mkv"].contains(&ext.as_str());
+                let is_image=["jpg","jpeg","png","webp"].contains(&ext.as_str());
+                if !is_video&&!is_image{continue;}
+                let canonical=tokio::fs::canonicalize(&path).await.unwrap_or(path.clone());
+                if let Some(bg)=background.as_ref(){
+                    let bg=tokio::fs::canonicalize(bg).await.unwrap_or(bg.clone());
+                    if canonical==bg||(bg.is_dir()&&canonical.starts_with(&bg)){continue;}
+                }
+                let key=format!("local:{}",canonical.display());
+                if avoid.contains(&key)||used.contains(&key){continue;}
+                let stem=path.file_stem().and_then(|v|v.to_str()).unwrap_or("");
+                let terms=crate::media::media_terms(stem);
+                let overlap=wanted.intersection(&terms).count();
+                candidates.push((overlap,canonical,key));
+            }
+        }
+        anyhow::ensure!(!candidates.is_empty(),"no unused local media files were found in {}",root.display());
+        candidates.sort_by(|a,b|b.0.cmp(&a.0).then_with(||a.1.cmp(&b.1)));
+        let best_score=candidates[0].0;
+        let chosen=if best_score>0{candidates.remove(0)}else{
+            let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize;
+            candidates.swap_remove(seed%candidates.len())
+        };
+        used.insert(chosen.2.clone());
+        let ext=chosen.1.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+        let is_image=["jpg","jpeg","png","webp"].contains(&ext.as_str());
+        Ok(VisualAsset{scene,model:if is_image{"local-media:image"}else{"local-media:video"}.into(),
+            path:chosen.1.display().to_string(),cached:true,is_image,media_key:chosen.2,prompt:query.to_owned()})
+    }
+
     async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
