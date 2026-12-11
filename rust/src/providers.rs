@@ -131,7 +131,21 @@ impl ProviderClient {
         if provider.kind==ProviderKind::Anthropic{
             request=request.header("x-api-key",&provider.api_key).header("anthropic-version","2023-06-01");
         }else{request=request.header(AUTHORIZATION,format!("Bearer {}",provider.api_key));}
-        let response=request.json(&payload).send().await.context("multimodal provider request failed")?;
+        let mut last_transport=None;
+        let mut response=None;
+        for attempt in 0..3u32 {
+            let mut builder=self.client.post(&url).header(CONTENT_TYPE,"application/json");
+            if provider.kind==ProviderKind::Anthropic {
+                builder=builder.header("x-api-key",&provider.api_key).header("anthropic-version","2023-06-01");
+            } else { builder=builder.header(AUTHORIZATION,format!("Bearer {}",provider.api_key)); }
+            match builder.json(&payload).send().await {
+                Ok(value) if value.status().as_u16()!=429 && !value.status().is_server_error()=>{response=Some(value);break;},
+                Ok(value)=>{let status=value.status();let body=value.text().await.unwrap_or_default();last_transport=Some(anyhow::anyhow!("HTTP {status}: {}",body.chars().take(300).collect::<String>()));},
+                Err(error)=>last_transport=Some(error.into())
+            }
+            if attempt<2 { tokio::time::sleep(Duration::from_secs(1u64 << attempt)).await; }
+        }
+        let response=response.context("multimodal provider request failed after retries").or_else(|_|Err(last_transport.unwrap_or_else(||anyhow::anyhow!("multimodal provider request failed"))))?;
         let status=response.status();let raw=response.text().await.context("multimodal provider response unreadable")?;
         let body:Value=serde_json::from_str(&raw).unwrap_or_else(|_|json!({"message":raw}));
         if !status.is_success(){
