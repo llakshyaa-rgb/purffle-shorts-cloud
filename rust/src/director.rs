@@ -164,7 +164,7 @@ pub fn apply_to_script(script:&mut ScriptDocument,plan:&[Value]){
   let prompt=beat["visual_prompt"].as_str().unwrap_or("").trim();
   if !prompt.is_empty()&&!original.to_lowercase().contains(&prompt.to_lowercase()){suggestions.push(prompt.chars().take(700).collect::<String>());}
   let mode=beat["visual_mode"].as_str().unwrap_or("").to_lowercase();
-  if let Some((_,marker))=markers.iter().find(|(key,_)|*key==mode){
+  if let Some((_,marker))=markers.iter().find(|(key,_)|*key==mode.as_str()){
    let marker=if mode=="footage"&&script.style=="fantasy"{"FANTASY CINEMATIC FOOTAGE:"}
     else if mode=="footage"&&script.style=="gaming"{"GAMEPLAY NATIVE FOOTAGE:"}else{marker};
    if !base.to_ascii_uppercase().starts_with(marker){base=format!("{marker} {base}").trim().to_owned();}
@@ -271,5 +271,12 @@ mod tests{
     #[test]fn animation_style_is_format_aware(){
         let s=ScriptDocument::from_json(r#"{"style":"fantasy","scenes":[{"narration":"A knight enters"}]}"#).unwrap();
         assert_eq!(animation_style(&s).0,"cinematic_fantasy_film");
+    }
+    #[test]fn apply_to_script_preserves_authored_prompt_and_adds_advisory_marker(){
+        let mut s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"A person opens a door","image_prompt":"Original red door shot"}]}"#).unwrap();
+        let plan=direct(&s);apply_to_script(&mut s,&plan);
+        assert!(s.scenes[0].visual_prompt.contains("Original red door shot"));
+        assert!(s.scenes[0].visual_prompt.contains("OPTIONAL CREATIVE DIRECTOR IDEAS"));
+        assert!(s.scenes[0].visual_prompt.contains("ORIGINAL DRAWN ILLUSTRATION:")||s.scenes[0].visual_prompt.contains("REAL-WORLD DOCUMENTARY FOOTAGE:"));
     }
 }
