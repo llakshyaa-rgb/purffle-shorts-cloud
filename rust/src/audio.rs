@@ -42,8 +42,9 @@ def synth(req):
         tts=models.get(key)
         if tts is None:
             tts=TTS(model_name=model); models[key]=tts
+        # Python's Coqui adapter deliberately uses the model's default speaker;
+        # unlike Kokoro, it does not pass TTS_VOICE through.
         kwargs={"text":text,"file_path":out}
-        if voice: kwargs["speaker"]=voice
         tts.tts_to_file(**kwargs)
     else: raise RuntimeError("unsupported local engine: "+engine)
 for raw in sys.stdin:
