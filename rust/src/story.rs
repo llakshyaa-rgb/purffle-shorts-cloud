@@ -34,6 +34,13 @@ pub struct Scene {
     #[serde(default)] pub duration: Option<f64>,
     #[serde(flatten)] pub extra: Map<String, Value>,
 }
+fn strip_emoji_text(value:&str)->String{
+ value.chars().filter(|ch|{
+  let n=*ch as u32;
+  !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)
+   &&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
+ }).collect()
+}
 impl ScriptDocument {
     pub fn from_json(input: &str) -> Result<Self> {
         let mut value: Value = serde_json::from_str(input).context("script is not valid JSON")?;
@@ -61,10 +68,10 @@ impl ScriptDocument {
         if self.topic.trim().is_empty(){self.topic=subject.trim().to_owned();}
         if self.style.trim().is_empty(){self.style=style.to_owned();}
         if self.language.trim().is_empty(){self.language=language.to_owned();}
-        self.title=self.title.split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
+        self.title=strip_emoji_text(&self.title).split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
-        self.hook_text=self.hook_text.chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
+        self.hook_text=strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
         if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(8).collect::<Vec<_>>().join(" ");}
         self.description=self.description.trim().to_owned();
         self.category=self.category.to_ascii_lowercase();
