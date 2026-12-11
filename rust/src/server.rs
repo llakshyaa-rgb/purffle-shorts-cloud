@@ -396,10 +396,10 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
   }
   if let Ok(Some(raw))=history.get_meta(&format!("video_{video_id}_metadata")){
    let mut metadata=serde_json::from_str::<Value>(&raw).unwrap_or_else(|_|json!({}));
-   metadata["crosspost"]=networks.clone();metadata["quota_retry_pending"]=json!(false);metadata.as_object_mut().map(|object|object.remove("quota_retry_after"));if let Err(error)=&yt_result{metadata["youtube_error"]=json!(error);}
+   metadata["crosspost"]=networks.clone();metadata["published"]=networks.clone();metadata["quota_retry_pending"]=json!(false);metadata.as_object_mut().map(|object|object.remove("quota_retry_after"));if let Err(error)=&yt_result{metadata["youtube_error"]=json!(error);}
    let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
   }else{
-   let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"crosspost":networks.clone(),"youtube_error":yt_result.as_ref().err()}).to_string()));
+   let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"crosspost":networks.clone(),"published":networks.clone(),"youtube_error":yt_result.as_ref().err()}).to_string()));
   }
   let crosspost_ok=networks.as_object().is_some_and(|items|items.values().any(|v|matches!(v["status"].as_str(),Some("posted"|"scheduled"|"submitted"|"draft"))));
   let youtube_ok=youtube_id.is_some();
