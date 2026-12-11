@@ -609,8 +609,10 @@ async fn prune_voice_cache(directory:&Path,keep:usize)->Result<()>{
   let remove_count=files.len()-keep;
   for (_,path) in files.into_iter().take(remove_count){
    let words=path.with_extension("words.json");
+   let timing=path.with_extension("timing");
    let _=fs::remove_file(&path).await;
    let _=fs::remove_file(words).await;
+   let _=fs::remove_file(timing).await;
   }
  }
  Ok(())
