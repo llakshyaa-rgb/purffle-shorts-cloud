@@ -155,8 +155,8 @@ async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum:
  Ok(Json(json!({"ok":true,"id":id})))
 }
 async fn list_ideas(State(state):State<AppState>)->Json<Value>{
- let pending=state.history.ideas("pending",500).unwrap_or_default();
- let used=state.history.ideas("used",500).unwrap_or_default();
+ let pending=state.history.ideas("pending",10000).unwrap_or_default();
+ let used=state.history.ideas("used",10000).unwrap_or_default();
  let encode=|rows:Vec<crate::history::Idea>|rows.into_iter().map(|i|json!({"id":i.id,"subject":i.subject,"style":i.style,"notes":i.notes})).collect::<Vec<_>>();
  Json(json!({"pending":encode(pending),"used":encode(used)}))
 }
@@ -327,8 +327,12 @@ fn is_private_only_record(row:&Value)->bool{
   ||row.get("source").and_then(Value::as_str)==Some("offline_demo")
 }
 fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
+ if !state.config.boolean("UPLOAD"){return Err("Publishing is disabled (UPLOAD=false). Enable it explicitly in configuration first.".into());}
  let row=state.history.get_video(video_id).map_err(|e|e.to_string())?.ok_or_else(||"video not found".to_owned())?;
  if is_private_only_record(&row){return Err("This video is marked private-only; publishing and cross-posting are disabled.".into());}
+ if row.get("approval_status").and_then(Value::as_str)!=Some("approved"){return Err("Creator approval required. Approve this video in Library before publishing.".into());}
+ let video_path=row.get("video_path").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).ok_or_else(||"video file missing".to_owned())?;
+ if !Path::new(video_path).is_file(){return Err("video file missing".into());}
  let (job,token)=state.jobs.create_with_input("upload",&format!("Publish video #{video_id}"),json!({"video_id":video_id}));
  let jobs=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  let mut upload_config=(*config).clone();
@@ -421,7 +425,11 @@ async fn growth(State(state):State<AppState>)->Json<Value>{
     Json(report)
 }
 async fn stats(State(state):State<AppState>)->Json<Value>{
-    Json(json!({"videos":state.history.recent(500).unwrap_or_default().len(),"by_status":state.history.stats().unwrap_or_default()}))
+    let rows=state.history.all_videos().unwrap_or_default();
+    let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
+    report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+    report["by_status"]=json!(state.history.stats().unwrap_or_default());
+    Json(report)
 }
 async fn jobs(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list()))}
 async fn job_detail(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
