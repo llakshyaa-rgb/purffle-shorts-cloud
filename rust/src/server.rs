@@ -513,6 +513,10 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  if engine=="elevenlabs"&&!voice_ok{add(Some(false),"ElevenLabs key","ELEVENLABS_API_KEY missing".into());}
  let edge=python_has_module("edge_tts");
  add(if engine=="edge"{Some(edge)}else{None},"edge-tts",if edge{"installed".into()}else{"not installed (pip install edge-tts)".into()});
+ let kokoro=python_has_module("kokoro");
+ add(if engine=="kokoro"{Some(kokoro)}else{None},"Kokoro local TTS",if kokoro{"installed; model downloads on first synthesis".into()}else{"not installed (pip install kokoro soundfile)".into()});
+ let coqui=python_has_module("TTS");
+ add(if engine=="coqui"{Some(coqui)}else{None},"Coqui local TTS",if coqui{"installed; model downloads on first synthesis".into()}else{"not installed (pip install coqui-tts)".into()});
  let sources=config.list("VISUAL_SOURCES");let mut usable=0usize;
  for source in &sources{
   let key=match source.as_str(){"pexels"=>"PEXELS_API_KEY","pixabay"=>"PIXABAY_API_KEY","openai-images"=>"OPENAI_API_KEY","pollinations"=>"POLLINATIONS_API_KEY","cloudflare"=>"CLOUDFLARE_API_TOKEN",_=>""};
