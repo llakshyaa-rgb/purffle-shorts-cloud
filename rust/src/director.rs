@@ -152,6 +152,44 @@ pub fn notes_markdown(script:&ScriptDocument,plan:&[Value])->String{
  out
 }
 
+
+/// Append optional director suggestions to the authored visual prompt without replacing it.
+pub fn apply_to_script(script:&mut ScriptDocument,plan:&[Value]){
+ if plan.is_empty(){return;}
+ let markers=[("gradient","ABSTRACT GRADIENT BACKGROUND:"),("illustration","ORIGINAL DRAWN ILLUSTRATION:"),("diagram","DIAGRAM / EXPLANATORY GRAPHIC:"),("footage","REAL-WORLD DOCUMENTARY FOOTAGE:"),("photo","REALISTIC EDITORIAL PHOTOGRAPH:"),("symbolic","SYMBOLIC VISUAL METAPHOR:")];
+ let cast=script.extra.get("cast").and_then(Value::as_array);
+ for (index,scene) in script.scenes.iter_mut().enumerate(){
+  let Some(beat)=plan.get(index)else{continue;};
+  let original=scene.visual_prompt.trim().to_owned();let mut base=original.clone();let mut suggestions=Vec::new();
+  let prompt=beat["visual_prompt"].as_str().unwrap_or("").trim();
+  if !prompt.is_empty()&&!original.to_lowercase().contains(&prompt.to_lowercase()){suggestions.push(prompt.chars().take(700).collect::<String>());}
+  let mode=beat["visual_mode"].as_str().unwrap_or("").to_lowercase();
+  if let Some((_,marker))=markers.iter().find(|(key,_)|*key==mode){
+   let marker=if mode=="footage"&&script.style=="fantasy"{"FANTASY CINEMATIC FOOTAGE:"}
+    else if mode=="footage"&&script.style=="gaming"{"GAMEPLAY NATIVE FOOTAGE:"}else{marker};
+   if !base.to_ascii_uppercase().starts_with(marker){base=format!("{marker} {base}").trim().to_owned();}
+   suggestions.push(format!("Optional visual approach: {mode}."));
+  }
+  let camera=beat["camera"].as_str().unwrap_or("");
+  if ["push_in","pull_out","pan_left","pan_right","static","shake"].contains(&camera)&&camera!="static"{suggestions.push(format!("Optional camera idea: {}.",camera.replace('_'," ")));}
+  let framing=beat["framing"].as_str().unwrap_or("");
+  if !framing.is_empty(){suggestions.push(format!("Possible framing: {}.",framing.replace('_'," ")));}
+  let emotion=beat["emotion"].as_str().unwrap_or("");
+  if !emotion.is_empty(){suggestions.push(format!("Possible mood: {}.",emotion.chars().take(100).collect::<String>()));}
+  if script.style=="fantasy"{
+   if let Some(cast)=cast{
+    let speaker=scene.speaker.to_uppercase();let idx=if speaker.len()==1{speaker.chars().next().and_then(|v|v.to_digit(36)).and_then(|v|v.checked_sub(10)).unwrap_or(0) as usize}else{0};
+    if let Some(person)=cast.get(idx).and_then(Value::as_str){suggestions.push(format!("Character continuity reference: {person} remains the same fictional character as in the other scenes."));}
+   }
+  }
+  if !suggestions.is_empty(){
+   let suffix=format!("\nOPTIONAL CREATIVE DIRECTOR IDEAS (use only if helpful): {}",suggestions.join(" "));
+   scene.visual_prompt=if base.is_empty(){format!("Optional creative direction (adapt freely): {}",suggestions.join(" ")).chars().take(2600).collect()}
+    else{format!("{base}{suffix}").chars().take(2600).collect()};
+  }
+ }
+}
+
 pub fn direct(script:&ScriptDocument)->Vec<Value>{
     let style=script.style.to_lowercase();
     let (treatment,grammar)=format_grammar(&style);
