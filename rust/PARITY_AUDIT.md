@@ -235,3 +235,10 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Schedule and approval controls now require an existing local render, reject private-only and already-published videos, enforce the 15-minute YouTube lead time, prevent duplicate reserved timestamps, and clear approval whenever the schedule changes. The approval endpoint itself checks that the video file exists.
 
 - Fantasy visual continuity now creates a cached three-view character model sheet when (and only when) an OpenAI gpt-image model is explicitly selected and available. Reusable speaker identity is seeded from the episode's character bible/cast; later scene generations pass that image into the OpenAI edit endpoint. If reference creation fails or the provider/model cannot accept edits, generation falls back to the textual character bible rather than failing the video.
+
+
+## Final focused parity pass — 2026-12-11
+
+- Cross-post result normalization now preserves Upload-Post job IDs and platform post IDs, maps skipped/success/inbox-fallback/submitted/failed outcomes to Python's statuses, and supplies the TikTok inbox instruction when a successful post requires manual publishing. Caption truncation now also removes trailing punctuation before the ellipsis, matching Python's caption helper.
+- Rust CLI history output now includes creation time, status, YouTube Shorts links, and per-status totals, matching the useful information in Python's history command. A source comparison also confirms that every Python CLI command name (run, make, clip, plan, ideas, stats, mcp, demo, upload, auth, doctor, providers, history, voices, studio) has a Rust counterpart; this does not imply identical flags or console progress.
+- Cross-post destination-specific API retry/cancellation details, local TTS model download/availability lifecycle, Studio UI/API payload-by-payload parity, and final compile/runtime verification remain open. Python `main` remains untouched; no GitHub Actions or pull requests were used.
