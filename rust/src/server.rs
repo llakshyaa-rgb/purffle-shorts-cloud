@@ -165,7 +165,7 @@ async fn add_idea(State(state):State<AppState>,Json(v):Json<Value>)->Result<Json
     if subject.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"empty idea"}))));}
     let subject=subject.chars().take(300).collect::<String>();
     let requested_style=v.get("style").and_then(Value::as_str).unwrap_or("");
-    let style=if crate::story::valid_style(requested_style){requested_style}else{""};
+    let style=if ["auto","fantasy","facts","gaming","story","listicle","myth","quiz","motivational","news","explainer","dialogue","chat","reddit","mystery","comedy","whatif","adventure","longform"].contains(&requested_style){requested_style}else{""};
     let notes=v.get("notes").and_then(Value::as_str).unwrap_or("").chars().take(500).collect::<String>();
     match state.history.add_idea(&subject,style,&notes){
         Ok(id)=>{let _=state.history.mark_topic_used(&subject);Ok(Json(json!({"id":id})))},Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
