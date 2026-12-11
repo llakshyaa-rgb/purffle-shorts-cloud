@@ -285,3 +285,15 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 - Generated scripts receive measured-voice runtime correction before rendering: one correction for Shorts and up to four for Long Form. Replacement scripts must preserve the scene count so the existing visual storyboard remains aligned; failed or worse replacements never discard the usable original narration.
 - Rust Studio's clipper page now describes transcript/vision ranking and native visual fallbacks accurately, enables the implemented pause-removal control, and no longer claims clip publishing is unavailable.
 
+
+
+## Runtime, media ranking and final parity cleanup — 2026-12-11
+
+- Dedicated story-payoff enforcement now mirrors Python's four-dimension check (payoff, specificity, pacing and curiosity) for story/Reddit/chat. It rewrites only the ending when those dimensions are weak and retains the candidate only when the combined dimensions improve, or tie without reducing the overall score.
+- Measured-voice runtime fitting is integrated before rendering for generated scripts: one Short correction or up to four Long Form corrections. It uses the selected per-job provider/model, rejects rewrites that change the scene count, preserves the existing visual storyboard, and keeps the prior usable narration if correction fails or worsens duration.
+- The renderer's scene timeline is scaled to the final measured narration duration plus the reserved closing/CTA beat, and the updated scene timings are persisted to the script.
+- Native clip-window duration and pixel-activity scoring now match Python's 32-second scoring window and exact feature weights.
+- Rust stock-media term matching now uses Python's stop-word set and inflection stemmer for forms such as octopuses/octopus, swimming/swim and cities/city.
+- MCP idea-planning schema now accepts the same 1–50 count range as the Python planner/Studio.
+- Doctor's remaining clip URL diagnostic is now included. Source-level comparisons also confirmed all Python Settings fields are represented in Rust configuration keys, all Python MCP tool names are present in the Rust catalogue, and the Rust Studio route set is a superset of the Python Studio routes.
+- Remaining substantive gaps are still the Python visual-library/artwork bridge (not yet a fully native Rust replacement), richer clip candidate metadata/batch semantics, exact per-provider media and publishing edge cases, some analytics/creative recommendation rules, less-common script/translation/localization cases, exact CLI output/flag behaviour, Studio payload-level/mobile parity, persistent in-memory local TTS model reuse, and final compile/build/runtime certification. No full Python-main parity or release readiness is claimed.
