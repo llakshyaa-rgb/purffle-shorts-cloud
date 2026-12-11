@@ -1047,7 +1047,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         }
         project.script=candidate;
         audio=corrected;
-        if let Ok(bytes)=serde_json::to_vec_pretty(&project.script){let _=tokio::fs::write(&project.script_path,bytes).await;}
+        if let Ok(bytes)=serde_json::to_vec_pretty(&project.script){let _=tokio::fs::write(Path::new(&project.script_path),bytes).await;}
         tracing::info!("Measured runtime correction {}: {:.1}s for {:.0}s target",attempt+1,audio.duration+0.6,target);
        }
       }
@@ -1068,7 +1068,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       if !full_background&&!scenes.is_empty(){
        let end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
-       let target_scene_total=audio.duration+if end_cta.trim().is_empty(){0.6}else{1.8};
+       let target_scene_total=audio.duration+(if end_cta.trim().is_empty(){0.6}else{1.8});
        let original_total=scenes.iter().map(|scene|scene.duration).sum::<f64>();
        if original_total.is_finite()&&original_total>0.0&&target_scene_total.is_finite()&&target_scene_total>0.0{
         let scale=target_scene_total/original_total;
