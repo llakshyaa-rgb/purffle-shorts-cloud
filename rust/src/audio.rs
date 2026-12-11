@@ -26,6 +26,7 @@ pub struct SpeechResult {
     pub voice: String,
     pub duration: f64,
     pub words: Vec<Word>,
+    pub timing: String,
 }
 
 
@@ -51,6 +52,21 @@ pub struct SpeechEngine {
     client: Client,
 }
 
+async fn detect_silences(path:&Path,duration:f64)->Vec<(f64,f64)>{
+ let output=Command::new("ffmpeg").args(["-hide_banner","-nostats","-loglevel","info","-i"]).arg(path)
+  .args(["-vn","-af","silencedetect=noise=-38dB:d=0.12","-f","null","-"])
+  .stdout(Stdio::null()).stderr(Stdio::piped()).output().await;
+ let Ok(output)=output else{return Vec::new();};if !output.status.success(){return Vec::new();}
+ let stderr=String::from_utf8_lossy(&output.stderr);let mut start=None;let mut silences=Vec::new();
+ for line in stderr.lines(){
+  if let Some(value)=line.split("silence_start:").nth(1).and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<f64>().ok()){start=Some(value.max(0.0));}
+  if let Some(value)=line.split("silence_end:").nth(1).and_then(|v|v.split_whitespace().next()).and_then(|v|v.parse::<f64>().ok()){
+   if let Some(begin)=start.take(){if value>begin{silences.push((begin,value));}}
+  }
+ }
+ if let Some(begin)=start{if duration>begin{silences.push((begin,duration));}}
+ silences
+}
 fn default_second_edge_voice(language:&str)->&'static str{
  match language.split('-').next().unwrap_or("en"){
   "en"=>"en-US-AvaMultilingualNeural","es"=>"es-MX-DaliaNeural","fr"=>"fr-FR-DeniseNeural","de"=>"de-DE-KatjaNeural",
@@ -84,14 +100,19 @@ impl SpeechEngine {
         let cache_dir=self.config.cache_dir.join("voice_cache");
         let cache_path=cache_dir.join(format!("{cache_key}.mp3"));
         let cache_words=cache_path.with_extension("words.json");
+        let cache_timing=cache_path.with_extension("timing");
         let output_words=path.with_extension("words.json");
+        let output_timing=path.with_extension("timing");
         if self.config.boolean("VOICE_CACHE") && fs::metadata(&cache_path).await.is_ok() {
             fs::copy(&cache_path,&path).await.context("could not restore cached narration")?;
             let duration=probe_duration(&path).await.unwrap_or_else(|_|estimate_duration(&req.text));
             let tokens=tokenize(&req.text,&language);
             let aligned=fs::read(&cache_words).await.ok().and_then(|raw|serde_json::from_slice::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
             let words=aligned.unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
-            return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words});
+            let timing=fs::read_to_string(&cache_timing).await.unwrap_or_else(|_|"estimated".into());
+            let _=fs::write(&output_words,serde_json::to_vec(&words).unwrap_or_default()).await;
+            let _=fs::write(&output_timing,&timing).await;
+            return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words,timing});
         }
         let aligned_words = match engine.as_str() {
             "openai" => { self.openai(&req.text, &voice, &path).await?; None },
@@ -117,17 +138,30 @@ impl SpeechEngine {
         let local_words = if provider_words.is_none() && engine != "silent" {
             align_audio_words(&path, &language, &req.text, &self.config).await
         } else { None };
-        let words = provider_words.or(local_words).unwrap_or_else(||estimate_timings(&tokens, duration, 0.02, 0.04));
+        let (words,timing)=if let Some(native)=provider_words{
+            (native,"native".to_owned())
+        }else if let Some(aligned)=local_words{
+            (aligned,"aligned".to_owned())
+        }else if engine=="silent"{
+            (estimate_timings(&tokens,duration,0.02,0.04),"estimated".to_owned())
+        }else{
+            let silences=detect_silences(&path,duration).await;
+            let (anchored,pinned)=crate::timing::anchored_timings(&tokens,duration,&silences);
+            if pinned>0{(anchored,"anchored".to_owned())}
+            else{(estimate_timings(&tokens,duration,0.02,0.04),"estimated".to_owned())}
+        };
         if self.config.boolean("VOICE_CACHE") {
             if let Ok(encoded)=serde_json::to_vec(&words) {
                 let tmp=output_words.with_extension("words.json.tmp");
                 if fs::write(&tmp,encoded).await.is_ok(){let _=fs::rename(&tmp,&output_words).await;}
+                let _=fs::write(&output_timing,&timing).await;
                 let cache_tmp=cache_words.with_extension("words.json.tmp");
                 if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
+                let _=fs::write(&cache_timing,&timing).await;
             }
             let _=prune_voice_cache(&cache_dir,500).await;
         }
-        Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words })
+        Ok(SpeechResult { audio_path:path.display().to_string(), engine, voice, duration, words, timing })
     }
 
 
