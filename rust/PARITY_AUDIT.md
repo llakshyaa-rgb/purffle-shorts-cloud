@@ -145,3 +145,6 @@ The following concrete additions are now committed on `rust-rewrite`:
 - Media downloads now stream chunks to a temporary file, enforce a 2 GiB safety ceiling, and atomically rename completed downloads instead of buffering the entire asset in memory.
 
 These are implementation increments, not a claim of complete Python parity. The character collection currently registers pending reference-generation records; it does not generate the character images itself. The procedural SVG library is a deterministic fallback, not a replacement for high-quality image-model generation. Remaining Python-specific creative direction, full clipper behaviour, visual asset generation/provider parity, analytics details, and end-to-end parity still require implementation.
+
+
+- `audio.rs` now retries transient OpenAI/ElevenLabs HTTP failures with bounded backoff, preserves ElevenLabs' timestamp-endpoint-to-audio-endpoint fallback, uses Python's OpenAI TTS model/voice defaults and model-specific request fields, and retries the same Edge voice once before the CLI fallback. This improves provider resilience but does not yet port Python's silence-anchored word timing, line trimming/timbre processing, full per-line parallelism policy, or cache metadata/timing labels.
