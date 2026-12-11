@@ -5,6 +5,8 @@ use reqwest::{Client,header::{HeaderMap,HeaderValue}};
 use serde_json::{json,Value};
 use tokio::io::{AsyncBufReadExt,AsyncWriteExt,BufReader};
 
+const PROTOCOL_VERSIONS:&[&str]=&["2025-06-18","2025-03-26","2024-11-05"];
+
 const TOOLS:&str=r#"[
  {"name":"make_short","description":"Generate and render a complete video. Publishing happens only when the caller explicitly sets upload=true.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"},"source":{"type":"string","enum":["niche","search","trending","wikipedia","reddit","rss","file","queue"]},"niche":{"type":"string"},"privacy":{"type":"string","enum":["public","unlisted","private"]},"publish_to":{"type":"array","items":{"type":"string","enum":["youtube","instagram","tiktok","facebook","x","threads","pinterest","linkedin","bluesky"]}},"publish_times":{"type":"array","items":{"type":"string","pattern":"^([01]?[0-9]|2[0-3]):[0-5][0-9]$"}},"style":{"type":"string"},"language":{"type":"string"},"duration_seconds":{"type":"integer","minimum":15,"maximum":900},"aspect":{"type":"string","enum":["9:16","16:9","1:1","4:5","2:3","3:2","3:4","21:9"]},"script":{"type":"object"},"music":{"type":"boolean"},"grade":{"type":"string"},"url":{"type":"string"},"from_file":{"type":"string"},"creative_brief":{"type":"string"},"offline_demo":{"type":"boolean"},"no_review":{"type":"boolean"},"tts":{"type":"string"},"voice":{"type":"string"},"voice_b":{"type":"string"},"caption_style":{"type":"string"},"caption_position":{"type":"string"},"caption_font":{"type":"string"},"caption_fontsize":{"type":"integer"},"caption_max_words":{"type":"integer","minimum":1,"maximum":12},"caption_uppercase":{"type":"boolean"},"caption_emphasis":{"type":"boolean"},"end_cta":{"type":"string"},"transition":{"type":"string"},"resolution":{"type":"string"},"fps":{"type":"integer"},"sound_effects":{"type":"boolean"},"no_emoji":{"type":"boolean"},"emoji":{"type":"boolean"},"upload":{"type":"boolean"},"ken_burns":{"type":"boolean"},"progress_bar":{"type":"boolean"},"hook_overlay":{"type":"boolean"},"watermark":{"type":"string"},"background_video":{"type":"string"},"background_layout":{"type":"string","enum":["full","split"]},"music_volume":{"type":"number","minimum":0,"maximum":1.5},"voice_volume":{"type":"number","minimum":0.1,"maximum":2},"sfx_volume":{"type":"number","minimum":0,"maximum":2},"crf":{"type":"integer","minimum":0,"maximum":35},"provider":{"type":"string"},"model":{"type":"string"},"visual_sources":{"type":"array","items":{"type":"string","enum":["local","cloudflare","pexels","pixabay","commons","wikimedia","openai","openai-images","pollinations","ai","dalle","gpt-image"]}},"encoder":{"type":"string","enum":["libx264","h264_nvenc","h264_videotoolbox","auto"]},"also_languages":{"type":"array","items":{"type":"string"}},"demo":{"type":"boolean"}},"required":[]} },
  {"name":"draft_script","description":"Draft a script without rendering a video.","inputSchema":{"type":"object","properties":{"topic":{"type":"string"},"style":{"type":"string"},"language":{"type":"string"},"duration_seconds":{"type":"integer"},"url":{"type":"string"},"from_file":{"type":"string"},"creative_brief":{"type":"string"}},"required":[]} },
@@ -54,6 +56,10 @@ mod tests{
   let names=tools.as_array().unwrap().iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>();
   for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","upload_pending","translate_video","make_next","stats","providers","voices","ideas","auth_status","get_video","delete_video","approve_video","schedule_video","cancel_job","list_assets","add_idea","delete_idea","clear_ideas","save_learning_notes","growth_report","doctor","effects","search_media","download_media","synthesize_audio","direct_visual_plan"]{assert!(names.contains(&required));}
  }
+ #[test]fn negotiates_supported_mcp_protocol_versions(){
+  assert!(PROTOCOL_VERSIONS.contains(&"2025-06-18"));
+  assert!(PROTOCOL_VERSIONS.contains(&"2024-11-05"));
+ }
  #[test]fn recognizes_the_rust_jobs_done_state(){
   assert!(is_terminal_job("done"));assert!(is_terminal_job("failed"));assert!(!is_terminal_job("running"));
  }
@@ -71,7 +77,8 @@ pub async fn serve(base_url:String,token:String)->Result<()> {
  while let Some(line)=lines.next_line().await? {
   if line.trim().is_empty(){continue;}
   let response=match serde_json::from_str::<Value>(&line){
-   Ok(msg)=>handle(&client,&base_url,&token,msg).await,
+   Ok(msg) if msg.is_object()=>handle(&client,&base_url,&token,msg).await,
+   Ok(_)=>Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request"}})),
    Err(_)=>Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}))
   };
   if let Some(value)=response {
@@ -87,11 +94,17 @@ async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
  let ok=|result:Value|json!({"jsonrpc":"2.0","id":id,"result":result});
  let err=|code:i64,message:String|json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}});
  match method{
-  "initialize"=>Some(ok(json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"purffle-shorts-rust","version":crate::VERSION},"instructions":"Generate, draft, clip and manage Purffle videos. Publishing is only performed when the caller explicitly requests upload=true or invokes an upload tool."}))),
+  "initialize"=>{
+   let asked=msg.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("");
+   let version=if PROTOCOL_VERSIONS.contains(&asked){asked}else{PROTOCOL_VERSIONS[0]};
+   Some(ok(json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"purffle-shorts-rust","version":crate::VERSION},"instructions":"Generate, draft, clip and manage Purffle videos. Publishing is only performed when the caller explicitly requests upload=true or invokes an upload tool."})))
+  },
   "ping"=>Some(ok(json!({}))),
   "tools/list"=>Some(ok(json!({"tools":tool_definitions()}))),
   "tools/call"=>{
    let params=&msg["params"];let name=params["name"].as_str().unwrap_or("");let args=params.get("arguments").cloned().unwrap_or_else(||json!({}));
+   let known=tool_definitions().as_array().is_some_and(|items|items.iter().any(|item|item["name"].as_str()==Some(name)));
+   if !known{return Some(err(-32602,format!("Unknown tool: {name}")));}
    match call_tool(client,base,token,name,args).await{
     Ok(value)=>Some(ok(json!({"content":[{"type":"text","text":value.to_string()}],"isError":false}))),
     Err(e)=>Some(ok(json!({"content":[{"type":"text","text":format!("Error: {e:#}")}],"isError":true})))
