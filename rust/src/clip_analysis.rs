@@ -30,6 +30,37 @@ fn parse_srt(raw:&str)->Vec<Segment>{
  }
  out
 }
+fn srt_time(seconds:f64)->String{
+ let millis=(seconds.max(0.0)*1000.0).round() as u64;
+ format!("{:02}:{:02}:{:02},{:03}",millis/3_600_000,(millis/60_000)%60,(millis/1000)%60,millis%1000)
+}
+fn clean_srt_text(value:&str)->String{
+ let mut out=String::new();let mut in_tag=false;
+ for ch in value.chars(){match ch{'<'=>in_tag=true,'>'=>in_tag=false,_ if !in_tag=>out.push(ch),_=>{}}}
+ out.replace("&amp;","&").replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").trim().to_owned()
+}
+/// Build a clip-local subtitle sidecar and retime cues through the same kept intervals
+/// used for audio/video jump cuts. Cues split across a cut are emitted as separate entries.
+pub fn clip_captions_srt(raw:&str,clip_start:f64,keep_ranges:&[(f64,f64)])->String{
+ let segments=parse_srt(raw);let mut cues=Vec::<(f64,f64,String)>::new();
+ let mut offsets=Vec::new();let mut clock=0.0;
+ for (a,b) in keep_ranges{offsets.push(clock);clock+=(b-a).max(0.0);}
+ for segment in segments{
+  let local_a=segment.start-clip_start;let local_b=segment.end-clip_start;
+  for (index,(a,b)) in keep_ranges.iter().enumerate(){
+   let from=local_a.max(*a);let to=local_b.min(*b);
+   if to-from<0.04{continue;}
+   let base=offsets[index];
+   cues.push((base+from-a,base+to-a,clean_srt_text(&segment.text)));
+  }
+ }
+ cues.sort_by(|a,b|a.0.total_cmp(&b.0));
+ let mut out=String::new();
+ for (index,(start,end,text)) in cues.into_iter().filter(|(_,_,text)|!text.is_empty()).enumerate(){
+  out.push_str(&format!("{}\\n{} --> {}\\n{}\\n\\n",index+1,srt_time(start),srt_time(end),text));
+ }
+ out
+}
 fn model_path(config:&EngineConfig)->Option<PathBuf>{
  let mut candidates=Vec::new();
  if let Ok(v)=std::env::var("WHISPER_MODEL_PATH"){candidates.push(PathBuf::from(v));}
