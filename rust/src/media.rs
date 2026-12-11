@@ -140,24 +140,26 @@ impl MediaClient {
         let mut out=Vec::new();
         let allow=if request.sources.is_empty(){vec!["commons".to_owned(),"pixabay".to_owned(),"pexels".to_owned()]}else{request.sources.iter().map(|v|v.to_ascii_lowercase()).collect()};
         if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&request,limit).await.unwrap_or_default());}
-        if allow.iter().any(|v|v=="pixabay"||v=="pixabay-photos"){
-            if let Some(key)=&self.pixabay{
+        if let Some(key)=&self.pixabay{
+            if allow.iter().any(|v|v=="pixabay"){
                 let mut found=self.pixabay_search(&request,key,limit).await.unwrap_or_default();
-                if found.is_empty()&&request.kind!="photo"&&allow.iter().any(|v|v=="pixabay"){
-                    let mut photos=request.clone();photos.kind="photo".into();
-                    found=self.pixabay_search(&photos,key,limit).await.unwrap_or_default();
-                }
+                if found.is_empty()&&request.kind!="photo"{let mut photos=request.clone();photos.kind="photo".into();found=self.pixabay_search(&photos,key,limit).await.unwrap_or_default();}
                 out.extend(found);
             }
+            if allow.iter().any(|v|v=="pixabay-photos"){
+                let mut photos=request.clone();photos.kind="photo".into();
+                out.extend(self.pixabay_search(&photos,key,limit).await.unwrap_or_default());
+            }
         }
-        if allow.iter().any(|v|v=="pexels"||v=="pexels-photos"){
-            if let Some(key)=&self.pexels{
+        if let Some(key)=&self.pexels{
+            if allow.iter().any(|v|v=="pexels"){
                 let mut found=self.pexels_search(&request,key,limit).await.unwrap_or_default();
-                if found.is_empty()&&request.kind!="photo"&&allow.iter().any(|v|v=="pexels"){
-                    let mut photos=request.clone();photos.kind="photo".into();
-                    found=self.pexels_search(&photos,key,limit).await.unwrap_or_default();
-                }
+                if found.is_empty()&&request.kind!="photo"{let mut photos=request.clone();photos.kind="photo".into();found=self.pexels_search(&photos,key,limit).await.unwrap_or_default();}
                 out.extend(found);
+            }
+            if allow.iter().any(|v|v=="pexels-photos"){
+                let mut photos=request.clone();photos.kind="photo".into();
+                out.extend(self.pexels_search(&photos,key,limit).await.unwrap_or_default());
             }
         }
         // Expand only when the exact query produced no candidates; retain its subject nouns.
