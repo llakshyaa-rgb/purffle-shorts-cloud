@@ -51,8 +51,8 @@ fn local_hour(row:&Value,timezone:&str)->Option<u32>{
 fn calibration(rows:&[Value],timezone:&str)->Value{
  let scored=rows.iter().filter(|r|!r["score"].is_null()&&!r["views"].is_null()).collect::<Vec<_>>();
  let retained=scored.iter().filter(|r|!r["average_view_percentage"].is_null()).collect::<Vec<_>>();
- let score_views=spearman(&scored.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|n(r,"views")).collect::<Vec<_>>());
- let score_retention=spearman(&retained.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&retained.iter().map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>());
+ let score_views=if scored.len()>=5{spearman(&scored.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|n(r,"views")).collect::<Vec<_>>())}else{None};
+ let score_retention=if retained.len()>=5{spearman(&retained.iter().map(|r|n(r,"score")).collect::<Vec<_>>(),&retained.iter().map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>())}else{None};
  let mut styles:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
  let mut topics:BTreeMap<String,Vec<&Value>>=BTreeMap::new();
  let mut hours:BTreeMap<u32,Vec<f64>>=BTreeMap::new();
