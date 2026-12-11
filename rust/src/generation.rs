@@ -435,7 +435,8 @@ impl GenerationEngine {
                     }
                 }
                 if offline{scene_sources.clear();}
-                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                let need_seconds=scene.duration.unwrap_or(4.0)+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
+                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if character_film&&scene_sources.is_empty(){
                     Err(anyhow::anyhow!("Character Film requires a configured AI image provider; stock footage and generic local artwork are not valid character substitutes"))
                 }else if offline{
@@ -468,7 +469,7 @@ impl GenerationEngine {
 
 
 
-    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>,reference:Option<&Path>)->Result<VisualAsset>{
+    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>,reference:Option<&Path>)->Result<VisualAsset>{
         let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
         let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
@@ -480,7 +481,7 @@ impl GenerationEngine {
             let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
             let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
             if prefer_stock{
-                match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
+                match self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
                     Err(stock_error)=>self.generate_image(prompt,scene).await
                         .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); FLUX image generation failed ({image_error:#})"))
@@ -488,7 +489,7 @@ impl GenerationEngine {
             }else{
                 match self.generate_image(prompt,scene).await{
                     Ok(asset)=>Ok(asset),
-                    Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
+                    Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await
                         .map_err(|stock_error|anyhow::anyhow!("FLUX image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
                 }
             }
@@ -497,7 +498,7 @@ impl GenerationEngine {
             let first=order.first().map(String::as_str).unwrap_or("");
             let stock_first=["pexels","pixabay","commons","wikimedia"].contains(&first);
             if stock_first{
-                match self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await{
+                match self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
                     Err(stock_error)=>{
                         self.generate_selected_ai(prompt,scene,&order,reference).await
@@ -507,7 +508,7 @@ impl GenerationEngine {
             }else{
                 match self.generate_selected_ai(prompt,scene,&order,reference).await{
                     Ok(asset)=>Ok(asset),
-                    Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,avoid,sources,used).await
+                    Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await
                         .map_err(|stock_error|anyhow::anyhow!("selected AI sources failed ({image_error:#}); stock fallback failed ({stock_error:#})")),
                     Err(error)=>Err(error),
                 }
@@ -694,7 +695,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             path:chosen.1.display().to_string(),cached:true,is_image,media_key:chosen.2,prompt:query.to_owned(),credit:String::new()})
     }
 
-    async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+    async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
         let stock_sources=sources.iter().filter_map(|v|match v.to_ascii_lowercase().as_str(){
@@ -712,7 +713,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let mut candidates=Vec::new();
         for kind in ["video","photo"]{
             for query in &queries{
-                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,need_seconds:0.0,prefer_4k:self.config.boolean("PREFER_4K"),sources:stock_sources.clone()}).await?;
+                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,need_seconds:need_seconds.max(0.0),prefer_4k:self.config.boolean("PREFER_4K"),sources:stock_sources.clone()}).await?;
                 for item in results.into_iter(){
                     let key=format!("{}:{}",item.source,item.id);
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
@@ -722,7 +723,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
                     let orientation_score=if shape==orientation{2.5}else{0.0};
                     let resolution=if item.width.min(item.height)>=1080{1.0}else{0.0};
                     let duration=item.duration.unwrap_or(0.0);
-                    let duration_score=if item.kind=="video"{if duration>=4.0{2.0}else if duration>=2.4{1.0}else{0.0}}else{0.0};
+                    let need=need_seconds.max(4.0);let duration_score=if item.kind=="video"{if duration>=need{2.0}else if duration>=need*0.6{1.0}else{0.0}}else{0.0};
                     let rank_score=2.0/(1.0+0.25*item.rank as f64);
                     let score=4.0*relevance+rank_score+orientation_score+resolution+duration_score;
                     let asset_kind=item.kind.clone();
