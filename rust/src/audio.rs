@@ -5,12 +5,55 @@ use anyhow::{Context, Result};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{path::{Path, PathBuf}, process::Stdio, time::Duration, sync::atomic::{AtomicUsize,Ordering}};
+use std::{path::{Path, PathBuf}, process::Stdio, time::Duration, sync::{Arc, atomic::{AtomicUsize,Ordering}}};
 use sha2::{Digest,Sha256};
-use tokio::{fs, process::Command};
+use tokio::{fs, io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::{Child, ChildStdin, ChildStdout, Command}, sync::Mutex};
 use crate::{config::EngineConfig, story::ScriptDocument, timing::{estimate_timings, tokenize, Word}};
 
 static VOICE_CACHE_WRITES:AtomicUsize=AtomicUsize::new(0);
+
+const LOCAL_TTS_WORKER: &str = r#"import sys,json,os,contextlib,traceback
+models={}
+def synth(req):
+    engine=req["engine"]; text=req["text"]; voice=req.get("voice") or ""; lang=req.get("language","en").split("-")[0].lower()
+    rate=req.get("rate","+8%"); out=req["output"]; cache=req["cache"]; model=req.get("model","")
+    speed=max(0.25, min(4.0, 1.0+float(rate.strip().rstrip("%"))/100.0))
+    if engine=="kokoro":
+        import numpy as np, wave
+        from kokoro import KPipeline
+        codes={"en":"a","es":"e","fr":"f","hi":"h","it":"i","pt":"p","ja":"j","zh":"z"}
+        defaults={"en":"am_michael","es":"em_alex","fr":"ff_siwis","hi":"hm_omega","it":"im_nicola","pt":"pm_alex","ja":"jm_kumo","zh":"zm_yunxi"}
+        key="kokoro:"+lang
+        pipe=models.get(key)
+        if pipe is None:
+            pipe=KPipeline(lang_code=codes.get(lang,"a")); models[key]=pipe
+        voice=voice or defaults.get(lang,"af_heart")
+        parts=[np.asarray(audio,dtype=np.float32) for _,_,audio in pipe(text,voice=voice,speed=speed)]
+        if not parts: raise RuntimeError("Kokoro returned no audio")
+        pcm=(np.clip(np.concatenate(parts),-1,1)*32767).astype("<i2")
+        with wave.open(out,"wb") as f:
+            f.setnchannels(1); f.setsampwidth(2); f.setframerate(24000); f.writeframes(pcm.tobytes())
+    elif engine=="coqui":
+        from TTS.api import TTS
+        model=model or "tts_models/en/ljspeech/vits"
+        key="coqui:"+model
+        tts=models.get(key)
+        if tts is None:
+            tts=TTS(model_name=model); models[key]=tts
+        kwargs={"text":text,"file_path":out}
+        if voice: kwargs["speaker"]=voice
+        tts.tts_to_file(**kwargs)
+    else: raise RuntimeError("unsupported local engine: "+engine)
+for raw in sys.stdin:
+    try:
+        req=json.loads(raw)
+        with contextlib.redirect_stdout(sys.stderr):
+            synth(req)
+        print(json.dumps({"ok":True}),flush=True)
+    except BaseException as exc:
+        print(json.dumps({"ok":False,"error":str(exc),"trace":traceback.format_exc()[-2000:]}),flush=True)
+"#;
+
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct SpeechRequest {
@@ -48,10 +91,19 @@ async fn send_retry(request: reqwest::RequestBuilder, label: &str) -> Result<req
     Err(last.unwrap_or_else(|| anyhow::anyhow!("{label} failed after retries")))
 }
 
+struct LocalTtsWorker {
+    child: Child,
+    input: ChildStdin,
+    output: tokio::io::Lines<BufReader<ChildStdout>>,
+}
+
 #[derive(Clone)]
 pub struct SpeechEngine {
     config: EngineConfig,
     client: Client,
+    // A single resident worker serializes local inference and keeps Kokoro/Coqui
+    // model objects alive across synthesis calls and cloned engine handles.
+    local_tts_worker: Arc<Mutex<Option<LocalTtsWorker>>>,
 }
 
 async fn detect_silences(path:&Path,duration:f64)->Vec<(f64,f64)>{
@@ -107,7 +159,7 @@ impl SpeechEngine {
     pub fn new(config: EngineConfig) -> Result<Self> {
         let client = Client::builder().connect_timeout(Duration::from_secs(12))
             .timeout(config.http_timeout()).pool_max_idle_per_host(8).build()?;
-        Ok(Self { config, client })
+        Ok(Self { config, client, local_tts_worker: Arc::new(Mutex::new(None)) })
     }
 
     pub async fn synthesize(&self, req: SpeechRequest, out_dir: &Path) -> Result<SpeechResult> {
@@ -232,48 +284,67 @@ impl SpeechEngine {
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
         let model_cache=self.config.cache_dir.join("models");
         fs::create_dir_all(&model_cache).await?;
-        let cache_path=model_cache.display().to_string();
-        let script=if engine=="kokoro" {
-            r#"import sys,os,numpy as np,wave
-engine,text,voice,language,rate,out,cache=sys.argv[1:]
-os.environ.setdefault("HF_HOME",cache+"/huggingface")
-os.environ.setdefault("TORCH_HOME",cache+"/torch")
-from kokoro import KPipeline
-codes={"en":"a","es":"e","fr":"f","hi":"h","it":"i","pt":"p","ja":"j","zh":"z"}
-lang=language.split("-")[0].lower()
-code=codes.get(lang,"a")
-defaults={"en":"am_michael","es":"em_alex","fr":"ff_siwis","hi":"hm_omega","it":"im_nicola","pt":"pm_alex","ja":"jm_kumo","zh":"zm_yunxi"}
-voice=voice or defaults.get(lang,"af_heart")
-speed=1.0+float(rate.replace("%","").replace("+",""))/100.0
-pipe=KPipeline(lang_code=code)
-parts=[np.asarray(audio,dtype=np.float32) for _,_,audio in pipe(text,voice=voice,speed=speed)]
-if not parts: raise RuntimeError("Kokoro returned no audio")
-pcm=(np.clip(np.concatenate(parts),-1,1)*32767).astype("<i2")
-with wave.open(out,"wb") as f:
- f.setnchannels(1);f.setsampwidth(2);f.setframerate(24000);f.writeframes(pcm.tobytes())
-"#
-        } else {
-            r#"import sys,os
-engine,text,voice,language,rate,model,out,cache=sys.argv[1:]
-os.environ.setdefault("TTS_HOME",cache+"/coqui")
-os.environ.setdefault("TORCH_HOME",cache+"/torch")
-from TTS.api import TTS
-model=model or "tts_models/en/ljspeech/vits"
-tts=TTS(model_name=model)
-tts.tts_to_file(text=text,file_path=out)
-"#
-        };
-        let wav_path=wav.display().to_string();
-        let args:Vec<String>=if engine=="kokoro"{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),wav_path,cache_path]}else{vec![engine.to_owned(),text.to_owned(),voice.to_owned(),language.to_owned(),rate.to_owned(),model.to_owned(),wav_path,cache_path]};
+        let request=json!({"engine":engine,"text":text,"voice":voice,"language":language,
+            "rate":rate,"model":model,"output":wav.display().to_string(),"cache":model_cache.display().to_string()});
+        let encoded=serde_json::to_string(&request)?;
+        let mut worker=self.local_tts_worker.lock().await;
         let mut last_error=String::new();
-        for executable in ["python3","python"] {
-            match Command::new(executable).arg("-c").arg(script).args(&args).output().await {
-                Ok(output) if output.status.success()=>{last_error.clear();break;},
-                Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(900).collect();break;},
-                Err(error)=>{last_error=format!("{executable}: {error}");}
+        for attempt in 0..2 {
+            let needs_spawn=match worker.as_mut(){
+                None=>true,
+                Some(existing)=>match existing.child.try_wait(){
+                    Ok(Some(status))=>{last_error=format!("local TTS worker exited ({status})");true},
+                    Ok(None)=>false,
+                    Err(error)=>{last_error=format!("could not inspect local TTS worker: {error}");true}
+                }
+            };
+            if needs_spawn {
+                *worker=None;
+                let script=LOCAL_TTS_WORKER;
+                let mut spawned=None;
+                for executable in ["python3","python"] {
+                    match Command::new(executable).arg("-u").arg("-c").arg(script)
+                        .env("HF_HOME",model_cache.join("huggingface"))
+                        .env("TORCH_HOME",model_cache.join("torch"))
+                        .env("TTS_HOME",model_cache.join("coqui"))
+                        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+                        .kill_on_drop(true).spawn() {
+                        Ok(mut child)=>{
+                            let input=child.stdin.take().context("local TTS worker stdin unavailable")?;
+                            let output=child.stdout.take().context("local TTS worker stdout unavailable")?;
+                            spawned=Some(LocalTtsWorker{child,input,output:BufReader::new(output).lines()});
+                            break;
+                        },
+                        Err(error)=>last_error=format!("{executable}: {error}")
+                    }
+                }
+                *worker=spawned;
+            }
+            let Some(active)=worker.as_mut() else{break;};
+            let operation=async {
+                active.input.write_all(encoded.as_bytes()).await?;
+                active.input.write_all(b"\n").await?;
+                active.input.flush().await?;
+                let line=tokio::time::timeout(Duration::from_secs(600),active.output.next_line())
+                    .await.context("local TTS worker timed out after 10 minutes")??
+                    .context("local TTS worker closed its response stream")?;
+                let response:serde_json::Value=serde_json::from_str(&line).context("local TTS worker returned invalid JSON")?;
+                anyhow::ensure!(response["ok"].as_bool()==Some(true),"{}",response["error"].as_str().unwrap_or("local TTS synthesis failed"));
+                Ok::<(),anyhow::Error>(())
+            }.await;
+            match operation {
+                Ok(())=>{last_error.clear();break;},
+                Err(error)=>{
+                    last_error=format!("{error:#}");
+                    if let Some(active)=worker.as_mut(){let _=active.child.kill().await;}
+                    *worker=None;
+                    if attempt==1{return Err(anyhow::anyhow!("persistent {engine} worker failed: {last_error}"));}
+                }
             }
         }
-        anyhow::ensure!(fs::metadata(&wav).await.is_ok(),"Could not run {engine} local TTS through Python. Install its Python package and model runtime. Details: {last_error}");
+        anyhow::ensure!(last_error.is_empty() && fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
+            "Could not synthesize with persistent {engine} worker. Install its Python package/model runtime. Details: {last_error}");
+        drop(worker);
         let status=Command::new("ffmpeg").args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
             .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg is required to encode local model speech")?;
         let _=fs::remove_file(wav).await;
@@ -674,9 +745,9 @@ async fn prune_voice_cache(directory:&Path,limit_mb:u64)->Result<()>{
 }
 
 fn voice_cache_key(text:&str,engine:&str,language:&str,voice:&str,model:&str,rate:&str,instructions:&str,align:&str)->String{
- let mut hash=Sha256::new();
- for value in [engine,voice,language,rate,model,instructions,align,text]{hash.update(value.as_bytes());hash.update([0x1f]);}
- hex::encode(hash.finalize())
+ let identity=[engine,voice,language,rate,model,instructions,align,text].join("\x1f");
+ let digest=hex::encode(Sha256::digest(identity.as_bytes()));
+ digest[..32].to_owned()
 }
 
 async fn save_response(response: reqwest::Response, path: &Path) -> Result<()> {
