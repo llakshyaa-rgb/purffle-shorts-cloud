@@ -143,10 +143,9 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
  let voice_path=Path::new(&request.audio_path);
  let mut args=vec!["-i".to_owned(),voice_path.to_string_lossy().into_owned()];
  let mut graph=Vec::<String>::new();
- graph.push(format!("[0:a]aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{}{ }apad=whole_dur={total:.3},atrim=0:{total:.3}[v0]",
+ graph.push(format!("[0:a]aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{}apad=whole_dur={total:.3},atrim=0:{total:.3}[v0]",
   request.voice_volume.clamp(0.1,2.0),
-  if voice_chain.is_empty(){String::new()}else{format!(",{voice_chain}")},
-  ""));
+  if voice_chain.is_empty(){String::new()}else{format!(",{voice_chain}")}));
  let mut beds=Vec::<String>::new();let mut input=1usize;
  if let Some(music)=request.music_path.as_ref().filter(|p|request.music_volume>0.0&&Path::new(p).is_file()){
   args.extend(["-stream_loop".into(),"-1".into(),"-i".into(),music.clone()]);
