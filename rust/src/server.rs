@@ -1216,9 +1216,12 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   // Providers occasionally wrap otherwise valid JSON in commentary. Accept the
   // complete object when present, but never attempt to salvage partial/malformed JSON.
   let parsed=serde_json::from_str::<Value>(cleaned).or_else(|_|{
-   let start=cleaned.find('{')?;let end=cleaned.rfind('}')?;
-   if end<start{return Err(serde_json::Error::io(std::io::Error::new(std::io::ErrorKind::InvalidData,"no complete JSON object")));}
-   serde_json::from_str::<Value>(&cleaned[start..=end])
+   if let Some(start)=cleaned.find('{'){
+    if let Some(end)=cleaned.rfind('}'){
+     if end>=start{return serde_json::from_str::<Value>(&cleaned[start..=end]);}
+    }
+   }
+   serde_json::from_str::<Value>("")
   });
   let data=match parsed{Ok(v)=>v,Err(e)=>{jobs.fail(id,format!("Planner returned invalid JSON: {e}"));return;}};
   let candidates=match data.get("ideas").and_then(Value::as_array){Some(v)=>v,None=>{jobs.fail(id,"Planner response did not contain an ideas array".into());return;}};
