@@ -161,3 +161,6 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 
 - The clipper now reads the source/Whisper SRT transcript, retimes subtitle cues through the exact kept intervals used by silence-based jump cuts, burns those captions into all crop/render branches, and stores a matching `captions.srt` sidecar in each clip's library folder. Caption timing follows the continuous post-cut audio/video clock rather than the original source timeline.
+
+
+- The clipper now also reuses the configured word aligner for source-video transcription when an already-available local Whisper model or explicitly configured OpenAI alignment is available. It applies Python's word-level filler/pause edit decision list on frame boundaries, and falls back to FFmpeg silence detection when word alignment is unavailable. The resulting edit list drives both audio/video cuts and subtitle retiming.
