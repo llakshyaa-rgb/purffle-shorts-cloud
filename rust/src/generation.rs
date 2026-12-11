@@ -697,8 +697,8 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
         let stock_sources=sources.iter().filter_map(|v|match v.to_ascii_lowercase().as_str(){
-            "pexels"|"pexels-photos"=>Some("pexels".to_owned()),
-            "pixabay"|"pixabay-photos"=>Some("pixabay".to_owned()),
+            "pexels"=>Some("pexels".to_owned()),"pexels-photos"=>Some("pexels-photos".to_owned()),
+            "pixabay"=>Some("pixabay".to_owned()),"pixabay-photos"=>Some("pixabay-photos".to_owned()),
             "commons"|"wikimedia"=>Some("commons".to_owned()),_=>None
         }).collect::<Vec<_>>();
         let mut queries=Vec::new();
