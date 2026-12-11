@@ -133,10 +133,11 @@ pub fn anchored_timings(tokens:&[String],duration:f64,silences:&[(f64,f64)])->(V
   let lo=(pair[0].0+1).max(0) as usize;let hi=(pair[1].0+1).max(0) as usize;
   if hi<=lo{continue;}
   let part=&tokens[lo..hi];
-  let bare=part.iter().map(|token|{
-   let trimmed=token.trim_end_matches(|ch:char|SENTENCE_MARKS.contains(ch)||CLAUSE_MARKS.contains(ch));
-   if trimmed.is_empty(){token.clone()}else{trimmed.to_owned()}
-  }).collect::<Vec<_>>();
+  let mut bare=part.to_vec();
+  if let Some(last)=bare.last_mut(){
+   let trimmed=last.trim_end_matches(|ch:char|SENTENCE_MARKS.contains(ch)||CLAUSE_MARKS.contains(ch));
+   if !trimmed.is_empty(){*last=trimmed.to_owned();}
+  }
   let estimated=estimate_timings(&bare,(pair[1].1-pair[0].2).max(0.05),0.0,0.0);
   for (token,mut word) in part.iter().zip(estimated){
    word.text=token.clone();word.start=round3(pair[0].2+word.start);word.end=round3(pair[0].2+word.end);
