@@ -1921,6 +1921,11 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let character_asset_dir=Path::new(config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
     let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
     let jobs=JobRegistry::with_history(config.worker_limit,history.clone());
+    let heartbeat_jobs=jobs.clone();
+    tokio::spawn(async move{
+     let mut ticker=tokio::time::interval(std::time::Duration::from_secs(15));
+     loop{ticker.tick().await;heartbeat_jobs.heartbeat();}
+    });
     let state=AppState{config,generation,speech,media,history,jobs};
     start_publish_scheduler(state.clone());
     let app=Router::new()
