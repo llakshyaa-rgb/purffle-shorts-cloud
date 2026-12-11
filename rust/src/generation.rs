@@ -49,6 +49,7 @@ pub struct VisualAsset {
     #[serde(default)] pub is_image: bool,
     #[serde(default)] pub media_key: String,
     pub prompt: String,
+    #[serde(default)] pub credit: String,
 }
 
 fn strip_metadata_emoji(value:&str)->String{
@@ -550,7 +551,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
                     let value:Value=serde_json::from_slice(&output.stdout).context("local asset library returned invalid JSON")?;
                     let path=PathBuf::from(value["path"].as_str().context("local asset path missing")?);
                     anyhow::ensure!(path.extension().and_then(|v|v.to_str())==Some("png")&&path.is_file(),"local asset library did not create a PNG");
-                    return Ok(VisualAsset{scene,model:format!("local:{mode}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+                    return Ok(VisualAsset{scene,model:format!("local:{mode}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
                 }
                 Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(400).collect();break;}
                 Err(error)=>last_error=error.to_string(),
@@ -584,7 +585,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
             }
             tokio::fs::write(&path,bytes).await?;
         }
-        Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+        Ok(VisualAsset{scene,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
 fn stock_stem(word:&str)->String{
@@ -690,7 +691,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let ext=chosen.1.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
         let is_image=["jpg","jpeg","png","webp"].contains(&ext.as_str());
         Ok(VisualAsset{scene,model:if is_image{"local-media:image"}else{"local-media:video"}.into(),
-            path:chosen.1.display().to_string(),cached:true,is_image,media_key:chosen.2,prompt:query.to_owned()})
+            path:chosen.1.display().to_string(),cached:true,is_image,media_key:chosen.2,prompt:query.to_owned(),credit:String::new()})
     }
 
     async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
@@ -739,7 +740,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             .with_context(||format!("could not download {} media from {}",kind,item.source))?;
         used.insert(key.clone());
         Ok(VisualAsset{scene,model:format!("{}:{kind}",item.source),path:path.display().to_string(),cached:false,
-            is_image:kind=="photo",media_key:key,prompt:prompt.to_owned()})
+            is_image:kind=="photo",media_key:key,prompt:prompt.to_owned(),credit:item.attribution.clone()})
     }
 
     async fn generate_openai_image(&self,prompt:&str,scene:usize,reference:Option<&Path>)->Result<VisualAsset>{
@@ -754,7 +755,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let ref_key=reference_hash.as_deref().unwrap_or("");
         let cache_key=ContentCache::key(&[b"openai-image",model.as_bytes(),prompt.as_bytes(),size.as_bytes(),ref_key.as_bytes()]);
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
-            return Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+            return Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
         }
         let response=if let Some(bytes)=reference_bytes{
             let filename=reference.and_then(|p|p.file_name()).and_then(|n|n.to_str()).unwrap_or("reference.png");
@@ -780,7 +781,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         anyhow::ensure!(!bytes.is_empty(),"OpenAI returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height,"reference_image":reference.map(|p|p.display().to_string())}))).await;
-        Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+        Ok(VisualAsset{scene,model:format!("openai:{model}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
     async fn generate_pollinations_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
@@ -794,7 +795,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let url=format!("https://image.pollinations.ai/prompt/{}?width={w}&height={h}&nologo=true&model=flux&seed={seed}",percent_encode(&prompt.chars().take(900).collect::<String>()));
         let cache_key=ContentCache::key(&[b"pollinations",prompt.as_bytes(),w.to_string().as_bytes(),h.to_string().as_bytes()]);
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
-            return Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+            return Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
         }
         let request=self.http.get(url).bearer_auth(key);
         let response=request.timeout(Duration::from_secs(180)).send().await.context("Pollinations image request failed")?;
@@ -803,7 +804,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         anyhow::ensure!(!bytes.is_empty(),"Pollinations returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":"pollinations:flux","prompt":prompt,"width":w,"height":h}))).await;
-        Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+        Ok(VisualAsset{scene,model:"pollinations:flux".into(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
     async fn generate_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
@@ -843,7 +844,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         if let Some(path)=self.cache.get(&key,"png").await?{
             let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
             let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-            return Ok(VisualAsset{scene,model:model.to_owned(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned()});
+            return Ok(VisualAsset{scene,model:model.to_owned(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
         }
         let url=format!("https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}");
         let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
@@ -865,7 +866,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let path=self.cache.put_bytes(&key,"png",&image_bytes).await?;
         let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
-        Ok(VisualAsset{scene,model:model.to_owned(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned()})
+        Ok(VisualAsset{scene,model:model.to_owned(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
 }
