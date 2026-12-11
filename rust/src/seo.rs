@@ -7,7 +7,7 @@ fn off_topic()-> &'static Regex {
 }
 fn sensitive()-> &'static Regex {
  static R:OnceLock<Regex>=OnceLock::new();
- R.get_or_init(||Regex::new(r"(?i)\\b(dies|died|dead|death|killed|kills|murder\\w*|shooting|shot|crash\\w*|funeral|obituary|suicide|attack\\w*|wars?|bomb\\w*|hostage|victims?|arrested|charged|rape|abuse|massacre|genocide|terror\\w*|assassinat\\w*|coup|elect\\w*|ballot|campaign|president|prime minister|parliament)\\b").unwrap())
+ R.get_or_init(||Regex::new(r"(?i)\b(dies|died|dead|death|killed|kills|murder\w*|shooting|shot|crash\w*|funeral|obituary|suicide|attack\w*|wars?|bomb\w*|hostage|victims?|arrested|charged|rape|abuse|massacre|genocide|terror\w*|assassinat\w*|coup|elect\w*|ballot|campaign|president|prime minister|parliament)\b").unwrap())
 }
 fn adult()-> &'static Regex {
  static R:OnceLock<Regex>=OnceLock::new();
