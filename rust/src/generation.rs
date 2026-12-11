@@ -423,13 +423,28 @@ impl GenerationEngine {
                     }
                     if sheet_path.is_file(){reference_image=Some(sheet_path);}
                 }
-                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,visual_sources,&mut used_media_in_job,reference_image.as_deref());
+                let character_film=script.style.eq_ignore_ascii_case("fantasy");
+                let mut scene_sources=visual_sources.to_vec();
+                if character_film{
+                    scene_sources.retain(|v|["openai","openai-images","ai","dalle","gpt-image","pollinations","cloudflare"].contains(&v.to_ascii_lowercase().as_str()));
+                    if scene_sources.is_empty()&&visual_sources.is_empty()
+                        &&self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())
+                        &&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()){
+                        scene_sources.push("cloudflare".into());
+                    }
+                }
+                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if offline{
                     self.generate_offline_visual(prompt,index+1).await
+                }else if character_film&&scene_sources.is_empty(){
+                    Err(anyhow::anyhow!("Character Film requires a configured AI image provider; stock footage and generic local artwork are not valid character substitutes"))
                 }else if local_assets&&local_first{
                     match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
                 }else if local_assets&&local_requested{
+                    match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
+                        .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
+                }else if local_assets&&!character_film{
                     match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
                         .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
                 }else{remote().await}
