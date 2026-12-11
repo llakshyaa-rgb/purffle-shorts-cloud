@@ -200,7 +200,7 @@ async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result
 }
 async fn channel(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.all_videos().unwrap_or_default();
-    let report=crate::analytics::report(&rows);
+    let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
     let mut videos=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).cloned().collect::<Vec<_>>();
     videos.sort_by(|a,b|b.get("views").and_then(Value::as_i64).unwrap_or(0).cmp(&a.get("views").and_then(Value::as_i64).unwrap_or(0)));
     let by_style=report.get("styles").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().map(|v|json!({
@@ -216,7 +216,7 @@ async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(Statu
  let updated=youtube::sync_stats(&state.config,&state.history).await.map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("YouTube stats refresh failed: {e:#}")}))))?;
  let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);
  let rows=state.history.all_videos().unwrap_or_default();
- let mut report=crate::analytics::report(&rows);
+ let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
  let timestamp=chrono::Utc::now().to_rfc3339();
  if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!([]));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
  report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
@@ -406,13 +406,13 @@ async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(Statu
 }
 async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  match youtube::sync_stats(&state.config,&state.history).await{
-  Ok(updated)=>{let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);let rows=state.history.all_videos().unwrap_or_default();let report=crate::analytics::report(&rows);Ok(Json(json!({"updated":updated,"retention_updated":retention,"report":report})))},
+  Ok(updated)=>{let retention=youtube::sync_retention(&state.config,&state.history).await.unwrap_or(0);let rows=state.history.all_videos().unwrap_or_default();let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));Ok(Json(json!({"updated":updated,"retention_updated":retention,"report":report})))},
   Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))
  }
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.all_videos().unwrap_or_default();
-    let mut report=crate::analytics::report(&rows);
+    let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
     report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
     Json(report)
 }
