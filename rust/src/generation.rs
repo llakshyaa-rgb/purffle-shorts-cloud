@@ -433,11 +433,12 @@ impl GenerationEngine {
                         scene_sources.push("cloudflare".into());
                     }
                 }
+                if offline{scene_sources.clear();}
                 let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
-                let visual=if offline{
-                    self.generate_offline_visual(prompt,index+1).await
-                }else if character_film&&scene_sources.is_empty(){
+                let visual=if character_film&&scene_sources.is_empty(){
                     Err(anyhow::anyhow!("Character Film requires a configured AI image provider; stock footage and generic local artwork are not valid character substitutes"))
+                }else if offline{
+                    self.generate_offline_visual(prompt,index+1).await
                 }else if local_assets&&local_first{
                     match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
