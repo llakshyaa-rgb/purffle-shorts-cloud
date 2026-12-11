@@ -216,6 +216,49 @@ impl GenerationEngine {
                     }
                 }
             }
+            if ["story","reddit","chat"].contains(&script.style.as_str()) {
+                let dimensions=["payoff","specificity","pacing","curiosity"];
+                let weak=dimensions.iter().any(|key|best_rubric.get(*key).and_then(Value::as_u64).unwrap_or(5)<7);
+                if weak {
+                    let forced=crate::script_doctor::lint(&script,seconds).into_iter().map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n");
+                    let system="You are a dedicated story-payoff editor. Return ONLY JSON {rewrite:{title,topic,style,language,description,hashtags,tags,scenes}}. Rewrite only when necessary. Strengthen the final two scenes so the reveal answers a question raised by the opening and shows a concrete consequence. Do not end on a new unexplained mystery. Preserve the existing premise, characters, factual boundaries, natural voice and complete story. Do not pad or change the requested format.";
+                    let messages=[
+                        ChatMessage{role:"system".into(),content:system.into()},
+                        ChatMessage{role:"user".into(),content:format!("Style: {}. Runtime target: {} seconds. Current rubric: {}. Advisory lint:\n{}\nCurrent script:\n{}",script.style,seconds,best_rubric,forced,serde_json::to_string(&script)?)}
+                    ];
+                    match self.llm.complete_with_fallback(&provider_config,&provider,&messages,0.25,5000).await {
+                        Ok(raw)=>{
+                            let cleaned=strip_fence(&raw);
+                            if let Ok(value)=serde_json::from_str::<Value>(&cleaned){
+                                if value.get("rewrite").is_some_and(|v|v.is_object()){
+                                    if let Ok(mut candidate)=ScriptDocument::from_json(&value["rewrite"].to_string()){
+                                        if candidate.normalize(&request.prompt,style,language,seconds).is_ok(){
+                                            let spoken=candidate.narration_text();
+                                            let count=if ["ja","zh","ko","th"].contains(&language.split('-').next().unwrap_or("en")){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
+                                            let target=(seconds as f64*if ["ja","zh","ko","th"].contains(&language.split('-').next().unwrap_or("en")){3.0}else{3.8}).round() as usize;
+                                            if target>0&&(count as f64)>=target as f64*0.75&&(count as f64)<=target as f64*1.25{
+                                                match self.grade_script(&provider_config,&provider,&candidate,seconds).await{
+                                                    Ok((score,rubric,issues))=>{
+                                                        let old_total=dimensions.iter().map(|key|best_rubric.get(*key).and_then(Value::as_u64).unwrap_or(5)).sum::<u64>();
+                                                        let new_total=dimensions.iter().map(|key|rubric.get(*key).and_then(Value::as_u64).unwrap_or(5)).sum::<u64>();
+                                                        if new_total>old_total||(new_total==old_total&&score>=best_score.unwrap_or(0)){
+                                                            candidate.score=Some(score as u32);
+                                                            candidate.rubric=rubric.as_object().cloned().unwrap_or_default();
+                                                            script=candidate;best_score=Some(score);best_rubric=rubric;feedback=issues;rewrite_kept=true;
+                                                        }
+                                                    }
+                                                    Err(error)=>tracing::warn!("Dedicated story payoff grading skipped: {error:#}")
+                                                }
+                                            }else{tracing::info!("Story payoff rewrite ignored: {count} spoken units outside the runtime window");}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Err(error)=>tracing::warn!("Dedicated story payoff check skipped: {error:#}")
+                    }
+                }
+            }
             if let Some(score)=best_score{script.score=Some(score);}
             if let Some(rubric)=best_rubric.as_object(){script.rubric=rubric.clone();}
             script.review=feedback.clone();
