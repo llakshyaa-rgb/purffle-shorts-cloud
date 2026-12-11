@@ -35,7 +35,7 @@ fn stem_media_word(word:&str)->String{
  if w.len()>3&&w.ends_with('e'){w.pop();}
  w
 }
-fn media_terms(text:&str)->std::collections::HashSet<String>{
+pub(crate) fn media_terms(text:&str)->std::collections::HashSet<String>{
  const STOP:&[&str]=&["the","a","an","of","and","in","on","with","for","to","at","by","from","closeup","how","what","why","when","where","who","show","explain","describe","tell","make","create","communicate","communicates","communicating","communicated"];
  text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>1&&!STOP.contains(w))
   .map(stem_media_word).map(|w|match w.as_str(){"people"=>"person".into(),"men"|"women"=>"person".into(),"children"=>"child".into(),_=>w}).collect()
