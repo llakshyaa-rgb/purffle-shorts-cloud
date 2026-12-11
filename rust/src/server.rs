@@ -375,7 +375,7 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
    jobs.finish(job,json!({"video_id":video_id,"status":"queued","youtube_error":reason,"retry":"after YouTube quota reset"}));
    return;
   }
-  let networks=crosspost::publish(&upload_config,&upload_row).await;
+  let networks=crosspost::publish(&upload_config,&upload_row,&token).await;
   if let Some(ytid)=youtube_id.as_ref(){
    let mut fields=serde_json::Map::new();fields.insert("youtube_id".into(),json!(ytid));fields.insert("uploaded_at".into(),json!(chrono::Utc::now().to_rfc3339()));
    fields.insert("status".into(),json!(if upload_row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"}));
