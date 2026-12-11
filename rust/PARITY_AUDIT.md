@@ -213,7 +213,7 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 ## Additional implementation pass — 2026-12-11 (continued)
 
-- Added an optional multimodal storyboard path to the Rust clipper. It samples up to twelve low-resolution frames, sends them with the transcript to an image-capable OpenAI-compatible or Anthropic provider, validates the returned clip windows, snaps to complete transcript sentences, and rejects out-of-bounds or overlapping selections. Provider/model vision incompatibility is non-fatal: the existing transcript and native-pixel paths remain the fallback. This is now an actual image-input path, not just a prompt claiming visual analysis.
+- Added an optional multimodal storyboard path to the Rust clipper. It samples up to twelve low-resolution frames, sends them with the transcript to an image-capable OpenAI-compatible or Anthropic provider, validates returned clip windows, snaps to complete transcript sentences, and rejects out-of-bounds or overlapping selections. It also supports visual-only sources when no transcript model is installed. Provider/model vision incompatibility is non-fatal: transcript and native-pixel paths remain the fallback. This is an actual image-input path, not a prompt-only claim.
 - Expanded the analytics report with Python-style calibration: score-versus-views and score-versus-average-view correlations, score calibration verdict, per-style median views/engagement/average-view percentage, repeated-topic medians, and timezone-aware publish-hour medians. Studio growth/channel endpoints now pass the configured TIMEZONE into the report.
 - Added focused regression coverage for the calibration dimensions. No compile or runtime certification is implied.
 
