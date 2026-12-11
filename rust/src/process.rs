@@ -110,9 +110,8 @@ where I:IntoIterator<Item=S>,S:AsRef<OsStr>{
         let stderr=child.stderr.take().context("child stderr unavailable")?;
         if watch {
             let mut lines=BufReader::new(stdout).lines();
-            let stderr_task=tokio::spawn(async move{tokio::io::AsyncReadExt::read_to_end(&mut BufReader::new(stderr),&mut Vec::new()).await.ok();});
             let mut captured=Vec::new();
-            let mut stderr_reader=tokio::spawn(async move{
+            let stderr_reader=tokio::spawn(async move{
                 let mut reader=BufReader::new(stderr);let mut bytes=Vec::new();
                 let _=tokio::io::AsyncReadExt::read_to_end(&mut reader,&mut bytes).await;bytes
             });
@@ -128,7 +127,6 @@ where I:IntoIterator<Item=S>,S:AsRef<OsStr>{
             }
             let status=child.wait().await?;
             let stderr=stderr_reader.await.unwrap_or_default();
-            let _=stderr_task.await;
             Ok::<_,anyhow::Error>((status,captured,stderr))
         }else{
             let mut stdout_reader=BufReader::new(stdout);let mut out=Vec::new();
