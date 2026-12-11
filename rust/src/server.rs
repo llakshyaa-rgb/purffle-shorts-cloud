@@ -89,7 +89,7 @@ async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
 async fn info(State(state):State<AppState>)->Json<Value>{
     let youtube_connected=youtube::status(&state.config).await.connected;
     let relay_connected=state.config.string("UPLOAD_POST_API_KEY").is_some_and(|v|!v.trim().is_empty())&&state.config.string("UPLOAD_POST_USER").is_some_and(|v|!v.trim().is_empty());
-    let rows=state.history.recent(5000).unwrap_or_default();
+    let rows=state.history.all_videos().unwrap_or_default();
     let by_status=state.history.stats().unwrap_or_default();
     let pending_ideas=state.history.ideas("pending",10000).map(|v|v.len()).unwrap_or(0);
     let uploaded=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).count();
