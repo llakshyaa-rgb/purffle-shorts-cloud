@@ -584,6 +584,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
   .context("failed to start FFmpeg; install FFmpeg with libx264 and AAC support")?;
  if !result.status.success(){let _=tokio::fs::remove_file(&temp).await;anyhow::bail!("FFmpeg render failed: {}",String::from_utf8_lossy(&result.stderr).chars().rev().take(2400).collect::<String>().chars().rev().collect::<String>());}
  tokio::fs::rename(&temp,&output).await.context("could not finalize rendered video")?;
+ let _=tokio::fs::remove_dir_all(&audio_work).await;
  let bytes=tokio::fs::metadata(&output).await?.len();
  Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes,background_path:background.as_ref().map(|p|p.display().to_string())})
 }
