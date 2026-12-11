@@ -64,7 +64,7 @@ impl ScriptDocument {
         self.title=self.title.split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
-        self.hook_text=self.hook_text.chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        self.hook_text=self.hook_text.chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
         if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(8).collect::<Vec<_>>().join(" ");}
         self.description=self.description.trim().to_owned();
         self.category=self.category.to_ascii_lowercase();
@@ -72,6 +72,7 @@ impl ScriptDocument {
         let mut cast=Vec::new();let mut cast_seen=std::collections::HashSet::new();
         for name in self.cast.drain(..){let name=name.split_whitespace().collect::<Vec<_>>().join(" ");if !name.is_empty()&&cast_seen.insert(name.to_lowercase()){cast.push(name.chars().take(48).collect());}}
         self.cast=cast;
+        if let Some(score)=self.score.as_mut(){*score=(*score).min(100);}
         let mut clean=Vec::new();
         for mut scene in self.scenes.drain(..){
             scene.narration=scene.narration.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -140,10 +141,11 @@ impl ScriptDocument {
         if self.style!="longform"{hashtags.push("#shorts".to_owned());seen_hash.insert("#shorts".to_owned());}
         for tag in self.hashtags.drain(..){
             let word=tag.trim().trim_start_matches('#').chars().filter(|ch|ch.is_alphanumeric()||*ch=='_').collect::<String>();
+            if self.style=="longform"&&word.eq_ignore_ascii_case("shorts"){continue;}
             if !word.is_empty()&&seen_hash.insert(format!("#{}",word.to_lowercase())){hashtags.push(format!("#{word}"));}
             if hashtags.len()>=6{break;}
         }
-        if hashtags.len()<6{
+        if self.style!="longform"&&hashtags.len()<6{
             for word in self.topic.split_whitespace().filter(|w|w.chars().count()>=4&&!["with","from","that","this","about","your","have","what","when"].contains(&w.to_ascii_lowercase().as_str())){
                 let tag=format!("#{}",word.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>());
                 if tag.len()>1&&seen_hash.insert(tag.to_lowercase()){hashtags.push(tag);}
