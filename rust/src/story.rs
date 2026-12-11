@@ -136,9 +136,14 @@ impl ScriptDocument {
     /// Apply the core Python normalize() contract without rejecting merely imperfect editorial output.
     pub fn normalize(&mut self,subject:&str,style:&str,language:&str,target_seconds:u32)->Result<()>{
         if self.topic.trim().is_empty(){self.topic=subject.trim().to_owned();}
-        // Requested format and language are authoritative; never let a model response
-        // silently turn Hybrid into Character Film or Long Form into a Short.
-        self.style=style.to_owned();
+        // An explicit requested format is authoritative. In auto mode, retain the
+        // model-selected style from the prompt, but reject unknown labels.
+        if style.eq_ignore_ascii_case("auto"){
+            let candidate=self.style.trim().to_ascii_lowercase();
+            self.style=if matches!(candidate.as_str(),"hybrid"|"story"|"fantasy"|"character_film"|"longform"|"mystery"|"adventure"|"comedy"|"dialogue"|"chat"|"reddit"|"gaming"|"facts"|"explainer"|"quiz"|"myth"|"listicle"|"motivational"|"news"|"whatif"){
+                candidate
+            }else{"story".into()};
+        }else{self.style=style.to_owned();}
         self.language=language.to_owned();
         self.title=strip_emoji_text(&self.title).split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
