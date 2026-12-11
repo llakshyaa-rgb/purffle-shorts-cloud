@@ -740,6 +740,7 @@ pub async fn trim_trailing_voice_silence(speech:&mut SpeechResult,work:&Path){
  if end<speech.duration-0.12||speech.duration-start<0.35{return;}
  let cut=(start+0.10).clamp(0.0,speech.duration);
  if cut>=speech.duration-0.20{return;}
+ if fs::create_dir_all(work).await.is_err(){return;}
  let output=work.join("voice-trimmed.wav");
  let Ok(ffmpeg)=crate::process::ffmpeg_bin()else{return;};
  let result=Command::new(ffmpeg).args(["-y","-i",&speech.audio_path,"-af",&format!("atrim=end={cut:.3},asetpts=PTS-STARTPTS"),"-c:a","pcm_s16le"]).arg(&output)
