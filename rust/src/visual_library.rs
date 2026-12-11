@@ -3,33 +3,41 @@ use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub struct VisualSpec{pub query:String,pub prompt:String,pub style:String,pub width:u32,pub height:u32,pub seed:u64}
+pub struct VisualSpec{pub query:String,pub prompt:String,pub style:String,#[serde(default)]pub mode:String,#[serde(default)]pub style_key:String,#[serde(default)]pub variation:u32,pub width:u32,pub height:u32,pub seed:u64}
 fn words(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_owned).collect()}
 pub fn visual_type(query:&str,prompt:&str)-> &'static str{
- let t=format!("{} {}",query.to_lowercase(),prompt.to_lowercase());
- if ["diagram","flowchart","how it works","how does","how the","mechanism","process","step by step","steps of","cause and effect","timeline","water cycle","cross section","cross-section","floor plan","map of","map route","orbit","food chain","life cycle","network","system architecture","anatomy","structure of","inside the engine","explained"].iter().any(|w|t.contains(w)){"diagram"}
- else if ["person","character","scientist","detective","explorer","human","face","body","animal"].iter().any(|w|t.contains(w)){"character"}
- else if ["symbol","logo","icon","object","artifact","map","planet","brain","heart","cell"].iter().any(|w|t.contains(w)){"symbol"}
- else{"illustration"}
+ let t=format!("{} {}",query,prompt).to_lowercase().replace('_'," ");
+ let diagram=["diagram","flowchart","how it works","how does","how the","mechanism","process","step by step","steps of","cause and effect","timeline","water cycle","cross section","cross-section","floor plan","map of","map route","orbit","food chain","life cycle","network","system architecture","anatomy","structure of","inside the engine","explained"].iter().any(|p|t.contains(p));
+ let horror=["horror","haunted","ghost","shadow","dark","night","creepy","scary","door","wardrobe","basement","monster","mystery","secret","whisper","knock","boy","girl","room","discovered","behind","missing","vanished","disappear","stranger","haunting","eerie","attic","corridor"].iter().any(|w|words(&t).iter().any(|v|v==w));
+ let explicit=["diagram","flowchart","how it works","step by step","cause and effect","anatomy","timeline"].iter().any(|p|t.contains(p));
+ if diagram && !(horror && !explicit){"diagram"}else{"illustration"}
 }
 pub fn character_kind(text:&str)-> &'static str{
- let w=words(text);if w.iter().any(|x|["detective","investigator","sleuth"].contains(&x.as_str())){"detective"}
+ let w=words(text);
+ if w.iter().any(|x|["detective","investigator","sleuth"].contains(&x.as_str())){"detective"}
  else if w.iter().any(|x|["scientist","researcher","laboratory"].contains(&x.as_str())){"scientist"}
  else if w.iter().any(|x|["explorer","astronaut","adventurer"].contains(&x.as_str())){"explorer"}
- else if w.iter().any(|x|["ghost","monster","creature","shadow","haunted"].contains(&x.as_str())){"mystery"}
- else if w.iter().any(|x|["hooded","anonymous","narrator","storyteller"].contains(&x.as_str())){"hooded_narrator"}
- else{"narrator"}
+ else if w.iter().any(|x|["ghost","creature","monster","shadow","mystery","mysterious"].contains(&x.as_str())){"mysterious_figure"}
+ else if w.iter().any(|x|["narrator","hooded","mascot","host","purffle"].contains(&x.as_str())){"hooded_narrator"}
+ else if w.iter().any(|x|["boy","girl","person","character","witness","stranger"].contains(&x.as_str())){"human_silhouette"}
+ else{"symbolic_mascot"}
 }
 fn subject_kind(text:&str)->&'static str{
  let w=words(text);
- let map:[(&[&str],&str);18]=[
-  (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door","entrance","gate"],"door"),(&["bedroom","bed"],"bedroom"),
-  (&["ghost","shadow","monster","creature"],"ghost"),(&["person","people","boy","girl","man","woman","stranger","detective"],"person"),
-  (&["planet","moon","mars","earth","jupiter","saturn"],"planet"),(&["clock","time","hour"],"clock"),(&["eye","watching","vision"],"eye"),
-  (&["engine","machine","gear","mechanism"],"gear"),(&["heart","heartbeat","cardiac"],"heart"),(&["brain","neuron","memory"],"brain"),
-  (&["fire","flame","burning"],"fire"),(&["water","ocean","sea","wave"],"ocean"),(&["forest","tree","woodland"],"forest"),
-  (&["house","home","building","city"],"city"),(&["car","vehicle","automobile"],"car"),(&["phone","message","text"],"phone"),
-  (&["key","lock"],"key")
+ let map:[(&[&str],&str);48]=[
+  (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door"],"door"),(&["room"],"room"),(&["bedroom","bed"],"bedroom"),
+  (&["boy","girl","person","man","woman"],"person"),(&["ghost","shadow","monster","creature"],"ghost"),
+  (&["house"],"house"),(&["phone","message"],"phone"),(&["clock","time"],"clock"),(&["eye","watching"],"eye"),
+  (&["letter","list","document"],"letter"),(&["key","lock"],"key"),(&["window"],"window"),(&["mirror"],"mirror"),
+  (&["stairs","staircase"],"stairs"),(&["forest","tree"],"forest"),(&["mountain"],"mountain"),(&["ocean","sea","water"],"ocean"),
+  (&["planet","moon","mars","earth","space"],"planet"),(&["brain"],"brain"),(&["heart"],"heart"),(&["fire","flame"],"fire"),
+  (&["car"],"car"),(&["engine","machine","gear"],"gear"),(&["skull"],"skull"),(&["city","building","street"],"city"),
+  (&["laboratory","lab","science"],"lab"),(&["microscope"],"microscope"),(&["atom"],"atom"),(&["electricity","circuit"],"circuit"),
+  (&["computer"],"computer"),(&["robot"],"robot"),(&["airplane","plane"],"airplane"),(&["train","railway"],"train"),
+  (&["bridge"],"bridge"),(&["cave","tunnel"],"cave"),(&["storm","lightning","rain","cloud"],"storm"),
+  (&["dog","cat","bird","wolf","fish","snake","dinosaur","insect"],"animal"),(&["dna"],"dna"),(&["cell","bacteria","virus"],"cell"),
+  (&["plant","flower"],"plant"),(&["book"],"book"),(&["map"],"map"),(&["compass"],"compass"),(&["rocket"],"rocket"),
+  (&["satellite"],"satellite"),(&["volcano"],"volcano"),(&["desert"],"desert"),(&["snow"],"snow")
  ];
  for (terms,kind) in map{if w.iter().any(|x|terms.contains(&x.as_str())){return kind;}}
  "eye"
@@ -51,10 +59,14 @@ fn esc(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&
 fn palette(seed:u64)->(&'static str,&'static str,&'static str){let p=[("#101827","#65d6ce","#f4b860"),("#17142b","#b6a0ff","#ff8c9b"),("#0e2230","#80c7ff","#a8e6a1"),("#241b18","#ffb36b","#f4e7ce")];p[(seed as usize)%p.len()]}
 pub fn make_visual(spec:&VisualSpec)->String{
  let w=spec.width.clamp(128,4096);let h=spec.height.clamp(128,4096);
- let mut hash=Sha256::new();hash.update(spec.query.as_bytes());hash.update(spec.prompt.as_bytes());hash.update(spec.seed.to_be_bytes());let digest=hash.finalize();
+ let mut hash=Sha256::new();
+ let character_mode=spec.mode.eq_ignore_ascii_case("character");
+ if character_mode && !spec.style_key.trim().is_empty(){hash.update(b"character:");hash.update(spec.style_key.to_lowercase().as_bytes());}
+ else {hash.update(spec.query.as_bytes());hash.update(b"|");hash.update(spec.prompt.as_bytes());hash.update(b"|style:");hash.update(spec.style_key.to_lowercase().as_bytes());hash.update(b"|variation:");hash.update(spec.variation.to_string().as_bytes());}
+ hash.update(spec.seed.to_be_bytes());let digest=hash.finalize();
  let seed=u64::from_be_bytes(digest[..8].try_into().unwrap_or([0;8]));let (bg,accent,secondary)=palette(seed);
  let title=esc(&spec.query.chars().take(90).collect::<String>());
- let kind=visual_type(&spec.query,&spec.prompt);
+ let kind=if character_mode{"character"}else if !spec.mode.trim().is_empty(){spec.mode.as_str()}else{visual_type(&spec.query,&spec.prompt)};
  let center_x=w as f64*0.5;let center_y=h as f64*0.46;let radius=(w.min(h) as f64*0.19).max(24.0);
  let (diagram_title,diagram_labels)=diagram_kind(&format!("{} {}",spec.query,spec.prompt));
  let subject=subject_kind(&format!("{} {}",spec.query,spec.prompt));
@@ -86,4 +98,6 @@ pub fn make_visual(spec:&VisualSpec)->String{
 
  format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="g"><stop stop-color="{accent}" stop-opacity=".22"/><stop offset="1" stop-color="{bg}"/></radialGradient></defs><rect width="100%" height="100%" fill="{bg}"/><rect width="100%" height="100%" fill="url(#g)"/><rect x="4%" y="3%" width="92%" height="94%" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"/>{art}<text x="50%" y="91%" fill="#ffffff" font-family="sans-serif" font-size="{}" text-anchor="middle" opacity=".92">{title}</text></svg>"#,(w.min(h) as f64*0.045).clamp(18.0,64.0) as u32)
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn picks_diagrams_for_mechanisms(){assert_eq!(visual_type("gravity mechanism",""),"diagram");}#[test]fn detects_python_visual_library_scene_types(){assert_eq!(visual_type("How the water cycle works",""),"diagram");assert_eq!(subject_kind("A wardrobe door opens in a haunted bedroom"),"wardrobe");assert_eq!(subject_kind("The planet orbiting a star"),"planet");assert_eq!(diagram_kind("neuron signal pathway").0,"SIGNAL PATHWAY");}#[test]fn character_archetypes_are_recognized(){assert_eq!(character_kind("A hooded narrator"),"hooded_narrator");assert_eq!(character_kind("A detective investigates"),"detective");}#[test]fn svg_escapes_user_text(){let s=make_visual(&VisualSpec{query:"A < B".into(),prompt:String::new(),style:String::new(),width:512,height:512,seed:1});assert!(s.contains("A &lt; B"));}}
+#[cfg(test)]mod tests{use super::*;#[test]fn picks_diagrams_for_mechanisms(){assert_eq!(visual_type("gravity mechanism",""),"diagram");}#[test]fn detects_python_visual_library_scene_types(){assert_eq!(visual_type("How the water cycle works",""),"diagram");assert_eq!(subject_kind("A wardrobe door opens in a haunted bedroom"),"wardrobe");assert_eq!(subject_kind("The planet orbiting a star"),"planet");assert_eq!(diagram_kind("neuron signal pathway").0,"SIGNAL PATHWAY");}#[test]fn character_archetypes_are_recognized(){assert_eq!(character_kind("A hooded narrator"),"hooded_narrator");assert_eq!(character_kind("A detective investigates"),"detective");assert_eq!(character_kind("A mysterious ghost"),"mysterious_figure");assert_eq!(character_kind("A person"),"human_silhouette");assert_eq!(character_kind("Purffle mascot"),"hooded_narrator");}
+ #[test]fn story_prompts_are_not_misclassified_as_diagrams(){assert_eq!(visual_type("A haunted room and a mysterious door","how the ghost appeared"),"illustration");assert_eq!(visual_type("How the water cycle works",""),"diagram");}
+ #[test]fn subject_library_covers_more_python_archetypes(){assert_eq!(subject_kind("a satellite above a volcano"),"satellite");assert_eq!(subject_kind("a microscope in a laboratory"),"lab");assert_eq!(subject_kind("a wolf in a forest"),"forest");}#[test]fn svg_escapes_user_text(){let s=make_visual(&VisualSpec{query:"A < B".into(),prompt:String::new(),style:String::new(),mode:String::new(),style_key:String::new(),variation:0,width:512,height:512,seed:1});assert!(s.contains("A &lt; B"));}}
