@@ -239,6 +239,8 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }else{0.0};
  anyhow::ensure!(total.is_finite()&&total>0.05&&total<=3600.0,"render duration exceeds 60 minutes");
  let output=PathBuf::from(&request.output_path); if let Some(p)=output.parent(){tokio::fs::create_dir_all(p).await?;}
+ let audio_work=output.with_extension(format!("{}.{}.audio",std::process::id(),chrono::Utc::now().timestamp_millis()));
+ let soundtrack=mix_audio(&request,total,&audio_work).await?;
  let temp=output.with_extension(format!("{}.{}.rendering.mp4",std::process::id(),chrono::Utc::now().timestamp_millis()));
  if let Some(title)=request.title.take().filter(|v|!v.trim().is_empty()){
   request.overlays.push(RenderOverlay{kind:"hook".into(),text:title,secondary:String::new(),body:String::new(),start:0.0,duration:(total*0.4).min(2.8),position:"top".into(),accent:String::new(),animation:"fade".into(),messages:Vec::new(),message_speakers:Vec::new(),message_times:Vec::new(),emoji_image:None});
@@ -307,9 +309,9 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  let ffmpeg=crate::process::ffmpeg_bin().context("FFmpeg executable is unavailable")?;
   let mut cmd=Command::new(ffmpeg).kill_on_drop(true); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
- let audio_i=request.scenes.len(); cmd.args(["-i",&request.audio_path]);
- let music_i=if let Some(p)=request.music_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1;cmd.args(["-stream_loop","-1","-i",p]);Some(i)}else{None};
- let sfx_i=if let Some(p)=request.sfx_path.as_ref().filter(|p|Path::new(p).is_file()){let i=audio_i+1+usize::from(music_i.is_some());cmd.args(["-i",p]);Some(i)}else{None};
+ let audio_i=request.scenes.len();cmd.args(["-i",soundtrack.to_string_lossy().as_ref()]);
+ // Music and effects are already mixed and two-pass normalized into soundtrack.wav.
+ let music_i:Option<usize>=None;let sfx_i:Option<usize>=None;
  let background_i=if let Some(path)=background.as_ref(){let i=audio_i+1+usize::from(music_i.is_some())+usize::from(sfx_i.is_some());cmd.args(["-ss",&format!("{background_start:.3}"),"-stream_loop","-1","-i"]).arg(path);Some(i)}else{None};
  let mut emoji_inputs=Vec::<(usize,usize)>::new();
  let mut pillow_inputs=Vec::<(usize,usize)>::new();
@@ -556,29 +558,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  if request.progress_bar{
    f.push(format!("[{last}]drawbox=x=0:y=ih-8:w=iw*(t/{total:.3}):h=8:color=white@0.85:t=fill[vprogress]"));last="vprogress".into();
  }
- let voice_volume=request.voice_volume.clamp(0.1,2.0);
- let music_vol=request.music_volume.clamp(0.0,1.5);
- let sfx_vol=request.sfx_volume.clamp(0.0,2.0);
- if request.voice_enhance{
-   f.push(format!("[{audio_i}:a]volume={voice_volume:.3},highpass=f=75,acompressor=threshold=0.08:ratio=2.5:attack=8:release=140:makeup=1.6[voice]"));
- }else{
-   f.push(format!("[{audio_i}:a]volume={voice_volume:.3}[voice]"));
- }
- let mut audio_labels=vec!["voice".to_owned()];
- if let Some(mi)=music_i{
-   if request.music_ducking{
-     f.push(format!("[{mi}:a]volume={music_vol:.3},aresample=async=1[musicraw];[musicraw][voice]sidechaincompress=threshold=0.025:ratio=5:attack=25:release=350[music]"));
-   }else{
-     f.push(format!("[{mi}:a]volume={music_vol:.3},afade=t=in:d=0.8,afade=t=out:st={:.3}:d=1.2[music]",(total-1.2).max(0.0)));
-   }
-   audio_labels.push("music".into());
- }
- if let Some(si)=sfx_i{
-   f.push(format!("[{si}:a]volume={sfx_vol:.3},afade=t=out:st={:.3}:d=0.25[sfx]",(total-0.25).max(0.0)));
-   audio_labels.push("sfx".into());
- }
- let inputs=audio_labels.iter().map(|x|format!("[{x}]")).collect::<String>();
- f.push(format!("{inputs}amix=inputs={}:duration=first:dropout_transition=2,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",audio_labels.len()));
+ f.push(format!("[{audio_i}:a]anull[aout]"));
  cmd.args(["-filter_complex",&f.join(";")]);
  let encoder=request.encoder.to_ascii_lowercase();
  let mut encode=match encoder.as_str(){
