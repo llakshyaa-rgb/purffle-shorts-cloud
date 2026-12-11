@@ -296,7 +296,8 @@ mod tests {
         let tokens=vec!["This".into(),"works.".into(),"Next".into(),"line.".into()];
         let (words,pinned)=anchored_timings(&tokens,5.0,&[(2.0,2.5)]);
         assert!(pinned>=1);
-        assert!((words[1].end-2.5).abs()<0.01);
+        assert!((words[1].end-2.0).abs()<0.01);
+        assert!((words[2].start-2.5).abs()<0.01);
         assert!(words.last().unwrap().end<=5.0);
     }
     #[test] fn estimates_monotonic_words() {
