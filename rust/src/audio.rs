@@ -144,6 +144,13 @@ fn default_voice(engine:&str,language:&str)->&'static str{
   "kokoro"=>default_kokoro_voice(language),"system"=>"system","silent"=>"silent",_=>""
  }
 }
+fn pick_voice(configured:&str,default:&str)->String{
+ let voices:Vec<&str>=configured.split(',').map(str::trim).filter(|v|!v.is_empty()).collect();
+ if voices.is_empty(){return default.to_owned();}
+ let index=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+  .map(|d|(d.subsec_nanos() as usize)%voices.len()).unwrap_or(0);
+ voices[index].to_owned()
+}
 fn default_second_edge_voice(language:&str)->&'static str{
  match language.split('-').next().unwrap_or("en"){
   "en"=>"en-US-AvaMultilingualNeural","es"=>"es-MX-DaliaNeural","fr"=>"fr-FR-DeniseNeural","de"=>"de-DE-KatjaNeural",
@@ -168,12 +175,12 @@ impl SpeechEngine {
         let engine = if req.engine.trim().is_empty() { self.config.string("TTS_ENGINE").unwrap_or("edge").to_owned() } else { req.engine };
         let language = if req.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en").to_owned() } else { req.language };
         let configured_voice=if req.voice.trim().is_empty(){self.config.string("TTS_VOICE").unwrap_or("")}else{req.voice.as_str()};
-        let voice=if configured_voice.trim().is_empty(){default_voice(&engine,&language).to_owned()}else{configured_voice.to_owned()};
+        let voice=pick_voice(configured_voice,default_voice(&engine,&language));
         // Python reports the selected Coqui model as its voice identifier.
         let reported_voice=if engine=="coqui"{self.config.string("TTS_MODEL").filter(|v|!v.trim().is_empty()).unwrap_or("tts_models/en/ljspeech/vits").to_owned()}else{voice.clone()};
         let stem = if req.filename.trim().is_empty() { format!("speech-{}", chrono::Utc::now().timestamp_millis()) } else { safe_stem(&req.filename) };
         let path = out_dir.join(format!("{stem}.mp3"));
-        let cache_enabled=self.config.boolean("VOICE_CACHE") && ["edge","openai","elevenlabs","kokoro","coqui"].contains(&engine.as_str()) && !voice.contains(',');
+        let cache_enabled=self.config.boolean("VOICE_CACHE") && ["edge","openai","elevenlabs","kokoro","coqui"].contains(&engine.as_str()) && !configured_voice.contains(',');
         let cache_instructions=if engine=="openai"{self.config.string("TTS_INSTRUCTIONS").unwrap_or("")}else{""};
         let cache_key=voice_cache_key(&req.text,&engine,&language,configured_voice,
             self.config.string("TTS_MODEL").unwrap_or(""),
@@ -804,4 +811,6 @@ mod tests {
     #[test] fn filenames_are_sanitized(){assert_eq!(safe_stem("../../my voice!.mp3"),"my_voice_");}
     #[test] fn voice_cache_separates_voice_and_language(){assert_ne!(voice_cache_key("hello","edge","en","aria","","+8%","","auto"),voice_cache_key("hello","edge","hi","swara","","+8%","","auto"));}
     #[test] fn voice_cache_key_matches_python_identity_width(){assert_eq!(voice_cache_key("hello","edge","en","aria","","+8%","","auto").len(),32);}
+    #[test] fn voice_picker_uses_default_for_empty_list(){assert_eq!(pick_voice(" , ","fallback"),"fallback");}
+    #[test] fn voice_picker_never_returns_comma_joined_value(){assert!(["a","b"].contains(&pick_voice("a,b","fallback").as_str()));}
 }
