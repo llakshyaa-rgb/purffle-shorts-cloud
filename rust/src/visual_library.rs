@@ -24,7 +24,7 @@ pub fn character_kind(text:&str)-> &'static str{
 }
 fn subject_kind(text:&str)->&'static str{
  let w=words(text);
- let map:[(&[&str],&str);57]=[
+ let map:[(&[&str],&str);58]=[
   (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door"],"door"),(&["room"],"room"),(&["bedroom","bed"],"bedroom"),
   (&["boy","girl","person","man","woman"],"person"),(&["ghost","shadow","monster","creature"],"ghost"),
   (&["house"],"house"),(&["phone","message"],"phone"),(&["clock","time"],"clock"),(&["eye","watching"],"eye"),
