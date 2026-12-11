@@ -245,3 +245,11 @@ These are source-level changes. Build/runtime certification remains unclaimed. R
 
 
 - Final cleanup pass: automatic local Whisper alignment now follows Python Studio's Android/CPU policy and returns to fast audio-based timing instead of unexpectedly loading a model on CPU; explicitly forcing `ALIGN=faster-whisper` still enables local alignment. Studio's info totals now aggregate the complete video history rather than only the latest 5,000 records. Webhook delivery now has Python's 15-second request timeout so a stalled endpoint cannot hold a job open indefinitely.
+
+
+## Dedicated idea-planner port — 2026-12-11
+
+- Replaced the previous Rust planner shortcut (which generated a long script and treated its scenes as ideas) with a dedicated structured idea-planning call matching Python's planner contract: subject, style and angle.
+- The planner now uses configured niches, recent video titles and the pending idea queue as exclusions; accepts the Python 1–50 count range; requests a complete candidate slate; validates the style catalogue; filters exact and high-overlap near-duplicates; persists each accepted idea and its angle; and returns the saved items in the job result.
+- Cancellation is checked before provider work and while persisting candidates. Provider resolution and the configured/automatic fallback path are used; provider or malformed-JSON failures fail the planning job instead of silently creating script-scene substitutes.
+- Remaining planner differences: Python's SEO search-phrase enrichment and richer saved learning insights are not yet wired into this Rust planner. Runtime/build verification remains outstanding.
