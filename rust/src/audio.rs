@@ -111,7 +111,7 @@ impl SpeechEngine {
             let words=aligned.unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
             let timing=fs::read_to_string(&cache_timing).await.unwrap_or_else(|_|"estimated".into());
             let _=fs::write(&output_words,serde_json::to_vec(&words).unwrap_or_default()).await;
-            let _=fs::write(&output_timing,&timing).await;
+            let _=fs::write(&output_timing,timing.as_bytes()).await;
             return Ok(SpeechResult{audio_path:path.display().to_string(),engine,voice,duration,words,timing});
         }
         let aligned_words = match engine.as_str() {
@@ -157,7 +157,7 @@ impl SpeechEngine {
                 let _=fs::write(&output_timing,&timing).await;
                 let cache_tmp=cache_words.with_extension("words.json.tmp");
                 if fs::write(&cache_tmp,serde_json::to_vec(&words).unwrap_or_default()).await.is_ok(){let _=fs::rename(&cache_tmp,&cache_words).await;}
-                let _=fs::write(&cache_timing,&timing).await;
+                let _=fs::write(&cache_timing,timing.as_bytes()).await;
             }
             let _=prune_voice_cache(&cache_dir,500).await;
         }
@@ -468,7 +468,7 @@ asyncio.run(main())"#;
         let duration=probe_duration(&output).await.unwrap_or(cursor);
         let timing=(if timing_labels.iter().any(|v|v=="estimated"){"estimated"}else if timing_labels.iter().any(|v|v=="anchored"){"anchored"}else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}).to_owned();
         let _=fs::write(output.with_extension("words.json"),serde_json::to_vec(&words).unwrap_or_default()).await;
-        let _=fs::write(output.with_extension("timing"),&timing).await;
+        let _=fs::write(output.with_extension("timing"),timing.as_bytes()).await;
         Ok(SpeechResult{audio_path:output.display().to_string(),engine,
             voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words,timing})
     }
