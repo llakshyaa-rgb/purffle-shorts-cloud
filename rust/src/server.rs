@@ -1275,6 +1275,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let rendered=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=render_video(request)=>result};
       match rendered{
        Ok(result)=>{
+        let cover_avoid=shots.iter().skip(1).map(|shot|shot.start).collect::<Vec<_>>();
+        let cover=generate_cover(&config,&result.output_path,output.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
         fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
@@ -1286,6 +1288,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let description=final_description(&project.script.description,&project.script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
         let description=longform_chapter_description_timed(&description,&project.script,result.duration,&timeline);
         fields.insert("description".into(),json!(description));
+        if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
         fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
@@ -2060,6 +2063,8 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let rendered=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=render_video(request)=>r};
   match rendered{
    Ok(result)=>{
+    let cover_avoid=translation_shots.iter().skip(1).map(|shot|shot.start).collect::<Vec<_>>();
+    let cover=generate_cover(&config,&result.output_path,out.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
     let mature=is_mature_record(&source);
     let private_only=is_private_only_record(&source);
     let mut fields=serde_json::Map::new();
@@ -2073,6 +2078,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     let description=final_description(&script.description,&script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
     let description=longform_chapter_description_timed(&description,&script,result.duration,&translation_timeline);
     fields.insert("description".into(),json!(description));
+    if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
     fields.insert("tags".into(),json!(script.tags));fields.insert("folder".into(),json!(folder.display().to_string()));
     fields.insert("video_path".into(),json!(result.output_path));fields.insert("duration".into(),json!(result.duration));
     fields.insert("status".into(),json!("rendered"));fields.insert("parent_id".into(),json!(source_id));
