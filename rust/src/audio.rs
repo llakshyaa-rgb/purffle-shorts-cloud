@@ -408,6 +408,8 @@ asyncio.run(main())"#;
         let mut paths=Vec::<PathBuf>::new();
         let mut words=Vec::<Word>::new();
         let mut timing_labels=Vec::<String>::new();
+        let mut voice_labels=Vec::<String>::new();
+        let mut actual_engine=engine.clone();
         let mut cursor=0.0f64;
         let voice_a=voice_a_override.unwrap_or_else(||self.config.string("TTS_VOICE").unwrap_or("")).to_owned();
         let engine=engine_override.unwrap_or_else(||self.config.string("TTS_ENGINE").unwrap_or("edge")).to_owned();
@@ -418,6 +420,7 @@ asyncio.run(main())"#;
             "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
+        let language=script.language.clone();
         let mut line_inputs=Vec::<(String,String,String,String)>::new();
         for scene in &script.scenes{
             let dialogue_speaker=match scene.speaker.trim().to_ascii_uppercase().as_str(){"B"|"C"|"D"|"E"|"F"=>scene.speaker.trim().to_ascii_uppercase(),_=>"A".into()};
@@ -439,11 +442,11 @@ asyncio.run(main())"#;
         let permits=std::sync::Arc::new(tokio::sync::Semaphore::new(workers));
         let mut tasks=tokio::task::JoinSet::new();
         for (index,(text,speaker,voice,alternate)) in line_inputs.into_iter().enumerate(){
-            let speech=(*self).clone();let output_dir=out_dir.to_path_buf();let engine_name=engine.clone();let gate=permits.clone();
+            let speech=(*self).clone();let output_dir=out_dir.to_path_buf();let engine_name=engine.clone();let line_language=language.clone();let gate=permits.clone();
             tasks.spawn(async move{
                 let _permit=gate.acquire_owned().await.context("speech worker semaphore closed")?;
                 let part=speech.synthesize_with_fallback(SpeechRequest{
-                    text,language:script.language.clone(),voice,engine:engine_name,filename:format!("line-{index:04}")
+                    text,language:line_language,voice,engine:engine_name,filename:format!("line-{index:04}")
                 },&output_dir,if alternate.trim().is_empty(){None}else{Some(&alternate)}).await?;
                 Ok::<_,anyhow::Error>((index,speaker,part))
             });
@@ -460,6 +463,8 @@ asyncio.run(main())"#;
         anyhow::ensure!(gap_status.success(),"ffmpeg could not create the dialogue line gap");
         for (line_index,item) in completed.into_iter().enumerate(){
             let (speaker,part)=item.context("speech worker did not return a line")?;
+            if line_index==0{actual_engine=part.engine.clone();}
+            if !voice_labels.contains(&part.voice){voice_labels.push(part.voice.clone());}
             timing_labels.push(part.timing.clone());
             let cut0=part.words.first().map(|w|(w.start-0.05).max(0.0)).unwrap_or(0.0);
             let cut1=part.words.last().map(|w|(w.end+0.15).min(part.duration)).unwrap_or(part.duration);
@@ -496,8 +501,8 @@ asyncio.run(main())"#;
             else if timing_labels.iter().any(|v|v=="aligned"){"aligned"}else{"native"}).to_owned();
         let _=fs::write(output.with_extension("words.json"),serde_json::to_vec(&words).unwrap_or_default()).await;
         let _=fs::write(output.with_extension("timing"),timing.as_bytes()).await;
-        Ok(SpeechResult{audio_path:output.display().to_string(),engine,
-            voice:if voice_b.is_empty(){voice_a}else{format!("{} + {}",voice_a,voice_b)},duration,words,timing})
+        Ok(SpeechResult{audio_path:output.display().to_string(),engine:actual_engine,
+            voice:voice_labels.join(" / "),duration,words,timing})
     }
 }
 
