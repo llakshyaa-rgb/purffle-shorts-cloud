@@ -691,8 +691,11 @@ try:
   cuda=ctranslate2.get_cuda_device_count()>0
  except Exception:
   pass
- # Match Python TTS alignment: auto uses the cached small CPU model or
- # the CUDA model selected by Rust; it must not silently skip CPU alignment.
+ # Match Python: automatic alignment stays lightweight on CPU; explicitly
+ # selecting faster-whisper still enables the cached small CPU model.
+ if mode=="auto" and not cuda:
+  print("[]")
+  raise SystemExit(0)
  selected=local_model if local_model else (("large-v3-turbo" if cuda else "small") if model=="auto" else model)
  m=WhisperModel(selected,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
                 download_root=cache+"/faster-whisper",local_files_only=True)
