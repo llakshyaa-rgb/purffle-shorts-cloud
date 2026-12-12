@@ -377,9 +377,13 @@ impl GenerationEngine {
         let subject=if script.topic.trim().is_empty(){script.title.clone()}else{script.topic.clone()};
         let style=if script.style.trim().is_empty(){self.config.string("SCRIPT_STYLE").unwrap_or("hybrid").to_owned()}else{script.style.clone()};
         let language=if script.language.trim().is_empty(){self.config.string("LANGUAGE").unwrap_or("en").to_owned()}else{script.language.clone()};
-        script.normalize(&subject,&style,&language,target)?;
-        let checks=crate::script_doctor::attach_lint(&mut script,target);
-        if !checks.is_empty(){script.extra.insert("script_lint".into(),json!(checks));}
+        let already_prepared=script.extra.get("_rust_prepared").and_then(Value::as_bool)==Some(true);
+        if !already_prepared{
+            script.normalize(&subject,&style,&language,target)?;
+            let checks=crate::script_doctor::attach_lint(&mut script,target);
+            if !checks.is_empty(){script.extra.insert("script_lint".into(),json!(checks));}
+            script.extra.insert("_rust_prepared".into(),Value::Bool(true));
+        }
         let script_dir=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("projects");
         tokio::fs::create_dir_all(&script_dir).await?;
         let stamp=chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
@@ -387,8 +391,13 @@ impl GenerationEngine {
         script.save_atomic(&script_path)?;
         let mut visuals=Vec::new();
         let mut warnings=Vec::new();
-        let shot_plan=crate::director::direct(&script);
-        crate::director::apply_to_script(&mut script,&shot_plan);
+        let saved_plan=script.extra.get("_rust_director_plan").and_then(Value::as_array).cloned();
+        let shot_plan=saved_plan.unwrap_or_else(||crate::director::direct(&script));
+        if script.extra.get("_rust_director_applied").and_then(Value::as_bool)!=Some(true){
+            crate::director::apply_to_script(&mut script,&shot_plan);
+            script.extra.insert("_rust_director_applied".into(),Value::Bool(true));
+            script.extra.insert("_rust_director_plan".into(),json!(shot_plan));
+        }
         // Persist the authored prompt plus advisory director notes, matching Python pipeline side effects.
         script.save_atomic(&script_path)?;
         if generate_visuals{
