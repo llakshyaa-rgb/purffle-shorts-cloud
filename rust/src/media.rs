@@ -85,7 +85,10 @@ fn media_relevance(item:&MediaAsset,query:&str)->f64{
   let filename_hits=subject.intersection(&filename).count();
   let category_hits=subject.intersection(&categories).count();
   let description_hits=subject.intersection(&description).count();
-  let strong_hits=filename_hits+category_hits;
+  // Python counts independent filename/category evidence as a set union.
+  // Adding the two counts double-counted words present in both fields and let
+  // weak Commons matches pass the strict subject gate.
+  let strong_hits=filename.union(&categories).filter(|word|subject.contains(*word)).count();
   if filename_hits==0{return 0.0;}
   let missing=subject.iter().filter(|w|!filename.contains(*w)&&!categories.contains(*w)).map(String::as_str).collect::<std::collections::HashSet<_>>();
   if missing.iter().any(|w|["antarctica","arctic","moon","mars","earth"].contains(w)){return 0.0;}
