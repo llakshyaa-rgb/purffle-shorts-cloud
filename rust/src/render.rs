@@ -202,20 +202,34 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
  Ok(normalized)
 }
 
-/// Build the exact Python Pillow caption playlist for clipper output. Returns None
-/// when Pillow/fonts are unavailable so the caller can retain its FFmpeg subtitle fallback.
-pub async fn build_clip_caption_asset(
+#[derive(Clone,Debug)]
+pub struct ClipOverlayAsset{pub path:PathBuf,pub x:i64,pub y:i64,pub start:f64,pub duration:f64}
+#[derive(Clone,Debug,Default)]
+pub struct ClipOverlayAssets{pub captions:Option<(PathBuf,i64)>,pub overlays:Vec<ClipOverlayAsset>}
+
+/// Build the same Pillow caption, hook and CTA assets used by Python's clipper.
+pub async fn build_clip_overlay_assets(
     words:&[crate::clipper_parity::TimedWord],
     total:f64,width:u32,height:u32,language:&str,out_dir:&Path,
-)->Result<Option<(PathBuf,i64)>>{
-    if words.is_empty()||!total.is_finite()||total<=0.0{return Ok(None);}
+    hook_text:&str,cta_text:&str,hook_enabled:bool,
+)->Result<ClipOverlayAssets>{
+    if !total.is_finite()||total<=0.0{return Ok(ClipOverlayAssets::default());}
     let caption_words=words.iter().filter(|w|w.end>w.start).map(|w|serde_json::json!({
         "text":w.text,"start":w.start,"end":w.end,"speaker":"A"
     })).collect::<Vec<_>>();
-    if caption_words.is_empty(){return Ok(None);}
+    let hook_duration=(total*0.4).min(2.8);
+    let cta_duration=(total*0.16).min(1.6);
+    let cta_start=(total-cta_duration).max(0.0);
+    let mut overlays=Vec::<serde_json::Value>::new();
+    if hook_enabled&&!hook_text.trim().is_empty()&&hook_duration>0.0{
+        overlays.push(serde_json::json!({"kind":"hook","text":hook_text,"start":0.0,"duration":hook_duration,"position":"top","animation":"fade"}));
+    }
+    if !cta_text.trim().is_empty()&&cta_duration>0.0{
+        overlays.push(serde_json::json!({"kind":"callout","text":cta_text,"start":cta_start,"duration":cta_duration,"position":"top","animation":"fade"}));
+    }
     let payload=serde_json::json!({
         "width":width,"height":height,"language":language,"total":total,
-        "script_style":"clip","fps":30,"caption_words":caption_words,
+        "script_style":"clip","fps":30,"caption_words":caption_words,"overlays":overlays,
         "caption_style":std::env::var("CAPTION_STYLE").unwrap_or_else(|_|"auto".into()),
         "caption_position":std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into()),
         "caption_font":std::env::var("CAPTION_FONT").unwrap_or_default(),
@@ -225,25 +239,39 @@ pub async fn build_clip_caption_asset(
         "caption_emphasis":std::env::var("CAPTION_EMPHASIS").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true),
         "caption_emphasis_words":[]
     });
-    let asset_dir=out_dir.join(".purffle-clip-captions");
+    let asset_dir=out_dir.join(".purffle-clip-overlays");
     tokio::fs::create_dir_all(&asset_dir).await?;
     let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
     let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
-    if !helper.is_file(){return Ok(None);}
+    if !helper.is_file(){return Ok(ClipOverlayAssets::default());}
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
     let result=tokio::time::timeout(Duration::from_secs(120),
         Command::new(python).current_dir(project_root).env("PYTHONPATH",project_root)
             .arg(&helper).arg(serde_json::to_string(&payload)?).arg(&asset_dir)
             .kill_on_drop(true).output()
     ).await;
-    let Ok(Ok(output))=result else{return Ok(None);};
-    if !output.status.success(){return Ok(None);}
+    let Ok(Ok(output))=result else{return Ok(ClipOverlayAssets::default());};
+    if !output.status.success(){return Ok(ClipOverlayAssets::default());}
     let value:serde_json::Value=serde_json::from_slice(&output.stdout).unwrap_or_default();
-    let Some(captions)=value.get("captions") else{return Ok(None);};
-    let Some(path)=captions.get("path").and_then(serde_json::Value::as_str).map(PathBuf::from) else{return Ok(None);};
-    let y=captions.get("y").and_then(serde_json::Value::as_i64).unwrap_or(0);
-    if !path.is_file(){return Ok(None);}
-    Ok(Some((path,y)))
+    let mut assets=ClipOverlayAssets::default();
+    if let Some(captions)=value.get("captions"){
+        if let (Some(path),Some(y))=(captions.get("path").and_then(serde_json::Value::as_str),captions.get("y").and_then(serde_json::Value::as_i64)){
+            let path=PathBuf::from(path);if path.is_file(){assets.captions=Some((path,y));}
+        }
+    }
+    for (index,item) in overlays.iter().enumerate(){
+        let Some(asset)=value.get(index.to_string())else{continue;};
+        let Some(path)=asset.get("path").and_then(serde_json::Value::as_str).map(PathBuf::from)else{continue;};
+        if !path.is_file(){continue;}
+        assets.overlays.push(ClipOverlayAsset{
+            path,
+            x:asset.get("x").and_then(serde_json::Value::as_i64).unwrap_or(0),
+            y:asset.get("y").and_then(serde_json::Value::as_i64).unwrap_or(0),
+            start:item.get("start").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
+            duration:item.get("duration").and_then(serde_json::Value::as_f64).unwrap_or(total),
+        });
+    }
+    Ok(assets)
 }
 
 pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
