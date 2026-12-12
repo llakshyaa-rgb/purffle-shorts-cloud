@@ -1084,4 +1084,14 @@ mod tests {
     #[test] fn detects_raw_png() {
         assert!(decode_cloudflare_image(b"\x89PNG\r\n\x1a\n").is_ok());
     }
+    #[test] fn commons_stock_relevance_requires_distinct_filename_and_category_clues() {
+        let item=crate::media::MediaAsset{
+            source:"commons".into(),id:"1".into(),title:"File:Octopus.jpg".into(),
+            url:"https://example.com/octopus.jpg".into(),preview:String::new(),kind:"photo".into(),
+            width:1600,height:900,duration:None,attribution:String::new(),rank:0,text:String::new(),
+            description:"marine animal".into(),categories:"Octopus".into()
+        };
+        // Repeating "octopus" in filename and category is one independent clue, not two.
+        assert_eq!(stock_relevance(&item,"octopus marine animal"),0.0);
+    }
 }
