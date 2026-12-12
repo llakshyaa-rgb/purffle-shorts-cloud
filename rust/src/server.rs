@@ -1727,7 +1727,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    else if clip_style=="hype"{filters.push_str(",eq=contrast=1.06:saturation=1.20");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
    let local_transcript_words=transcript_words.as_ref().map(|words|words.iter().filter(|w|w.end>start&&w.start<start+clip_duration)
-    .map(|w|crate::clipper_parity::TimedWord{start:(w.start-start).max(0.0),end:(w.end-start),text:w.text.clone()})
+    .map(|w|crate::clipper_parity::TimedWord{start:w.start-start,end:w.end-start,text:w.text.clone()})
     .filter(|w|w.end>w.start).collect::<Vec<_>>()).unwrap_or_default();
    let word_keep=if transcript_words.is_some(){Some(crate::clipper_parity::keep_ranges(&local_transcript_words,source_window,clip_fps,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15))}else{None};
    // Python does not invent silence cuts when a transcript is unavailable; only
