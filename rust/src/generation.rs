@@ -564,7 +564,7 @@ impl GenerationEngine {
 
 
 
-    async fn generate_remote_visual(&self,search_query:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>,reference:Option<&Path>)->Result<VisualAsset>{
+    async fn generate_remote_visual(&self,search_query:&str,topic:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>,reference:Option<&Path>)->Result<VisualAsset>{
         let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
         let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
@@ -576,7 +576,7 @@ impl GenerationEngine {
             let decision=image_router::choose_model(prompt,&self.config.cloudflare_image_model);
             let prefer_stock=self.config.cloudflare_image_model=="auto"&&decision.complexity==image_router::VisualComplexity::Standard;
             if prefer_stock{
-                match self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await{
+                match self.generate_stock_visual(search_query,topic,prompt,scene,need_seconds,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
                     Err(stock_error)=>self.generate_image(prompt,scene).await
                         .map_err(|image_error|anyhow::anyhow!("stock search failed ({stock_error:#}); FLUX image generation failed ({image_error:#})"))
@@ -584,7 +584,7 @@ impl GenerationEngine {
             }else{
                 match self.generate_image(prompt,scene).await{
                     Ok(asset)=>Ok(asset),
-                    Err(image_error)=>self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await
+                    Err(image_error)=>self.generate_stock_visual(search_query,topic,prompt,scene,need_seconds,avoid,sources,used).await
                         .map_err(|stock_error|anyhow::anyhow!("FLUX image generation failed ({image_error:#}); stock fallback failed ({stock_error:#})"))
                 }
             }
@@ -593,7 +593,7 @@ impl GenerationEngine {
             let first=order.first().map(String::as_str).unwrap_or("");
             let stock_first=["pexels","pixabay","commons","wikimedia"].contains(&first);
             if stock_first{
-                match self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await{
+                match self.generate_stock_visual(search_query,topic,prompt,scene,need_seconds,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
                     Err(stock_error)=>{
                         self.generate_selected_ai(prompt,scene,&order,reference).await
@@ -603,7 +603,7 @@ impl GenerationEngine {
             }else{
                 match self.generate_selected_ai(prompt,scene,&order,reference).await{
                     Ok(asset)=>Ok(asset),
-                    Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,prompt,scene,need_seconds,avoid,sources,used).await
+                    Err(image_error) if allow_stock=>self.generate_stock_visual(search_query,topic,prompt,scene,need_seconds,avoid,sources,used).await
                         .map_err(|stock_error|anyhow::anyhow!("selected AI sources failed ({image_error:#}); stock fallback failed ({stock_error:#})")),
                     Err(error)=>Err(error),
                 }
@@ -814,7 +814,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             path:chosen.1.display().to_string(),cached:true,is_image,media_key:chosen.2,prompt:query.to_owned(),credit:String::new()})
     }
 
-    async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
+    async fn generate_stock_visual(&self,search_query:&str,topic:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
         let mut stock_sources=sources.iter().filter_map(|v|match v.to_ascii_lowercase().as_str(){
@@ -822,51 +822,60 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             "pixabay"=>Some("pixabay".to_owned()),"pixabay-photos"=>Some("pixabay-photos".to_owned()),
             "commons"|"wikimedia"=>Some("commons".to_owned()),_=>None
         }).collect::<Vec<_>>();
-        // Python normalizes stock-provider priority regardless of UI selection order.
         let priority=|source:&str|match source{"commons"=>0,"pixabay"=>1,"pixabay-photos"=>2,"pexels"=>3,"pexels-photos"=>4,_=>5};
-        stock_sources.sort_by_key(|source|priority(source));
-        stock_sources.dedup();
-        let mut queries=Vec::new();
+        stock_sources.sort_by_key(|source|priority(source));stock_sources.dedup();
+        if stock_sources.is_empty(){stock_sources=vec!["commons".into(),"pixabay".into(),"pexels".into()];}
         let directed=directed_stock_query(prompt);
-        for (value,limit) in [(directed.as_str(),9usize),(search_query,7usize),(prompt,5usize)]{
-            let clean=value.split_whitespace().filter(|w|w.chars().count()>2).take(limit).collect::<Vec<_>>().join(" ");
-            if !clean.is_empty()&&!queries.iter().any(|q:&String|q.eq_ignore_ascii_case(&clean)){queries.push(clean);}
-        }
-        if queries.is_empty(){anyhow::bail!("no usable search phrase for stock footage");}
-        let mut candidates=Vec::new();
-        for kind in ["video","photo"]{
-            for query in &queries{
-                let results=self.media.search(MediaSearch{query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,need_seconds:need_seconds.max(0.0),prefer_4k:self.config.boolean("PREFER_4K"),sources:stock_sources.clone()}).await?;
-                for item in results.into_iter(){
-                    let key=format!("{}:{}",item.source,item.id);
+        let mut all_errors=Vec::new();
+        for source in stock_sources{
+            let queries=if source=="commons"{
+                vec![directed.clone(),simplify_stock_query(search_query),simplify_stock_query(topic)]
+            }else{vec![directed.clone(),search_query.trim().to_owned()]};
+            let mut query_list=Vec::new();
+            for query in queries{if !query.trim().is_empty()&&!query_list.iter().any(|v:&String|v.eq_ignore_ascii_case(&query)){query_list.push(query);}}
+            query_list.truncate(2);
+            for kind in ["video","photo"]{
+                let mut combined=std::collections::HashMap::<String,crate::media::MediaAsset>::new();
+                for query in &query_list{
+                    let result=self.media.search(MediaSearch{
+                        query:query.clone(),kind:kind.into(),orientation:orientation.into(),limit:18,
+                        need_seconds:need_seconds.max(0.0),prefer_4k:self.config.boolean("PREFER_4K"),
+                        sources:vec![source.clone()]
+                    }).await;
+                    match result{
+                        Ok(items)=>for item in items{
+                            let key=format!("{}:{}",item.source,item.id);
+                            combined.entry(key).or_insert(item);
+                        },
+                        Err(error)=>all_errors.push(format!("{source}/{kind} '{query}': {error:#}")),
+                    }
+                }
+                let mut candidates=Vec::new();
+                for (key,item) in combined{
                     if item.url.trim().is_empty()||!item.url.starts_with("https://")||avoid.contains(&key)||used.contains(&key){continue;}
                     if !strong_stock_match(&item,search_query,&directed,prompt){continue;}
                     let relevance=stock_relevance(&item,search_query);
                     let shape=if item.height>item.width{"portrait"}else if item.width>item.height{"landscape"}else{"square"};
                     let orientation_score=if shape==orientation{2.5}else{0.0};
                     let resolution=if item.width.min(item.height)>=1080{1.0}else{0.0};
-                    let duration=item.duration.unwrap_or(0.0);
-                    let need=need_seconds.max(4.0);let duration_score=if item.kind=="video"{if duration>=need{2.0}else if duration>=need*0.6{1.0}else{0.0}}else{0.0};
+                    let duration=item.duration.unwrap_or(0.0);let need=need_seconds.max(4.0);
+                    let duration_score=if item.kind=="video"{if duration>=need{2.0}else if duration>=need*0.6{1.0}else{0.0}}else{0.0};
                     let rank_score=2.0/(1.0+0.25*item.rank as f64);
                     let score=4.0*relevance+rank_score+orientation_score+resolution+duration_score;
-                    let asset_kind=item.kind.clone();
-                    let source_rank=if stock_sources.is_empty(){priority(match item.source.as_str(){"commons"=> "commons","pixabay"=>"pixabay","pexels"=>"pexels",_=>"unknown"})}
-                        else{stock_sources.iter().position(|source|match source.as_str(){"commons"=>item.source=="commons","pixabay"|"pixabay-photos"=>item.source=="pixabay","pexels"|"pexels-photos"=>item.source=="pexels",_=>false}).unwrap_or(usize::MAX)};
-                    candidates.push((source_rank,score,item,asset_kind,key));
+                    candidates.push((score,item,key));
+                }
+                candidates.sort_by(|a,b|b.0.total_cmp(&a.0));
+                if let Some((_,item,key))=candidates.into_iter().next(){
+                    let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("stock");
+                    let path=self.media.download(&item.url,&directory).await
+                        .with_context(||format!("could not download {kind} media from {source}"))?;
+                    used.insert(key.clone());
+                    return Ok(VisualAsset{scene,part:0,model:format!("{}:{kind}",item.source),path:path.display().to_string(),cached:false,
+                        is_image:kind=="photo",media_key:key,prompt:prompt.to_owned(),credit:item.attribution.clone()});
                 }
             }
-            if !candidates.is_empty(){break;}
         }
-        candidates.sort_by(|a,b|a.0.cmp(&b.0).then_with(||b.1.total_cmp(&a.1)));
-        let Some((_,_,item,kind,key))=candidates.into_iter().next()else{
-            anyhow::bail!("no suitable Pexels/Pixabay/Commons visual found for '{}'",search_query);
-        };
-        let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("stock");
-        let path=self.media.download(&item.url,&directory).await
-            .with_context(||format!("could not download {} media from {}",kind,item.source))?;
-        used.insert(key.clone());
-        Ok(VisualAsset{scene,part:0,model:format!("{}:{kind}",item.source),path:path.display().to_string(),cached:false,
-            is_image:kind=="photo",media_key:key,prompt:prompt.to_owned(),credit:item.attribution.clone()})
+        anyhow::bail!("no suitable stock visual found for '{}'; {}",search_query,all_errors.join("; "))
     }
 
     async fn generate_openai_image(&self,prompt:&str,scene:usize,reference:Option<&Path>)->Result<VisualAsset>{
