@@ -272,9 +272,7 @@ print(json.dumps(samples))
  let (crop_w,crop_h)=if sw as f64/sh as f64>target{(((sh as f64*target) as u32/2*2) as f64,(sh/2*2) as f64)}else{((sw/2*2) as f64,((sw as f64/target) as u32/2*2) as f64)};
  let max_x=(sw as f64-crop_w).max(0.0);
  let mut points=centres.into_iter().map(|(t,n)|(t,(n*sw as f64-crop_w/2.0).clamp(0.0,max_x))).collect::<Vec<_>>();
- if points[0].0>0.0{let x=points[0].1;points.insert(0,(0.0,x));}
- if points.last().is_some_and(|p|p.0<duration){let x=points.last().map(|p|p.1).unwrap_or(max_x/2.0);points.push((duration,x));}
- // Match Python's running-median smoothing and shot-aware reframing.
+ // Python smooths only real detections; synthetic first/last hold points are added afterwards.
  let raw=points.clone();
  for i in 0..points.len(){
   let lo=i.saturating_sub(2);let hi=(i+3).min(raw.len());
@@ -283,11 +281,17 @@ print(json.dumps(samples))
   let mid=window.len()/2;
   points[i].1=if window.len()%2==1{window[mid]}else if (window[mid-1]-raw[i].1).abs()<=(window[mid]-raw[i].1).abs(){window[mid-1]}else{window[mid]};
  }
+ if points[0].0>0.0{let x=points[0].1;points.insert(0,(0.0,x));}
+ if points.last().is_some_and(|p|p.0<duration){let x=points.last().map(|p|p.1).unwrap_or(max_x/2.0);points.push((duration,x));}
+ let median_value=|values:&[f64]|{
+  let mut sorted=values.to_vec();sorted.sort_by(f64::total_cmp);
+  let mid=sorted.len()/2;
+  if sorted.len()%2==1{sorted[mid]}else{(sorted[mid-1]+sorted[mid])/2.0}
+ };
  let mut segments:Vec<(f64,Vec<f64>)>=Vec::new();
  for (t,x) in &points{
   if let Some((_,xs))=segments.last_mut(){
-   let mut sorted=xs.clone();sorted.sort_by(f64::total_cmp);
-   let med=sorted[sorted.len()/2];
+   let med=median_value(xs);
    if (x-med).abs()<=sw as f64*0.12{xs.push(*x);continue;}
   }
   segments.push((*t,vec![*x]));
@@ -300,9 +304,8 @@ print(json.dumps(samples))
   else{merged.push((*t,xs.clone()));}
  }
  let plan=merged.iter().enumerate().map(|(i,(t,xs))|{
-  let mut values=xs.clone();values.sort_by(f64::total_cmp);
-  let median=values[values.len()/2];
-  (if i==0{0.0}else{(*t-0.25).max(0.0)},median)
+  let median=median_value(xs);
+  (if i==0{0.0}else{(((*t-0.25)*100.0).round()/100.0).max(0.0)},median)
  }).collect::<Vec<_>>();
  if plan.is_empty(){return Ok(None);}
  let left=|centre:f64|((centre-crop_w/2.0).clamp(0.0,max_x)/2.0).floor()*2.0;
