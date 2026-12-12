@@ -529,7 +529,7 @@ asyncio.run(main())"#;
         let configured_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or(""));
         let default_b=match engine.as_str(){
             "edge"=>default_second_edge_voice(lang),
-            "openai"=>"nova","elevenlabs"=>"pNInz6obpgDQGcFmaJgB","kokoro"=>"af_heart",_=>""
+            "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
         let language=script.language.clone();
