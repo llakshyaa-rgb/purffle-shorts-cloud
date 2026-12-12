@@ -1555,23 +1555,6 @@ async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  Ok(Json(json!({"plan":plan,"model":provider.model,"provider":provider.name})))
 }
 
-fn parse_silence_keep_ranges(log:&str,duration:f64)->Vec<(f64,f64)>{
- let mut cursor=0.0f64;let mut ranges=Vec::new();
- for line in log.lines(){
-  if let Some((_,tail))=line.split_once("silence_start:"){
-   if let Some(start)=tail.split_whitespace().next().and_then(|v|v.parse::<f64>().ok()){
-    if start-cursor>=0.25{ranges.push((cursor,start.min(duration)));}
-   }
-  }
-  if let Some((_,tail))=line.split_once("silence_end:"){
-   if let Some(end)=tail.split_whitespace().next().and_then(|v|v.parse::<f64>().ok()){cursor=end.clamp(cursor,duration);}
-  }
- }
- if duration-cursor>=0.25{ranges.push((cursor,duration));}
- let kept=ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
- if ranges.len()<2||kept<duration*0.5{vec![(0.0,duration)]}else{ranges}
-}
-
 async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let source=body.get("source").and_then(Value::as_str).unwrap_or("").trim().to_owned();
  if source.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"source video path or HTTPS URL is required"}))));}
