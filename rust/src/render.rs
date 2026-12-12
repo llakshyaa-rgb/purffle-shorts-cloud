@@ -81,6 +81,12 @@ fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n',"\\n")}
+/// Pillow assets are full-timeline inputs, so their alpha fades must use the
+/// overlay's absolute timeline rather than a clip-local offset.
+fn overlay_fade_filter(start:f64,end:f64)->String{
+ let fade_out=(end-0.18).max(start);
+ format!("fade=t=in:st={start:.3}:d=0.12:alpha=1,fade=t=out:st={fade_out:.3}:d=0.18:alpha=1")
+}
 fn wrap_overlay_text(input:&str,max_chars:usize)->String{
  let limit=max_chars.max(8);let mut output=Vec::<String>::new();
  for paragraph in input.lines(){
@@ -416,7 +422,8 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
       (format!("{}+8*(1-min(1,max(0,(t-{start:.3})/0.12)))",asset.x),
        format!("{}+5*(1-min(1,max(0,(t-{start:.3})/0.12)))",asset.y))
      }else{(asset.x.to_string(),asset.y.to_string())};
-     f.push(format!("[{image_i}:v]format=yuva420p,fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.18:alpha=1[{label}];[{last}][{label}]overlay=x='{}':y='{}':enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[vpillowout{index}]",(end-start-0.18).max(0.0),x,y));
+     let fades=overlay_fade_filter(start,end);
+     f.push(format!("[{image_i}:v]format=yuva420p,{fades}[{label}];[{last}][{label}]overlay=x='{}':y='{}':enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[vpillowout{index}]",x,y));
     }
     last=format!("vpillowout{index}");
     continue;
@@ -612,6 +619,13 @@ mod tests {
  #[test] fn overlay_text_escapes_filter_delimiters(){
   let escaped=esc_filter("a,b:c");
   assert!(escaped.contains("\\,")&&escaped.contains("\\:"));
+ }
+ #[test] fn pillow_overlay_fades_use_absolute_timeline(){
+  let filter=overlay_fade_filter(12.5,15.0);
+  assert!(filter.contains("fade=t=in:st=12.500"));
+  assert!(filter.contains("fade=t=out:st=14.820"));
+  let short=overlay_fade_filter(4.0,4.1);
+  assert!(short.contains("fade=t=out:st=4.000"));
  }
 
  #[test] fn voice_volume_defaults_to_unity(){assert_eq!(default_voice_volume(),1.0);}
