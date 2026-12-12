@@ -1362,7 +1362,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
             }).count()
         };
         let visual_coverage=(visual_matches as f64/visual_total.max(1) as f64*100.0).round() as u32;
-        let script_score=project.script.score.unwrap_or(100);
+        let script_score=project.script.score.unwrap_or(0);
         let script_ok=script_score>=70;
         let visuals_ok=visual_coverage>=70;
         let captions_ok=tokio::fs::metadata(&captions_path).await.is_ok_and(|meta|meta.len()>0);
