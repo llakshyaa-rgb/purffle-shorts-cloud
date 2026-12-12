@@ -552,6 +552,13 @@ impl GenerationEngine {
                 }
             }
         }
+        if generate_visuals{
+            // Internal deferral markers are implementation details, not user script metadata.
+            script.extra.remove("_rust_prepared");
+            script.extra.remove("_rust_director_applied");
+            script.extra.remove("_rust_director_plan");
+            script.save_atomic(&script_path)?;
+        }
         Ok(GeneratedProject{script,script_path:script_path.display().to_string(),visuals,warnings})
     }
 
