@@ -1749,7 +1749,12 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     transcript_raw.as_ref().map(|raw|crate::clip_analysis::clip_captions_srt(raw,start,&keep_ranges)).unwrap_or_default()
    };
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
-   let subtitle_filter=if has_captions{
+   let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
+   let pillow_caption=if !retimed_words.is_empty(){
+    crate::render::build_clip_caption_asset(&retimed_words,clip_render_duration,1080,1920,
+     config.string("LANGUAGE").unwrap_or("en"),&temp_folder).await.ok().flatten()
+   }else{None};
+   let subtitle_filter=if has_captions&&pillow_caption.is_none(){
     let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
     format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
    }else{String::new()};
@@ -1760,6 +1765,11 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     command.args(["-f","lavfi","-t"]).arg(format!("{source_window:.3}")).args(["-i","anullsrc=channel_layout=mono:sample_rate=48000"]);
     1
    };
+   let caption_input=if let Some((path,_))=pillow_caption.as_ref(){
+    let index=audio_input+1;
+    command.args(["-f","concat","-safe","0","-i"]).arg(path);
+    Some(index)
+   }else{None};
    if keep_ranges.len()>1{
     let mut complex=String::new();let mut labels=String::new();
     for (n,(a,b)) in keep_ranges.iter().enumerate(){
@@ -1775,7 +1785,11 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[outv];[acat]anull[outa]");
-    command.args(["-filter_complex",&complex,"-map","[outv]","-map","[outa]"]);
+    let video_map=if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_caption.as_ref()){
+     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[outv][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[outvcap]"));
+     "[outvcap]"
+    }else{"[outv]"};
+    command.args(["-filter_complex",&complex,"-map",video_map,"-map","[outa]"]);
    }else if crop=="blur"{
     let fg=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else{"scale=1080:1920:force_original_aspect_ratio=decrease".to_owned()};
     let mut complex=format!("[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]{fg}[fg2];[bg][fg2]overlay=(W-w)/2:(H-h)/2");
@@ -1784,7 +1798,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[out]");
-    command.args(["-filter_complex",&complex,"-map","[out]","-map",&format!("{audio_input}:a:0")]);
+    let video_map=if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_caption.as_ref()){
+     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[out][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[outvcap]"));
+     "[outvcap]"
+    }else{"[out]"};
+    command.args(["-filter_complex",&complex,"-map",video_map,"-map",&format!("{audio_input}:a:0")]);
+   }else if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_caption.as_ref()){
+    let complex=format!("[0:v]{filters}[clipbase];[{caption_i}:v]format=yuva420p[clipcap];[clipbase][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[outvcap]");
+    command.args(["-filter_complex",&complex,"-map","[outvcap]","-map",&format!("{audio_input}:a:0")]);
    }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
    command.args(["-r","30","-t"]).arg(format!("{source_window:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
