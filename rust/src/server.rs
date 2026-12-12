@@ -1895,8 +1895,21 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
       let key=cleaned.to_lowercase();let cost=cleaned.chars().count()+(if cleaned.chars().any(char::is_whitespace){2}else{0})+1;
       if !cleaned.is_empty()&&seen_tags.insert(key)&&tag_chars+cost<=450{tag_chars+=cost;tags.push(cleaned);}
      }
-     let mut hashtags=planned["hashtags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
-     if hashtags.is_empty(){hashtags=vec!["#shorts".to_owned()];for tag in &tags{if tag!="shorts"&&hashtags.len()<6{hashtags.push(format!("#{tag}"));}}}
+     let mut hashtags=vec!["#shorts".to_owned()];
+     let mut seen_hashtags=std::collections::HashSet::from(["#shorts".to_owned()]);
+     for raw in planned["hashtags"].as_array().into_iter().flatten().filter_map(Value::as_str){
+      let clean=raw.chars().filter(|c|c.is_alphanumeric()||*c=='_').collect::<String>();
+      if !clean.is_empty(){let tag=format!("#{clean}");if seen_hashtags.insert(tag.to_lowercase())&&hashtags.len()<6{hashtags.push(tag);}}
+     }
+     if hashtags.len()<6{
+      let stop=["with","from","that","this","about","your","have","what","when"];
+      for word in raw_title.split(|c:char|!c.is_ascii_alphanumeric()).filter(|w|w.len()>=4&&!stop.contains(&w.to_ascii_lowercase().as_str())){
+       let tag=format!("#{}",word.to_ascii_lowercase());if seen_hashtags.insert(tag.clone()){hashtags.push(tag);}if hashtags.len()>=6{break;}
+      }
+     }
+     for tag in ["#learnsomething","#didyouknow","#interestingfacts","#explained"]{
+      if hashtags.len()>=6{break;}if seen_hashtags.insert(tag.to_owned()){hashtags.push(tag.to_owned());}
+     }
      let description=if hashtags.is_empty(){description_base}else{format!("{description_base}\n\n{}",hashtags.join(" "))};
      let clip_score=planned["score"].as_i64().map(|v|v.clamp(0,100) as f64).unwrap_or_else(||native_context.iter().filter_map(|v|v.get("score").and_then(Value::as_f64)).fold(0.0_f64,f64::max));
      let clip_reason=planned["reason"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned).unwrap_or_else(||if semantic_used{"Transcript-semantic selection with visual evidence and complete sentence boundaries".into()}else if native_used{"Native visual activity ranking with scene/silence analysis".into()}else{"Scene-change-assisted fallback selection".into()});
