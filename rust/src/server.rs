@@ -1692,7 +1692,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let crop=match body.get("crop").and_then(Value::as_str).unwrap_or("center"){"center"|"blur"|"face"=>body.get("crop").and_then(Value::as_str).unwrap_or("center"),_=>"center"};
   let style=match body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"){"auto"|"cinematic"|"hype"|"manga"=>body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"),_=>"auto"};
   let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
-  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true)&&crop!="face";
+  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true);
   let mut results=Vec::new();
   let mut face_tracked=0usize;
   for index in 0..actual{
@@ -1753,10 +1753,16 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }else{String::new()};
    let mut command=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true);
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path).arg("-t").arg(format!("{clip_duration:.3}"));
+   // Video-only sources still receive the silent soundtrack that Python builds for them.
+   let audio_input=if source_probe.has_audio{0}else{
+    command.args(["-f","lavfi","-t"]).arg(format!("{clip_duration:.3}")).args(["-i","anullsrc=channel_layout=mono:sample_rate=48000"]);
+    1
+   };
    if keep_ranges.len()>1{
     let mut complex=String::new();let mut labels=String::new();
     for (n,(a,b)) in keep_ranges.iter().enumerate(){
-     complex.push_str(&format!("[0:v]trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS[v{n}];[0:a]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS[a{n}];"));
+     let face_prefix=if crop=="face"{face_filter.as_deref().map(|v|format!("{v},")).unwrap_or_default()}else{String::new()};
+     complex.push_str(&format!("[0:v]{face_prefix}trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS[v{n}];[{audio_input}:a]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS[a{n}];"));
      labels.push_str(&format!("[v{n}][a{n}]"));
     }
     complex.push_str(&format!("{labels}concat=n={}:v=1:a=1[vcat][acat];",keep_ranges.len()));
@@ -1776,8 +1782,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[out]");
-    command.args(["-filter_complex",&complex,"-map","[out]","-map","0:a?"]);
-   }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters]);}
+    command.args(["-filter_complex",&complex,"-map","[out]","-map",&format!("{audio_input}:a:0")]);
+   }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
    command.args(["-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
