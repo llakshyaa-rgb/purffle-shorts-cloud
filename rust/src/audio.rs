@@ -719,7 +719,12 @@ try:
  elif model=="auto":
   large=os.path.isdir(cache+"/faster-whisper/models--Systran--faster-whisper-large-v3-turbo")
   small=os.path.isdir(cache+"/faster-whisper/models--Systran--faster-whisper-small")
-  selected="large-v3-turbo" if cuda and large else ("small" if small else ("large-v3-turbo" if large else "small"))
+  if cuda and large: selected="large-v3-turbo"
+  elif small: selected="small"
+  elif cuda and large: selected="large-v3-turbo"
+  else:
+   print("[]")
+   raise SystemExit(0)
  else:
   selected=model
  m=WhisperModel(selected,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
