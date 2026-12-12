@@ -885,6 +885,27 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         anyhow::bail!("no suitable stock visual found for '{}'; {}",search_query,all_errors.join("; "))
     }
 
+    async fn send_image_with_retry<F>(&self,mut build:F,label:&str)->Result<reqwest::Response>
+    where F:FnMut()->reqwest::RequestBuilder{
+        let mut last_error=String::new();
+        for attempt in 0..3{
+            match build().send().await{
+                Ok(response) if response.status().is_success()=>return Ok(response),
+                Ok(response)=>{
+                    let status=response.status();
+                    let body=response.text().await.unwrap_or_default();
+                    last_error=format!("HTTP {status}: {}",body.chars().take(500).collect::<String>());
+                    if !status.is_server_error()&&status!=reqwest::StatusCode::TOO_MANY_REQUESTS{
+                        anyhow::bail!("{label} request failed: {last_error}");
+                    }
+                }
+                Err(error)=>last_error=error.to_string(),
+            }
+            if attempt<2{tokio::time::sleep(Duration::from_secs((attempt+1) as u64)).await;}
+        }
+        anyhow::bail!("{label} request failed after three attempts: {last_error}")
+    }
+
     async fn generate_openai_image(&self,prompt:&str,scene:usize,reference:Option<&Path>)->Result<VisualAsset>{
         let key=self.config.string("OPENAI_API_KEY").context("OPENAI_API_KEY is required for the OpenAI image source")?;
         let model=self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1");
