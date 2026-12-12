@@ -53,6 +53,18 @@ pub struct VisualAsset {
     #[serde(default)] pub credit: String,
 }
 
+pub(crate) fn visual_asset_usable(asset:&VisualAsset)->bool{
+    let model=asset.model.to_ascii_lowercase();
+    std::path::Path::new(&asset.path).is_file()
+        && model!="offline"&&!model.starts_with("offline-")&&!model.contains("placeholder")
+}
+pub(crate) fn visual_asset_relevance(asset:&VisualAsset,query:&str)->f64{
+    let query_terms=stock_terms(query);
+    if query_terms.is_empty(){return 0.0;}
+    let prompt_terms=stock_terms(&asset.prompt);
+    query_terms.intersection(&prompt_terms).count() as f64/query_terms.len() as f64
+}
+
 fn strip_metadata_emoji(value:&str)->String{
  value.chars().filter(|ch|{
   let n=*ch as u32;
