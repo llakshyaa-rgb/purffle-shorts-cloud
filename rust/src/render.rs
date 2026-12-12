@@ -205,7 +205,7 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
 #[derive(Clone,Debug)]
 pub struct ClipOverlayAsset{pub path:PathBuf,pub x:i64,pub y:i64,pub start:f64,pub duration:f64}
 #[derive(Clone,Debug,Default)]
-pub struct ClipOverlayAssets{pub captions:Option<(PathBuf,i64)>,pub overlays:Vec<ClipOverlayAsset>}
+pub struct ClipOverlayAssets{pub captions:Option<(PathBuf,i64)>,pub captions_ass:Option<(PathBuf,PathBuf)>,pub overlays:Vec<ClipOverlayAsset>}
 
 /// Build the same Pillow caption, hook and CTA assets used by Python's clipper.
 pub async fn build_clip_overlay_assets(
@@ -257,6 +257,12 @@ pub async fn build_clip_overlay_assets(
     if let Some(captions)=value.get("captions"){
         if let (Some(path),Some(y))=(captions.get("path").and_then(serde_json::Value::as_str),captions.get("y").and_then(serde_json::Value::as_i64)){
             let path=PathBuf::from(path);if path.is_file(){assets.captions=Some((path,y));}
+        }
+    }
+    if let Some(ass)=value.get("captions_ass"){
+        if let (Some(path),Some(fonts))=(ass.get("path").and_then(serde_json::Value::as_str),ass.get("fonts_dir").and_then(serde_json::Value::as_str)){
+            let path=PathBuf::from(path);let fonts=PathBuf::from(fonts);
+            if path.is_file(){assets.captions_ass=Some((path,fonts));}
         }
     }
     for (index,item) in overlays.iter().enumerate(){
