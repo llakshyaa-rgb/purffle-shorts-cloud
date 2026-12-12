@@ -211,7 +211,7 @@ pub struct ClipOverlayAssets{pub captions:Option<(PathBuf,i64)>,pub overlays:Vec
 pub async fn build_clip_overlay_assets(
     words:&[crate::clipper_parity::TimedWord],
     total:f64,width:u32,height:u32,language:&str,out_dir:&Path,
-    hook_text:&str,cta_text:&str,hook_enabled:bool,
+    hook_text:&str,cta_text:&str,hook_enabled:bool,clip_style:&str,
 )->Result<ClipOverlayAssets>{
     if !total.is_finite()||total<=0.0{return Ok(ClipOverlayAssets::default());}
     let caption_words=words.iter().filter(|w|w.end>w.start).map(|w|serde_json::json!({
@@ -230,7 +230,7 @@ pub async fn build_clip_overlay_assets(
     let payload=serde_json::json!({
         "width":width,"height":height,"language":language,"total":total,
         "script_style":"clip","fps":30,"caption_words":caption_words,"overlays":overlays,
-        "caption_style":std::env::var("CAPTION_STYLE").unwrap_or_else(|_|"auto".into()),
+        "caption_style":match clip_style{"cinematic"=>"clean","hype"=>"karaoke","manga"=>"boxed",_=>std::env::var("CAPTION_STYLE").unwrap_or_else(|_|"auto".into())},
         "caption_position":std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into()),
         "caption_font":std::env::var("CAPTION_FONT").unwrap_or_default(),
         "caption_fontsize":std::env::var("CAPTION_FONTSIZE").ok().and_then(|v|v.parse::<u32>().ok()).unwrap_or(0),
