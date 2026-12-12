@@ -1829,8 +1829,19 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
      results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":clip_duration,"start":start,"ok":true,"upload_job":upload_job}));
     },
-    Ok(o)=>{jobs.fail(id,format!("FFmpeg failed on clip {}: {}",index+1,String::from_utf8_lossy(&o.stderr)));return;},
-    Err(e)=>{jobs.fail(id,format!("Could not run FFmpeg: {e}"));return;}
+    Ok(o)=>{
+     let detail=String::from_utf8_lossy(&o.stderr).chars().rev().take(1200).collect::<String>().chars().rev().collect::<String>();
+     tracing::warn!("Clip {} render failed; continuing the batch: {}",index+1,detail);
+     let _=tokio::fs::remove_dir_all(&temp_folder).await;
+     results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("FFmpeg failed: {detail}")}));
+     continue;
+    },
+    Err(e)=>{
+     tracing::warn!("Clip {} FFmpeg invocation failed; continuing the batch: {e}",index+1);
+     let _=tokio::fs::remove_dir_all(&temp_folder).await;
+     results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Could not run FFmpeg: {e}")}));
+     continue;
+    }
    }
   }
   jobs.finish(id,json!({"clips":results,"count":results.len(),"analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill_and_silence_scan"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked_with_silence_scan"}else if scene_times.is_empty(){"uniform_segments_with_silence_scan"}else{"scene_change_assisted_with_silence_scan"},"scene_changes_detected":scene_times.len(),"native_frames_scanned":native_features.len(),"native_context":native_context,"framing":if crop=="face"{if face_tracked>0{"face_tracking_local_opencv"}else{"center_crop_fallback"}}else{crop},"face_tracked_clips":face_tracked,"pause_removal":if jump_cuts{"silence_detected_and_removed_with_audio_video_sync_when_present"}else if crop=="face"{"disabled_for_face_tracking_to_keep_tracking_time_aligned"}else{"disabled"},"notice":"When a local SRT or whisper.cpp transcript and a configured LLM are available, excerpts are ranked for hook, context and payoff; otherwise scene-change-assisted sampling is used. Face framing follows anonymous local face-centre tracks when OpenCV is installed; otherwise it uses a centre crop. Silence removal is disabled in face mode so the tracking timeline remains synchronized. No upload was attempted."}));
