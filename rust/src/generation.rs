@@ -920,26 +920,26 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
             return Ok(VisualAsset{scene,part:0,model:format!("openai:{model}"),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
         }
-        let response=if let Some(bytes)=reference_bytes{
+        let response=if let Some(bytes)=reference_bytes.as_ref(){
             let filename=reference.and_then(|p|p.file_name()).and_then(|n|n.to_str()).unwrap_or("reference.png");
             let mime=if filename.to_ascii_lowercase().ends_with(".jpg")||filename.to_ascii_lowercase().ends_with(".jpeg"){"image/jpeg"}else{"image/png"};
-            let part=reqwest::multipart::Part::bytes(bytes).file_name(filename.to_owned()).mime_str(mime)?;
-            let form=reqwest::multipart::Form::new()
-                .text("model",model.to_owned()).text("prompt",prompt.chars().take(4000).collect::<String>())
-                .text("n","1").text("size",size.to_owned()).text("quality","medium")
-                .part("image",part);
-            self.http.post("https://api.openai.com/v1/images/edits").bearer_auth(key).multipart(form)
-                .send().await.context("OpenAI reference-image edit request failed")?
+            self.send_image_with_retry(||{
+                let part=reqwest::multipart::Part::bytes(bytes.clone()).file_name(filename.to_owned()).mime_str(mime).expect("static image MIME is valid");
+                let form=reqwest::multipart::Form::new()
+                    .text("model",model.to_owned()).text("prompt",prompt.chars().take(4000).collect::<String>())
+                    .text("n","1").text("size",size.to_owned()).text("quality","medium")
+                    .part("image",part);
+                self.http.post("https://api.openai.com/v1/images/edits").bearer_auth(key).multipart(form)
+            },"OpenAI reference image edit").await?
         }else{
-            self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
-                .json(&json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":"medium"}))
-                .send().await.context("OpenAI image request failed")?
+            self.send_image_with_retry(||self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
+                .json(&json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":"medium"})),
+                "OpenAI image").await?
         };
-        let status=response.status();let body:Value=response.json().await.context("OpenAI image response was not JSON")?;
-        anyhow::ensure!(status.is_success(),"OpenAI image HTTP {status}: {}",body.to_string().chars().take(500).collect::<String>());
+        let body:Value=response.json().await.context("OpenAI image response was not JSON")?;
         let item=body["data"].as_array().and_then(|v|v.first()).context("OpenAI image response contained no data item")?;
         let bytes=if let Some(encoded)=item["b64_json"].as_str(){base64::Engine::decode(&base64::engine::general_purpose::STANDARD,encoded)?}
-            else if let Some(url)=item["url"].as_str(){self.http.get(url).send().await?.error_for_status()?.bytes().await?.to_vec()}
+            else if let Some(url)=item["url"].as_str(){self.send_image_with_retry(||self.http.get(url),"OpenAI image download").await?.bytes().await?.to_vec()}
             else{anyhow::bail!("OpenAI image response contained neither b64_json nor url")};
         anyhow::ensure!(!bytes.is_empty(),"OpenAI returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
