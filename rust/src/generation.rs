@@ -637,7 +637,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         anyhow::bail!("Python/Pillow asset library unavailable: {last_error}")
     }
 
-    async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+    pub(crate) async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
         let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("offline-demo");
         tokio::fs::create_dir_all(&directory).await?;
         let key=ContentCache::key(&[prompt.as_bytes()]);
