@@ -131,7 +131,7 @@ fn default_kokoro_voice(language:&str)->&'static str{
 }
 fn default_voice(engine:&str,language:&str)->&'static str{
  match engine{
-  "edge"=>default_edge_voice(language),"openai"=>"onyx","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM",
+  "edge"=>default_edge_voice(language),"openai"=>"onyx","elevenlabs"=>"pNInz6obpgDQGcFmaJgB",
   "kokoro"=>default_kokoro_voice(language),"system"=>"system","silent"=>"silent",_=>""
  }
 }
@@ -428,7 +428,7 @@ asyncio.run(main())"#;
             .context("ELEVENLABS_API_KEY or XI_API_KEY is required")?;
         let voice=if voice.is_empty(){"21m00Tcm4TlvDq8ikWAM"}else{voice};
         let model=self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("eleven_multilingual_v2");
-        let body=json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.35,"use_speaker_boost":true}});
+        let body=json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.3,"use_speaker_boost":true}});
         let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128");
         let request=self.client.post(url).header("xi-api-key",&key).json(&body);
         let response=send_retry(request,"ElevenLabs timestamp TTS").await?;
@@ -517,7 +517,7 @@ asyncio.run(main())"#;
         let configured_b=voice_b_override.unwrap_or_else(||self.config.string("TTS_VOICE_B").unwrap_or(""));
         let default_b=match engine.as_str(){
             "edge"=>default_second_edge_voice(lang),
-            "openai"=>"nova","elevenlabs"=>"21m00Tcm4TlvDq8ikWAM","kokoro"=>"af_heart",_=>""
+            "openai"=>"nova","elevenlabs"=>"pNInz6obpgDQGcFmaJgB","kokoro"=>"af_heart",_=>""
         };
         let voice_b=if configured_b.trim().is_empty(){default_b.to_owned()}else{configured_b.to_owned()};
         let language=script.language.clone();
