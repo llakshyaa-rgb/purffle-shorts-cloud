@@ -1722,6 +1722,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    // Python keeps a quarter-second source tail so the final spoken word/breath is not clipped.
    let source_window=(clip_duration+0.25).min((duration-start).max(0.0));
    let clip_style=if style=="auto"{match index%3{0=>"cinematic",1=>"hype",_=>"manga"}}else{style};
+   let clip_fps=config.number("FPS").unwrap_or(30.0).round().clamp(1.0,60.0) as u32;
+   let clip_fps_text=clip_fps.to_string();
    let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
    if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
    let temp_output=temp_folder.join("video.mp4");
@@ -1744,7 +1746,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let local_transcript_words=transcript_words.as_ref().map(|words|words.iter().filter(|w|w.end>start&&w.start<start+clip_duration)
     .map(|w|crate::clipper_parity::TimedWord{start:(w.start-start).max(0.0),end:(w.end-start).min(clip_duration),text:w.text.clone()})
     .filter(|w|w.end>w.start).collect::<Vec<_>>()).unwrap_or_default();
-   let word_keep=if transcript_words.is_some(){Some(crate::clipper_parity::keep_ranges(&local_transcript_words,source_window,30,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15))}else{None};
+   let word_keep=if transcript_words.is_some(){Some(crate::clipper_parity::keep_ranges(&local_transcript_words,source_window,clip_fps,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15))}else{None};
    let keep_ranges=if jump_cuts{
     if let Some(ranges)=word_keep.filter(|v|!v.is_empty()){ranges}else{
      let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
@@ -1756,7 +1758,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let dynamic_zoom_filter=if zoom&&crop!="blur"&&!retimed_words.is_empty(){
     let output_duration=keep_ranges.iter().map(|(a,b)|b-a).sum::<f64>();
     let plan=crate::clipper_parity::sentence_zoom_plan(&retimed_words,output_duration,1.12,2.0);
-    crate::clipper_parity::sentence_zoom_filter(&plan,1080,1920,30)
+    crate::clipper_parity::sentence_zoom_filter(&plan,1080,1920,clip_fps)
    }else{String::new()};
    if !dynamic_zoom_filter.is_empty()&&crop!="blur"{
     filters=filters.replace(",scale=iw*1.035:ih*1.035,crop=1080:1920","");
@@ -1774,7 +1776,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
-   let pillow_assets=crate::render::build_clip_overlay_assets(&retimed_words,clip_render_duration,1080,1920,
+   let pillow_assets=crate::render::build_clip_overlay_assets(&retimed_words,clip_render_duration,1080,1920,clip_fps,
     config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"),clip_style)
     .await.unwrap_or_default();
    let subtitle_filter=if has_captions&&pillow_assets.captions.is_none(){
@@ -1869,7 +1871,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     command.args(["-filter_complex",&complex,"-map",&format!("[{video_label}]"),"-map",&format!("{audio_input}:a:0")]);
    }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
    if keep_ranges.len()<=1{command.args(["-af","aresample=48000,aformat=channel_layouts=mono"]);}
-   command.args(["-r","30","-t"]).arg(format!("{source_window:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
+   command.args(["-r",clip_fps_text.as_str(),"-t"]).arg(format!("{source_window:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
     _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
