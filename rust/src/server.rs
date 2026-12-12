@@ -1883,7 +1883,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     other=>{jobs.fail(id,format!("Unsupported VIDEO_ENCODER '{other}'"));return;}
    };
    command.args(["-r",clip_fps_text.as_str(),"-t"]).arg(format!("{source_window:.3}")).args(&encoder_args)
-    .args(["-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
+    .args(["-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
     _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
