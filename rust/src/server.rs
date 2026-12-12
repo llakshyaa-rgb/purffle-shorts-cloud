@@ -1751,7 +1751,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    };
    let planned=clip_metadata.get(index).filter(|v|!v.is_null()).cloned().unwrap_or(Value::Null);
    let planned_hook=planned["hook_text"].as_str().unwrap_or("").trim();
-   let hook_text=if planned_hook.is_empty(){retimed_words.iter().take(6).map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ")}else{planned_hook.to_owned()};
+   let hook_text=if planned_hook.is_empty(){planned["title"].as_str().filter(|v|!v.trim().is_empty()).unwrap_or(fallback_title).to_owned()}else{planned_hook.to_owned()};
    let end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
