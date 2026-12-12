@@ -1081,6 +1081,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
     Ok(mut project)=>{
       if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
       if kind=="draft"{
+        project.script.extra.remove("_rust_prepared");
+        project.script.extra.remove("_rust_director_applied");
+        project.script.extra.remove("_rust_director_plan");
+        let _=project.script.save_atomic(Path::new(&project.script_path));
         jobs.finish(id,json!({"script":project.script,"script_path":project.script_path,"warnings":project.warnings}));
         return;
       }
@@ -1178,6 +1182,11 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         Ok(mut prepared)=>{prepared.warnings.splice(0..0,prior_warnings);prepared},
         Err(error)=>{jobs.fail(id,format!("Visual preparation failed after narration was ready: {error:#}"));return;}
        };
+      }else{
+       project.script.extra.remove("_rust_prepared");
+       project.script.extra.remove("_rust_director_applied");
+       project.script.extra.remove("_rust_director_plan");
+       let _=project.script.save_atomic(Path::new(&project.script_path));
       }
       jobs.update(id,"running",68,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
