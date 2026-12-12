@@ -355,6 +355,9 @@ impl GenerationEngine {
         let value=serde_json::from_str::<Value>(&cleaned).context("runtime correction returned invalid JSON")?;
         let mut candidate=ScriptDocument::from_json(&value.to_string())?;
         candidate.normalize(&script.topic,&script.style,&script.language,target_seconds)?;
+        // Keep source/creator metadata and the deferred-render storyboard plan when
+        // replacing narration; the measured-runtime pass must not erase production state.
+        for (key,value) in &script.extra{candidate.extra.entry(key.clone()).or_insert_with(||value.clone());}
         anyhow::ensure!(candidate.scenes.len()==script.scenes.len(),"runtime correction changed the scene count; visual storyboard retained");
         let spoken=candidate.narration_text();
         let candidate_count=if ["ja","zh","ko","th"].contains(&language){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
