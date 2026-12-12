@@ -65,8 +65,8 @@ pub fn retime_words(words:&[TimedWord],keep:&[(f64,f64)])->Vec<TimedWord>{
   let (a,b)=keep[index];
   if word.start<a-0.02{continue;}
   removed=a-keep.iter().take(index).map(|(x,y)|(y-x).max(0.0)).sum::<f64>();
-  let start=(word.start-removed).max(0.0);
-  let end=(word.end.min(b)-removed).max(start);
+  let start=((word.start-removed).max(0.0)*1000.0).round()/1000.0;
+  let end=((word.end.min(b)-removed).max(start)*1000.0).round()/1000.0;
   if end>start{out.push(TimedWord{start,end,text:word.text.clone()});}
  }
  out
