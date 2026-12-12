@@ -234,9 +234,9 @@ impl MediaClient {
     }
     async fn pexels_search(&self,r:&MediaSearch,key:&str,limit:usize)->Result<Vec<MediaAsset>>{
         let endpoint=if r.kind=="photo"{"https://api.pexels.com/v1/search"}else{"https://api.pexels.com/videos/search"};
-        let body=self.http.get(endpoint).header("Authorization",key)
-            .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",&limit.min(15).max(1).to_string()),("size","medium")])
-            .send().await.context("Pexels search failed")?.error_for_status()?.json::<Value>().await?;
+        let per_page=limit.min(15).max(1).to_string();
+        let body=self.send_with_retry(||self.http.get(endpoint).header("Authorization",key)
+            .query(&[("query",r.query.as_str()),("orientation",r.orientation.as_str()),("per_page",per_page.as_str()),("size","medium")]),"Pexels search").await?.json::<Value>().await?;
         let mut out=Vec::new();
         for (rank,item) in body.get(if r.kind=="photo"{"photos"}else{"videos"}).and_then(Value::as_array).into_iter().flatten().enumerate(){
             let files=if r.kind=="photo"{vec![item.get("src").cloned().unwrap_or(Value::Null)]}else{item.get("video_files").and_then(Value::as_array).cloned().unwrap_or_default()};
@@ -273,11 +273,9 @@ impl MediaClient {
         let query=r.query.chars().take(100).collect::<String>();
         let body=if r.kind=="photo"{
             let orientation=match r.orientation.as_str(){"portrait"=>"vertical","landscape"=>"horizontal",_=>"all"};
-            self.http.get(endpoint).query(&[("key",key),("q",query.as_str()),("image_type","photo"),("orientation",orientation),("per_page","20"),("safesearch","true")])
-                .send().await.context("Pixabay photo search failed")?.error_for_status()?.json::<Value>().await?
+            self.send_with_retry(||self.http.get(endpoint).query(&[("key",key),("q",query.as_str()),("image_type","photo"),("orientation",orientation),("per_page","20"),("safesearch","true")]),"Pixabay photo search").await?.json::<Value>().await?
         }else{
-            self.http.get(endpoint).query(&[("key",key),("q",query.as_str()),("per_page","20"),("safesearch","true")])
-                .send().await.context("Pixabay video search failed")?.error_for_status()?.json::<Value>().await?
+            self.send_with_retry(||self.http.get(endpoint).query(&[("key",key),("q",query.as_str()),("per_page","20"),("safesearch","true")]),"Pixabay video search").await?.json::<Value>().await?
         };
         let mut out=Vec::new();
         for (rank,item) in body.get("hits").and_then(Value::as_array).into_iter().flatten().enumerate(){
@@ -297,10 +295,9 @@ impl MediaClient {
         Ok(out)
     }
     async fn commons_search(&self,r:&MediaSearch,limit:usize)->Result<Vec<MediaAsset>>{
-        let body=self.http.get("https://commons.wikimedia.org/w/api.php")
+        let body=self.send_with_retry(||self.http.get("https://commons.wikimedia.org/w/api.php")
             .query(&[("action","query"),("generator","search"),("gsrsearch",r.query.as_str()),("gsrnamespace","6"),("gsrlimit","25"),("prop","imageinfo|categories"),("cllimit","max"),("iiprop","url|size|mime|extmetadata"),("format","json")])
-            .header("User-Agent","PurffleRustEngine/0.1 (media discovery)")
-            .send().await.context("Wikimedia Commons search failed")?.error_for_status()?.json::<Value>().await?;
+            .header("User-Agent","PurffleRustEngine/0.1 (media discovery)"),"Wikimedia Commons search").await?.json::<Value>().await?;
         let mut out=Vec::new();
         if let Some(pages)=body.pointer("/query/pages").and_then(Value::as_object){
             for (fallback_rank,(_id,item)) in pages.iter().enumerate(){
@@ -333,7 +330,7 @@ impl MediaClient {
     pub async fn download(&self,url:&str,directory:&Path)->Result<PathBuf>{
         anyhow::ensure!(url.starts_with("https://"),"only HTTPS media URLs are accepted");
         fs::create_dir_all(directory).await?;
-        let response=self.http.get(url).send().await?.error_for_status()?;
+        let response=self.send_with_retry(||self.http.get(url),"stock media download").await?;
         let kind=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
         let ext=if kind.contains("video"){"mp4"}else if kind.contains("png"){"png"}else if kind.contains("webp"){"webp"}else if kind.contains("gif"){"gif"}else{"jpg"};
         let declared=response.content_length().unwrap_or(0);
