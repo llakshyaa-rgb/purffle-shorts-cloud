@@ -378,8 +378,11 @@ asyncio.run(main())"#;
         let mut python_available = false;
         for attempt in 0..2 {
             for python in ["python3","python"] {
-                match Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar).output().await {
-                    Ok(output) => {
+                let execution=tokio::time::timeout(Duration::from_secs(55),
+                    Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar)
+                        .kill_on_drop(true).output()).await;
+                match execution {
+                    Ok(Ok(output)) => {
                         python_available = true;
                         if output.status.success() && fs::metadata(path).await.is_ok_and(|m|m.len()>0) {
                             let aligned=fs::read_to_string(&sidecar).await.ok().and_then(|raw|serde_json::from_str::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
@@ -391,14 +394,23 @@ asyncio.run(main())"#;
                         let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
                         break;
                     }
-                    Err(_) => continue,
+                    Ok(Err(_)) => continue,
+                    Err(_) => {
+                        python_available=true;
+                        tracing::warn!("Edge TTS attempt {} timed out after 55 seconds",attempt+1);
+                        let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
+                        break;
+                    }
                 }
             }
             if !python_available { break; }
             if attempt == 0 { tokio::time::sleep(Duration::from_secs(2)).await; }
         }
-        let status=Command::new("edge-tts").args(["--voice",voice,"--rate",rate,"--text",text,"--write-media"])
-            .arg(path).stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+        let mut cli=Command::new("edge-tts");
+        cli.args(["--voice",voice,"--rate",rate,"--text",text,"--write-media"]).arg(path)
+            .stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+        let status=tokio::time::timeout(Duration::from_secs(55),cli.status()).await
+            .context("edge-tts CLI timed out after 55 seconds")?
             .context("edge-tts CLI/package is not installed; install edge-tts or select another TTS_ENGINE")?;
         anyhow::ensure!(status.success(),"edge-tts exited with {status}");
         anyhow::ensure!(fs::metadata(path).await?.len()>0,"edge-tts generated an empty audio file");
