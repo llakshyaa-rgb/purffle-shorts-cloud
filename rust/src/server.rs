@@ -1213,7 +1213,11 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
          .filter(|v|!v.trim().is_empty()).unwrap_or(project.script.topic.as_str());
         let fallback_prompt=format!("Production fallback for scene {} shot {}: {}. Distinct, restrained abstract background; do not imply factual imagery.",shot.index+1,shot.part+1,prompt);
         match engine.generate_recovery_visual(&fallback_prompt,shot.index+1+shot.part*1000).await{
-         Ok(value)=>{project.warnings.push(format!("Scene {} shot {} used a local fallback visual because its selected media was unavailable.",shot.index+1,shot.part+1));(value.path,value.is_image)}
+         Ok(mut value)=>{
+          value.scene=shot.index+1;value.part=shot.part;
+          project.warnings.push(format!("Scene {} shot {} used a recovered stock/AI/library visual because its selected media was unavailable.",shot.index+1,shot.part+1));
+          let path=value.path.clone();let is_image=value.is_image;project.visuals.push(value);(path,is_image)
+         }
          Err(error)=>{jobs.fail(id,format!("Scene {} shot {} has no usable visual and fallback generation failed: {error:#}",shot.index+1,shot.part+1));return;}
         }
        };
