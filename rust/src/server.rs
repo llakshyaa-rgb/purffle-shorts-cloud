@@ -1618,17 +1618,25 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let source_path=if source.starts_with("https://")||source.starts_with("http://"){
    let dir=output_root.join("assets");let _=tokio::fs::create_dir_all(&dir).await;
    let template=dir.join(format!("clip-source-{id}.%(ext)s"));
-   let downloaded=tokio::process::Command::new("yt-dlp")
-    .args(["--no-playlist","--no-warnings","-f","bv*[height<=1080]+ba/b[height<=1080]","--merge-output-format","mp4","--print","after_move:filepath","-o"])
-    .arg(&template).arg(&source).output().await;
+   let downloaded=tokio::select!{
+    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+    result=tokio::process::Command::new("yt-dlp")
+     .args(["--no-playlist","--no-warnings","-f","bv*[height<=1080]+ba/b[height<=1080]","--merge-output-format","mp4","--print","after_move:filepath","-o"])
+     .arg(&template).arg(&source).kill_on_drop(true).output()=>result,
+   };
+   let direct_download=async||media.download(&source,&dir);
    match downloaded{
     Ok(o)if o.status.success()=>{
      let path=String::from_utf8_lossy(&o.stdout).lines().last().unwrap_or("").trim().to_owned();
      if !path.is_empty()&&Path::new(&path).is_file(){Path::new(&path).to_path_buf()}else{
-      match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("yt-dlp returned no file and direct download failed: {e:#}"));return;}}
+      match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=direct_download()=>result}{
+       Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("yt-dlp returned no file and direct download failed: {e:#}"));return;}
+      }
      }
     },
-    _=>match media.download(&source,&dir).await{Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Could not download source with yt-dlp or direct HTTPS: {e:#}"));return;}}
+    _=>match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=direct_download()=>result}{
+     Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Could not download source with yt-dlp or direct HTTPS: {e:#}"));return;}
+    }
    }
   }else{Path::new(&source).to_path_buf()};
   if !source_path.is_file(){jobs.fail(id,format!("Source video does not exist: {}",source_path.display()));return;}
@@ -1638,7 +1646,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let source_mature=source_record.as_ref().is_some_and(is_mature_record);
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",15,"probe","Reading source duration");
-  let source_probe=match crate::process::probe(&source_path).await{Ok(value)=>value,Err(error)=>{jobs.fail(id,format!("Could not inspect source video: {error:#}"));return;}};
+  let source_probe=match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=crate::process::probe(&source_path)=>result}{
+   Ok(value)=>value,Err(error)=>{jobs.fail(id,format!("Could not inspect source video: {error:#}"));return;}
+  };
   if !source_probe.has_video{jobs.fail(id,"Source file does not contain a video stream".into());return;}
   let duration=source_probe.duration;
   if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
