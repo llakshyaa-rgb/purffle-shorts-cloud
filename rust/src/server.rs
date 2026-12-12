@@ -1871,7 +1871,19 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     command.args(["-filter_complex",&complex,"-map",&format!("[{video_label}]"),"-map",&format!("{audio_input}:a:0")]);
    }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
    if keep_ranges.len()<=1{command.args(["-af","aresample=48000,aformat=channel_layouts=mono"]);}
-   command.args(["-r",clip_fps_text.as_str(),"-t"]).arg(format!("{source_window:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
+   let encoder=config.string("VIDEO_ENCODER").unwrap_or("libx264").to_ascii_lowercase();
+   let encoder=if encoder=="auto"{if cfg!(target_os="macos"){"h264_videotoolbox".to_owned()}else{"libx264".to_owned()}}else{encoder};
+   let crf=config.number("CRF").unwrap_or(21.0).round().clamp(0.0,35.0).to_string();
+   let preset=config.string("PRESET").unwrap_or("veryfast").to_owned();
+   let threads=if std::env::var_os("ANDROID_ROOT").is_some()||std::env::var_os("ANDROID_DATA").is_some(){"4"}else{"2"};
+   let encoder_args=match encoder.as_str(){
+    "h264_nvenc"=>vec!["-c:v".into(),"h264_nvenc".into(),"-preset".into(),"p5".into(),"-rc".into(),"vbr".into(),"-cq".into(),crf.clone(),"-b:v".into(),"0".into(),"-profile:v".into(),"high".into(),"-pix_fmt".into(),"yuv420p".into()],
+    "h264_videotoolbox"=>vec!["-c:v".into(),"h264_videotoolbox".into(),"-b:v".into(),"12M".into(),"-maxrate".into(),"16M".into(),"-bufsize".into(),"24M".into(),"-profile:v".into(),"high".into(),"-pix_fmt".into(),"yuv420p".into()],
+    "libx264"=>vec!["-c:v".into(),"libx264".into(),"-preset".into(),preset,"-crf".into(),crf,"-profile:v".into(),"high".into(),"-pix_fmt".into(),"yuv420p".into(),"-g".into(),(clip_fps*2).to_string(),"-threads".into(),threads.into()],
+    other=>{jobs.fail(id,format!("Unsupported VIDEO_ENCODER '{other}'"));return;}
+   };
+   command.args(["-r",clip_fps_text.as_str(),"-t"]).arg(format!("{source_window:.3}")).args(&encoder_args)
+    .args(["-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
     _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
