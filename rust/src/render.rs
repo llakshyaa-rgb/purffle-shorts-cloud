@@ -202,6 +202,50 @@ async fn mix_audio(request:&RenderRequest,total:f64,work:&Path)->Result<PathBuf>
  Ok(normalized)
 }
 
+/// Build the exact Python Pillow caption playlist for clipper output. Returns None
+/// when Pillow/fonts are unavailable so the caller can retain its FFmpeg subtitle fallback.
+pub async fn build_clip_caption_asset(
+    words:&[crate::clipper_parity::TimedWord],
+    total:f64,width:u32,height:u32,language:&str,out_dir:&Path,
+)->Result<Option<(PathBuf,i64)>>{
+    if words.is_empty()||!total.is_finite()||total<=0.0{return Ok(None);}
+    let caption_words=words.iter().filter(|w|w.end>w.start).map(|w|serde_json::json!({
+        "text":w.text,"start":w.start,"end":w.end,"speaker":"A"
+    })).collect::<Vec<_>>();
+    if caption_words.is_empty(){return Ok(None);}
+    let payload=serde_json::json!({
+        "width":width,"height":height,"language":language,"total":total,
+        "script_style":"clip","fps":30,"caption_words":caption_words,
+        "caption_style":std::env::var("CAPTION_STYLE").unwrap_or_else(|_|"auto".into()),
+        "caption_position":std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into()),
+        "caption_font":std::env::var("CAPTION_FONT").unwrap_or_default(),
+        "caption_fontsize":std::env::var("CAPTION_FONTSIZE").ok().and_then(|v|v.parse::<u32>().ok()).unwrap_or(0),
+        "caption_max_words":std::env::var("CAPTION_MAX_WORDS").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(4),
+        "caption_uppercase":std::env::var("CAPTION_UPPERCASE").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true),
+        "caption_emphasis":std::env::var("CAPTION_EMPHASIS").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true),
+        "caption_emphasis_words":[]
+    });
+    let asset_dir=out_dir.join(".purffle-clip-captions");
+    tokio::fs::create_dir_all(&asset_dir).await?;
+    let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
+    let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
+    if !helper.is_file(){return Ok(None);}
+    let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
+    let result=tokio::time::timeout(Duration::from_secs(120),
+        Command::new(python).current_dir(project_root).env("PYTHONPATH",project_root)
+            .arg(&helper).arg(serde_json::to_string(&payload)?).arg(&asset_dir)
+            .kill_on_drop(true).output()
+    ).await;
+    let Ok(Ok(output))=result else{return Ok(None);};
+    if !output.status.success(){return Ok(None);}
+    let value:serde_json::Value=serde_json::from_slice(&output.stdout).unwrap_or_default();
+    let Some(captions)=value.get("captions") else{return Ok(None);};
+    let Some(path)=captions.get("path").and_then(serde_json::Value::as_str).map(PathBuf::from) else{return Ok(None);};
+    let y=captions.get("y").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    if !path.is_file(){return Ok(None);}
+    Ok(Some((path,y)))
+}
+
 pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(request.scenes.len()<=300,"render is limited to 300 shots per job");
  anyhow::ensure!(request.width>=144&&request.height>=144&&request.width<=3840&&request.height<=3840,"invalid render dimensions");
