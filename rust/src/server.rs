@@ -1190,6 +1190,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       }
       jobs.update(id,"running",68,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
+      let mut visual_quality_matches=Vec::<bool>::new();
       let shot_plan=director::direct(&project.script);
       // Derive visual timing from the measured spoken-word track, not from
       // the script's estimated scene durations. Split long scenes at word/pause
@@ -1212,7 +1213,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        let asset=exact.or(base).or(adaptive);
        // Never repeat an offline generated placeholder across split shots. Reuse only
        // a real same-scene asset, and require a strong match for non-base candidates.
-       let (asset_path,is_image)=if let Some(asset)=asset{(asset.path.clone(),asset.is_image)}else{
+       let (asset_path,is_image,visual_match)=if let Some(asset)=asset{
+        (asset.path.clone(),asset.is_image,crate::generation::visual_asset_usable(&asset))
+       }else{
         let scene=project.script.scenes.get(shot.index);
         let prompt=scene.map(|v|if !v.image_prompt.trim().is_empty(){v.image_prompt.as_str()}else{v.search_query.as_str()})
          .filter(|v|!v.trim().is_empty()).unwrap_or(project.script.topic.as_str());
@@ -1221,11 +1224,13 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
          Ok(mut value)=>{
           value.scene=shot.index+1;value.part=shot.part;
           project.warnings.push(format!("Scene {} shot {} used a recovered stock/AI/library visual because its selected media was unavailable.",shot.index+1,shot.part+1));
-          let path=value.path.clone();let is_image=value.is_image;project.visuals.push(value);(path,is_image)
+          let path=value.path.clone();let is_image=value.is_image;let visual_match=crate::generation::visual_asset_usable(&value);
+          project.visuals.push(value);(path,is_image,visual_match)
          }
          Err(error)=>{jobs.fail(id,format!("Scene {} shot {} has no usable visual and fallback generation failed: {error:#}",shot.index+1,shot.part+1));return;}
         }
        };
+       visual_quality_matches.push(visual_match);
        let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
        if fantasy_style||shot.part>0{
         camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][(shot.index+shot.part)%6].to_owned();
@@ -1356,16 +1361,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let visual_total=if full_background{1}else{shots.len()};
         let visual_matches=if full_background{
             if result.background_path.as_ref().is_some_and(|path|Path::new(path).is_file()){1}else{0}
-        }else{
-            shots.iter().filter(|shot|{
-                project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==shot.part)
-                    .or_else(||project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==0))
-                    .is_some_and(|asset|{
-                        let model=asset.model.to_ascii_lowercase();
-                        Path::new(&asset.path).is_file()&&!model.contains("offline")&&!model.contains("placeholder")
-                    })
-            }).count()
-        };
+        }else{visual_quality_matches.iter().filter(|matched|**matched).count()};
         let visual_coverage=(visual_matches as f64/visual_total.max(1) as f64*100.0).round() as u32;
         let script_score=project.script.score.unwrap_or(0);
         let script_ok=script_score>=70;
