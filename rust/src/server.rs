@@ -1398,7 +1398,10 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE");
         fields.insert("mature_tone".into(),json!(mature));
         if offline_demo{fields.insert("source".into(),json!("offline_demo"));}
-        if mature||offline_demo{fields.insert("approval_status".into(),json!("private-only"));}
+        if mature||offline_demo{
+            fields.insert("privacy".into(),json!("private"));
+            fields.insert("approval_status".into(),json!("private-only"));
+        }
         fields.insert("folder".into(),json!(out_dir.display().to_string()));
         match history.add_video(&fields){
          Ok(video_id)=>{
