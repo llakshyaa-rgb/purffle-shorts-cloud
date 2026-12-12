@@ -1881,14 +1881,18 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let transcript_title=crate::clipper_parity::title_from_words(&retimed_words);
      let fallback_title=if transcript_title.is_empty(){format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))}else{transcript_title};
      let planned_title=planned["title"].as_str().unwrap_or("").trim();
-     let clip_title=if planned_title.is_empty(){fallback_title}else{planned_title.to_owned()};
+     let raw_title=if planned_title.is_empty(){fallback_title}else{planned_title.to_owned()};
+     let clip_title=if raw_title.chars().count()+8<=100{format!("{raw_title} #shorts")}else{
+      let mut out=String::new();for word in raw_title.split_whitespace(){let next=if out.is_empty(){word.to_owned()}else{format!("{out} {word}")};if next.chars().count()>100{break;}out=next;}out
+     };
      let planned_description=planned["description"].as_str().unwrap_or("").trim();
-     let description=if planned_description.is_empty(){if brief.is_empty(){clip_title.clone()}else{brief.to_owned()}}else{planned_description.to_owned()};
+     let description_base=if planned_description.is_empty(){if brief.is_empty(){clip_title.clone()}else{brief.to_owned()}}else{planned_description.to_owned()};
      let mut tags=planned["tags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
      if tags.is_empty(){tags=clip_title.split(|ch:char|!ch.is_alphanumeric()).filter(|v|v.chars().count()>=3).map(str::to_lowercase).collect::<Vec<_>>();tags.push("shorts".into());}
      tags.sort();tags.dedup();tags.truncate(20);
      let mut hashtags=planned["hashtags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
      if hashtags.is_empty(){hashtags=vec!["#shorts".to_owned()];for tag in &tags{if tag!="shorts"&&hashtags.len()<6{hashtags.push(format!("#{tag}"));}}}
+     let description=if hashtags.is_empty(){description_base}else{format!("{description_base}\n\n{}",hashtags.join(" "))};
      let clip_score=planned["score"].as_i64().map(|v|v.clamp(0,100) as f64).unwrap_or_else(||native_context.iter().filter_map(|v|v.get("score").and_then(Value::as_f64)).fold(0.0_f64,f64::max));
      let clip_reason=planned["reason"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned).unwrap_or_else(||if semantic_used{"Transcript-semantic selection with visual evidence and complete sentence boundaries".into()}else if native_used{"Native visual activity ranking with scene/silence analysis".into()}else{"Scene-change-assisted fallback selection".into()});
      let mut fields=serde_json::Map::new();
