@@ -565,7 +565,7 @@ impl GenerationEngine {
 
 
     async fn generate_remote_visual(&self,search_query:&str,topic:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>,reference:Option<&Path>)->Result<VisualAsset>{
-        let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pixabay","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
+        let allow_stock=sources.is_empty()||sources.iter().any(|v|["pexels","pexels-photos","pixabay","pixabay-photos","commons","wikimedia"].contains(&v.to_ascii_lowercase().as_str()));
         let allow_cloudflare=sources.is_empty()||sources.iter().any(|v|v.eq_ignore_ascii_case("cloudflare"));
         let allow_ai=sources.iter().any(|v|["openai","openai-images","pollinations","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()));
         anyhow::ensure!(allow_stock||allow_cloudflare||allow_ai,
@@ -589,9 +589,11 @@ impl GenerationEngine {
                 }
             }
         }else{
-            let order=sources.iter().filter(|v|!v.eq_ignore_ascii_case("local")).map(|v|v.to_ascii_lowercase()).collect::<Vec<_>>();
+            let mut order=sources.iter().filter(|v|!v.eq_ignore_ascii_case("local")).map(|v|v.to_ascii_lowercase()).collect::<Vec<_>>();
+            let source_priority=|source:&str|match source{"commons"|"wikimedia"=>0,"pixabay"=>1,"pixabay-photos"=>2,"pexels"=>3,"pexels-photos"=>4,_=>5};
+            order.sort_by_key(|source|source_priority(source));
             let first=order.first().map(String::as_str).unwrap_or("");
-            let stock_first=["pexels","pixabay","commons","wikimedia"].contains(&first);
+            let stock_first=["pexels","pexels-photos","pixabay","pixabay-photos","commons","wikimedia"].contains(&first);
             if stock_first{
                 match self.generate_stock_visual(search_query,topic,prompt,scene,need_seconds,avoid,sources,used).await{
                     Ok(asset)=>Ok(asset),
