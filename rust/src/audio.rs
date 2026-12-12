@@ -721,7 +721,6 @@ try:
   small=os.path.isdir(cache+"/faster-whisper/models--Systran--faster-whisper-small")
   if cuda and large: selected="large-v3-turbo"
   elif small: selected="small"
-  elif cuda and large: selected="large-v3-turbo"
   else:
    print("[]")
    raise SystemExit(0)
