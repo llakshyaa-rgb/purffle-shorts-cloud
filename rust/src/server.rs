@@ -1896,7 +1896,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
       if !cleaned.is_empty()&&seen_tags.insert(key)&&tag_chars+cost<=450{tag_chars+=cost;tags.push(cleaned);}
      }
      let mut hashtags=vec!["#shorts".to_owned()];
-     let mut seen_hashtags=std::collections::HashSet::from(["#shorts".to_owned()]);
+     let mut seen_hashtags=std::collections::HashSet::new();
+     seen_hashtags.insert("#shorts".to_owned());
      for raw in planned["hashtags"].as_array().into_iter().flatten().filter_map(Value::as_str){
       let clean=raw.chars().filter(|c|c.is_alphanumeric()||*c=='_').collect::<String>();
       if !clean.is_empty(){let tag=format!("#{clean}");if seen_hashtags.insert(tag.to_lowercase())&&hashtags.len()<6{hashtags.push(tag);}}
