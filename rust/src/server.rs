@@ -1774,7 +1774,12 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
    if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
    let temp_output=temp_folder.join("video.mp4");
-   let face_filter=if crop=="face"{crate::clip_analysis::face_crop_filter(&source_path,start,source_window,1080,1920,&config.cache_dir).await.ok().flatten()}else{None};
+   let face_filter=if crop=="face"{
+    tokio::select!{
+     _=token.cancelled()=>{let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
+     result=crate::clip_analysis::face_crop_filter(&source_path,start,source_window,1080,1920,&config.cache_dir)=>result.ok().flatten(),
+    }
+   }else{None};
    if face_filter.is_some(){face_tracked+=1;}
    let output_filter=if crop=="blur"{
     "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,boxblur=24:3,eq=brightness=-0.10[bg];[fg]scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2".to_owned()
@@ -1943,8 +1948,10 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    };
    match rendered{
     Ok(o)if o.status.success()&&temp_output.is_file()=>{
-     let measured_duration=crate::process::duration(&temp_output).await
-      .unwrap_or_else(|_|keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>());
+     let measured_duration=tokio::select!{
+      _=token.cancelled()=>{let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
+      result=crate::process::duration(&temp_output)=>result.unwrap_or_else(|_|keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>()),
+     };
      let transcript_title=crate::clipper_parity::title_from_words(&retimed_words);
      let fallback_title=if transcript_title.is_empty(){format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))}else{transcript_title};
      let planned_title=planned["title"].as_str().unwrap_or("").trim();
