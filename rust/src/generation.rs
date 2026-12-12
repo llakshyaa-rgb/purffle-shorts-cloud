@@ -640,6 +640,26 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         anyhow::bail!("Python/Pillow asset library unavailable: {last_error}")
     }
 
+    /// Recover a missing production shot using real media/artwork providers before
+    /// falling back to the deliberately plain offline placeholder. This keeps the
+    /// emergency path from degrading every provider hiccup into a flat PPM card.
+    pub(crate) async fn generate_recovery_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let mut used=std::collections::HashSet::new();
+        let mut failures=Vec::new();
+        match self.generate_remote_visual(prompt,prompt,scene,10.0,&[],&[],&mut used,None).await{
+            Ok(asset)=>return Ok(asset),
+            Err(error)=>failures.push(format!("automatic stock/AI recovery: {error:#}")),
+        }
+        match self.generate_local_visual(prompt,prompt,scene,"illustration","purffle_recovery").await{
+            Ok(asset)=>return Ok(asset),
+            Err(error)=>failures.push(format!("local Pillow recovery: {error:#}")),
+        }
+        match self.generate_offline_visual(prompt,scene).await{
+            Ok(asset)=>Ok(asset),
+            Err(error)=>Err(anyhow::anyhow!("all recovery visual paths failed: {}; offline fallback: {error:#}",failures.join("; "))),
+        }
+    }
+
     pub(crate) async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
         let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("offline-demo");
         tokio::fs::create_dir_all(&directory).await?;
