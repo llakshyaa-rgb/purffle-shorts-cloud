@@ -1346,11 +1346,48 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let credits=project.visuals.iter().map(|asset|asset.credit.clone()).collect::<Vec<_>>();
         let description=final_description(&project.script.description,&project.script.hashtags,w<=h,&credits,config.boolean("CREDIT_FOOTAGE"),&extra);
         let description=longform_chapter_description_timed(&description,&project.script,result.duration,&timeline);
+        // Match Python's publication quality gate: a rendered file can be kept for review,
+        // but it must not auto-publish when script, footage, captions or runtime fail.
+        let visual_total=if full_background{1}else{shots.len()};
+        let visual_matches=if full_background{
+            usize::from(result.background_path.as_ref().is_some_and(|path|Path::new(path).is_file()))
+        }else{
+            shots.iter().filter(|shot|{
+                project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==shot.part)
+                    .or_else(||project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==0))
+                    .is_some_and(|asset|{
+                        let model=asset.model.to_ascii_lowercase();
+                        Path::new(&asset.path).is_file()&&!model.contains("offline")&&!model.contains("placeholder")
+                    })
+            }).count()
+        };
+        let visual_coverage=(visual_matches as f64/visual_total.max(1) as f64*100.0).round() as u32;
+        let script_score=project.script.score.unwrap_or(100);
+        let script_ok=script_score>=70;
+        let visuals_ok=visual_coverage>=70;
+        let captions_ok=tokio::fs::metadata(&captions_path).await.is_ok_and(|meta|meta.len()>0);
+        let duration_ok=!project.script.style.eq_ignore_ascii_case("longform")
+            ||(result.duration-seconds as f64).abs()<=(seconds as f64*0.15).max(15.0);
+        let mut quality_issues=Vec::<String>::new();
+        if !script_ok{quality_issues.push(format!("Script score {script_score}/100 is below the 70-point publish threshold."));}
+        if !visuals_ok{quality_issues.push(format!("Matched visual coverage is {visual_coverage}% (70% required)."));}
+        if !captions_ok{quality_issues.push("A non-empty caption file was not produced.".into());}
+        if !duration_ok{quality_issues.push(format!("Long-form duration {:.1}s is outside the target window for {}s.",result.duration,seconds));}
+        let publish_ready=script_ok&&visuals_ok&&captions_ok&&duration_ok;
+        let upload_requested=body.get("upload").and_then(Value::as_bool).unwrap_or(false)||config.boolean("UPLOAD");
+        let review_required=upload_requested&&!publish_ready;
+        let quality_report=json!({"script_score":script_score,"script_ok":script_ok,"visual_coverage":visual_coverage,
+            "visual_matches":visual_matches,"visual_total":visual_total,"visuals_ok":visuals_ok,"captions_ok":captions_ok,
+            "duration_ok":duration_ok,"publish_ready":publish_ready,"issues":quality_issues});
+        let _=tokio::fs::write(out_dir.join("quality_report.json"),serde_json::to_vec_pretty(&quality_report).unwrap_or_default()).await;
+        fields.insert("quality_report".into(),quality_report.clone());
+        fields.insert("publish_ready".into(),json!(publish_ready));
         fields.insert("description".into(),json!(description));
         if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
         fields.insert("captions_path".into(),json!(captions_path.display().to_string()));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
-        fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!("rendered"));
+        fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!(if review_required{"review"}else{"rendered"}));
+        if review_required{fields.insert("approval_status".into(),json!("needs-review"));}
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
         fields.insert("privacy".into(),json!(privacy));
         let publish_to=body.get("publish_to").and_then(Value::as_array).map(|v|v.clone()).unwrap_or_else(||json!(config.list("PUBLISH_TO")));
@@ -1379,12 +1416,12 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
           let director_payload=json!({"version":1,"title":saved_script.title,"topic":saved_script.topic,"mode":"local_advisory","visual_treatment":shot_plan.first().and_then(|v|v.get("visual_treatment")).cloned().unwrap_or(json!("none")),"scenes":shot_plan});
           let _=tokio::fs::write(out_dir.join("director.json"),serde_json::to_vec_pretty(&director_payload).unwrap_or_default()).await;
           let _=tokio::fs::write(out_dir.join("director_notes.md"),director_notes.as_bytes()).await;
-          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt}});
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt},"quality_report":quality_report});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
-          notify_event(&config,"rendered",json!({"title":project.script.title,"detail":format!("Video #{video_id} rendered successfully")}));
-          let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(upload_state.clone(),video_id).ok()}else{None};
+          notify_event(&config,if review_required{"review_required"}else{"rendered"},json!({"title":project.script.title,"detail":if review_required{"Video rendered but held for quality review".to_owned()}else{format!("Video #{video_id} rendered successfully")}}));
+          let upload_job=if upload_requested&&publish_ready{spawn_youtube_upload(upload_state.clone(),video_id).ok()}else{None};
           let mut translation_jobs=Vec::new();
           if let Some(languages)=body.get("also_languages").and_then(Value::as_array){
            for language in languages.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(8){
@@ -1393,7 +1430,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
             }
            }
           }
-          jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings,"upload_job":upload_job,"translation_jobs":translation_jobs}));
+          jobs.finish(id,json!({"id":video_id,"title":project.script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":project.script,"warnings":project.warnings,"upload_job":upload_job,"translation_jobs":translation_jobs,"publish_ready":publish_ready,"review_required":review_required,"quality_report":quality_report}));
          },
          Err(e)=>jobs.fail(id,format!("Video rendered but history save failed: {e:#}"))
         }
