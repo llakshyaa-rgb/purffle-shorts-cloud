@@ -1752,7 +1752,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
    }else{String::new()};
    let mut command=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true);
-   command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path).arg("-t").arg(format!("{clip_duration:.3}"));
+   command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path);
    // Video-only sources still receive the silent soundtrack that Python builds for them.
    let audio_input=if source_probe.has_audio{0}else{
     command.args(["-f","lavfi","-t"]).arg(format!("{clip_duration:.3}")).args(["-i","anullsrc=channel_layout=mono:sample_rate=48000"]);
@@ -1784,7 +1784,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     complex.push_str("[out]");
     command.args(["-filter_complex",&complex,"-map","[out]","-map",&format!("{audio_input}:a:0")]);
    }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
-   command.args(["-r","30","-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
+   command.args(["-r","30","-t"]).arg(format!("{clip_duration:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
     _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
