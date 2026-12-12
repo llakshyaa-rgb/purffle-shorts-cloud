@@ -1737,9 +1737,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     f
    };
    let mut filters=output_filter;
-   if clip_style=="manga"{filters.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
-   else if clip_style=="cinematic"{filters.push_str(",eq=saturation=0.92:contrast=1.08");}
-   else if clip_style=="hype"{filters.push_str(",eq=saturation=1.28:contrast=1.12");}
+   if clip_style=="manga"{filters.push_str(",hue=s=0,eq=contrast=1.38:brightness=0.02,unsharp=5:5:0.8");}
+   else if clip_style=="cinematic"{filters.push_str(",eq=contrast=1.08:saturation=0.90:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=PI/5");}
+   else if clip_style=="hype"{filters.push_str(",eq=contrast=1.06:saturation=1.20");}
    jobs.update(id,"running",20+(index as u8*65/actual as u8),"rendering",&format!("Rendering clip {} of {actual}",index+1));
    let local_transcript_words=transcript_words.as_ref().map(|words|words.iter().filter(|w|w.end>start&&w.start<start+clip_duration)
     .map(|w|crate::clipper_parity::TimedWord{start:(w.start-start).max(0.0),end:(w.end-start).min(clip_duration),text:w.text.clone()})
@@ -1775,7 +1775,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
    let pillow_assets=crate::render::build_clip_overlay_assets(&retimed_words,clip_render_duration,1080,1920,
-    config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"))
+    config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"),clip_style)
     .await.unwrap_or_default();
    let subtitle_filter=if has_captions&&pillow_assets.captions.is_none(){
     let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
@@ -1810,9 +1810,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     complex.push_str(&format!("{labels}concat=n={}:v=1:a=1[vcat][acat];",keep_ranges.len()));
     if crop=="blur"{let fg=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else{"scale=1080:1920:force_original_aspect_ratio=decrease".to_owned()};complex.push_str(&format!("[vcat]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg2];[fg]{fg}[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2"));complex.push_str(&subtitle_filter);}
     else{let base=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else if zoom{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=iw*1.035:ih*1.035,crop=1080:1920".to_owned()}else{"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920".to_owned()};complex.push_str(&format!("[vcat]{base}"));}
-    if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
-    else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
-    else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
+    if clip_style=="manga"{complex.push_str(",hue=s=0,eq=contrast=1.38:brightness=0.02,unsharp=5:5:0.8");}
+    else if clip_style=="cinematic"{complex.push_str(",eq=contrast=1.08:saturation=0.90:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=PI/5");}
+    else if clip_style=="hype"{complex.push_str(",eq=contrast=1.06:saturation=1.20");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[outv];[acat]anull[outa]");
     let mut video_label="outv".to_owned();
@@ -1834,9 +1834,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }else if crop=="blur"{
     let fg=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else{"scale=1080:1920:force_original_aspect_ratio=decrease".to_owned()};
     let mut complex=format!("[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]{fg}[fg2];[bg][fg2]overlay=(W-w)/2:(H-h)/2");
-    if clip_style=="manga"{complex.push_str(",format=gray,eq=contrast=1.25:brightness=0.02");}
-    else if clip_style=="cinematic"{complex.push_str(",eq=saturation=0.92:contrast=1.08");}
-    else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
+    if clip_style=="manga"{complex.push_str(",hue=s=0,eq=contrast=1.38:brightness=0.02,unsharp=5:5:0.8");}
+    else if clip_style=="cinematic"{complex.push_str(",eq=contrast=1.08:saturation=0.90:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04,vignette=PI/5");}
+    else if clip_style=="hype"{complex.push_str(",eq=contrast=1.06:saturation=1.20");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[out]");
     let mut video_label="out".to_owned();
