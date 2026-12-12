@@ -81,7 +81,7 @@ pub fn sentence_zoom_plan(words:&[TimedWord],duration:f64,zoom:f64,min_seconds:f
   let sentence=punctuation||word.start-previous.end>0.45;
   if sentence&&word.start-last>=min_seconds&&duration-word.start>=min_seconds{
    level=if (level-1.0).abs()<0.001{zoom}else{1.0};
-   let time=(word.start-0.05).max(0.0);plan.push((time,level));last=time;
+   let time=(word.start-0.05).max(0.0);plan.push(((time*1000.0).round()/1000.0,level));last=time;
   }
  }
  plan
