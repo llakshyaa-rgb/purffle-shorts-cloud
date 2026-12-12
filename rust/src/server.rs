@@ -1755,9 +1755,12 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    let end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
-   let pillow_assets=crate::render::build_clip_overlay_assets(&retimed_words,clip_render_duration,1080,1920,clip_fps,
-    config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"),clip_style)
-    .await.unwrap_or_default();
+   let pillow_assets=tokio::select!{
+    _=token.cancelled()=>{let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
+    result=crate::render::build_clip_overlay_assets(&retimed_words,clip_render_duration,1080,1920,clip_fps,
+     config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"),clip_style)
+     =>result.unwrap_or_default(),
+   };
    let subtitle_filter=if has_captions&&pillow_assets.captions.is_none(){
     if let Some((ass,fonts))=pillow_assets.captions_ass.as_ref(){
      let ass=ass.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
@@ -1871,7 +1874,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     .args(["-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
-    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+    _=token.cancelled()=>{let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
     result=command.output()=>result,
    };
    match rendered{
