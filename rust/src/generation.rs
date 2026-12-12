@@ -456,7 +456,7 @@ impl GenerationEngine {
                 }
                 if offline{scene_sources.clear();}
                 let need_seconds=scene.duration.unwrap_or(4.0)+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
-                let mut remote=||self.generate_remote_visual(&scene.search_query,prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                let mut remote=||self.generate_remote_visual(&scene.search_query,&script.topic,prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if character_film&&scene_sources.is_empty(){
                     Err(anyhow::anyhow!("Character Film requires a configured AI image provider; stock footage and generic local artwork are not valid character substitutes"))
                 }else if offline{
@@ -528,7 +528,7 @@ impl GenerationEngine {
                     let query=if sentence.is_empty(){format!("{} distinct close-up detail alternate angle {}",scene.search_query,part+1)}else{format!("{} {}",scene.search_query,sentence)};
                     let shot_prompt=format!("{base_prompt}\n\nAdditional shot {}/{}: {}. Use a clearly different camera angle, framing or action from the previous shot while preserving the same subject, character identity, art direction and visual continuity. Do not repeat the previous composition.",part+1,parts,query);
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
-                    let mut remote=||self.generate_remote_visual(&query,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                    let mut remote=||self.generate_remote_visual(&query,&script.topic,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                     let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
                     let visual=if character_film&&scene_sources.is_empty(){
                         Err(anyhow::anyhow!("Character Film requires a configured AI image provider for every shot"))
@@ -665,7 +665,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
     pub(crate) async fn generate_recovery_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
         let mut used=std::collections::HashSet::new();
         let mut failures=Vec::new();
-        match self.generate_remote_visual(prompt,prompt,scene,10.0,&[],&[],&mut used,None).await{
+        match self.generate_remote_visual(prompt,prompt,prompt,scene,10.0,&[],&[],&mut used,None).await{
             Ok(asset)=>return Ok(asset),
             Err(error)=>failures.push(format!("automatic stock/AI recovery: {error:#}")),
         }
@@ -751,6 +751,11 @@ fn directed_stock_query(prompt:&str)->String{
  let words=clean.split(|c:char|!c.is_alphanumeric()&&c!='-'&&c!='\'')
   .filter(|w|w.chars().count()>1&&!stop.contains(&w.to_ascii_lowercase().as_str())).take(9).collect::<Vec<_>>();
  if words.len()>=2{words.join(" ")}else{String::new()}
+}
+fn simplify_stock_query(query:&str)->String{
+ let stop=["the","a","an","of","and","in","on","with","for","to","at","by","from","closeup","how","what","why","when","where","who","show","explain","describe","tell","make","create","communicate","communicates","communicating","communicated"];
+ query.to_lowercase().split(|c:char|!c.is_ascii_alphabetic())
+  .filter(|word|!word.is_empty()&&!stop.contains(word)).take(2).collect::<Vec<_>>().join(" ")
 }
 fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,prompt:&str)->bool{
  let tags=stock_terms(&format!("{} {} {}",item.text,item.categories,item.description));
