@@ -125,6 +125,25 @@ impl MediaClient {
             pixabay:std::env::var("PIXABAY_API_KEY").ok().filter(|s|!s.trim().is_empty()),
             cache:Arc::new(Mutex::new(HashMap::new())),cache_path:PathBuf::from(media_dir).join(".purffle_search_cache_rust.json")})
     }
+    async fn send_with_retry<F>(&self,mut build:F,label:&str)->Result<reqwest::Response>
+    where F:FnMut()->reqwest::RequestBuilder{
+        let mut last=String::new();
+        for attempt in 0..3{
+            match build().send().await{
+                Ok(response) if response.status().is_success()=>return Ok(response),
+                Ok(response)=>{
+                    let status=response.status();let body=response.text().await.unwrap_or_default();
+                    last=format!("HTTP {status}: {}",body.chars().take(400).collect::<String>());
+                    if !status.is_server_error()&&status!=reqwest::StatusCode::TOO_MANY_REQUESTS{
+                        anyhow::bail!("{label} failed: {last}");
+                    }
+                }
+                Err(error)=>last=error.to_string(),
+            }
+            if attempt<2{tokio::time::sleep(std::time::Duration::from_secs((attempt+1) as u64)).await;}
+        }
+        anyhow::bail!("{label} failed after three attempts: {last}")
+    }
     pub async fn search(&self,request:MediaSearch)->Result<Vec<MediaAsset>>{
         anyhow::ensure!(!request.query.trim().is_empty(),"media query cannot be empty");
         let limit=request.limit.clamp(1,30);
