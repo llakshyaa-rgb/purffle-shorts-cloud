@@ -1192,7 +1192,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let prompt=scene.map(|v|if !v.image_prompt.trim().is_empty(){v.image_prompt.as_str()}else{v.search_query.as_str()})
          .filter(|v|!v.trim().is_empty()).unwrap_or(project.script.topic.as_str());
         let fallback_prompt=format!("Production fallback for scene {} shot {}: {}. Distinct, restrained abstract background; do not imply factual imagery.",shot.index+1,shot.part+1,prompt);
-        match engine.generate_offline_visual(&fallback_prompt,shot.index+1+shot.part*1000).await{
+        match engine.generate_recovery_visual(&fallback_prompt,shot.index+1+shot.part*1000).await{
          Ok(value)=>{project.warnings.push(format!("Scene {} shot {} used a local fallback visual because its selected media was unavailable.",shot.index+1,shot.part+1));(value.path,value.is_image)}
          Err(error)=>{jobs.fail(id,format!("Scene {} shot {} has no usable visual and fallback generation failed: {error:#}",shot.index+1,shot.part+1));return;}
         }
