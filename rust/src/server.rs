@@ -1061,7 +1061,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
     _=>&["pexels","pixabay","commons","local","pollinations","openai","cloudflare"]
    };
    visual_sources.sort_by_key(|source|priorities.iter().position(|v|*v==source).unwrap_or(usize::MAX));
-   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:kind=="make"&&!full_background,avoid_media_ids:avoid_media_ids.clone(),offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
+   // Match Python's stage order: prepare/review the script, synthesize and measure voice,
+   // then spend time/API calls generating visuals only after runtime correction is complete.
+   let request=GenerateRequest{prompt:topic.clone(),style:style.clone(),language:language.clone(),target_seconds:Some(seconds),generate_visuals:false,avoid_media_ids:avoid_media_ids.clone(),offline_demo,skip_review:body.get("no_review").and_then(Value::as_bool).unwrap_or(false),
     provider_override:body.get("provider").and_then(Value::as_str).map(str::to_owned),model_override:body.get("model").and_then(Value::as_str).map(str::to_owned),
     visual_sources};
    let generated_script=supplied_script(&body).is_none();
@@ -1071,7 +1073,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
    let work=async{
     if let Some(value)=supplied{
      let script:ScriptDocument=serde_json::from_value(value).map_err(|e|anyhow::anyhow!("Edited script is invalid: {e}"))?;
-     engine.prepare_project_with_options(script,kind=="make"&&!full_background,&avoid_media_ids,&visual_sources,offline_mode).await
+     engine.prepare_project_with_options(script,false,&avoid_media_ids,&visual_sources,offline_mode).await
     }else{engine.generate(request).await}
    };
    let generated=tokio::select!{_ = token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=work=>result};
@@ -1168,7 +1170,16 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         }
        }
       }
-      jobs.update(id,"running",58,"rendering","Rendering scenes and audio");
+      jobs.update(id,"running",58,"footage","Selecting and generating scene visuals");
+      let need_visuals=kind=="make"&&!full_background;
+      if need_visuals{
+       let prior_warnings=project.warnings.clone();
+       project=match engine.prepare_project_with_options(project.script.clone(),true,&avoid_media_ids,&visual_sources,offline_mode).await{
+        Ok(mut prepared)=>{prepared.warnings.splice(0..0,prior_warnings);prepared},
+        Err(error)=>{jobs.fail(id,format!("Visual preparation failed after narration was ready: {error:#}"));return;}
+       };
+      }
+      jobs.update(id,"running",68,"rendering","Rendering scenes and audio");
       let mut scenes=Vec::new();
       let shot_plan=director::direct(&project.script);
       // Derive visual timing from the measured spoken-word track, not from
