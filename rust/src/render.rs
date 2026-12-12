@@ -570,7 +570,10 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }
  f.push(format!("[{audio_i}:a]anull[aout]"));
  cmd.args(["-filter_complex",&f.join(";")]);
- let encoder=request.encoder.to_ascii_lowercase();
+ // Python's Android renderer always uses a lightweight CPU x264 path to avoid
+ // overheating and unsupported hardware encoders on mobile Termux devices.
+ let android=std::env::var_os("ANDROID_ROOT").is_some()||std::env::var_os("ANDROID_DATA").is_some();
+ let encoder=if android{"libx264".to_owned()}else{request.encoder.to_ascii_lowercase()};
  let mut encode=match encoder.as_str(){
   "h264_nvenc"=>vec!["-c:v","h264_nvenc","-preset","p5","-rc","vbr","-cq"],
   "h264_videotoolbox"=>vec!["-c:v","h264_videotoolbox","-b:v","12M","-maxrate","16M","-bufsize","24M","-profile:v","high"],
@@ -581,11 +584,12 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  if encoder=="h264_nvenc"{args.extend(encode.drain(..).map(str::to_owned));args.push(request.crf.to_string());}
  else if encoder=="h264_videotoolbox"{args.extend(encode.drain(..).map(str::to_owned));}
  else{
-   let preset=match request.preset.to_ascii_lowercase().as_str(){
+   let preset=if android{"ultrafast".to_owned()}else{match request.preset.to_ascii_lowercase().as_str(){
     "ultrafast"|"superfast"|"veryfast"|"faster"|"fast"|"medium"|"slow"|"slower"|"veryslow"=>request.preset.to_ascii_lowercase(),
     _=>"veryfast".to_owned()
-   };
+   }};
    args.extend(encode.drain(..).map(str::to_owned));args.push(preset);args.extend(["-crf".into(),request.crf.to_string()]);
+   if android{args.extend(["-threads".into(),"2".into()]);}
  }
  cmd.args(["-map",&format!("[{last}]"),"-map","[aout]"]);
  cmd.args(&args).args(["-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-shortest"]).arg(&temp).stdout(Stdio::null()).stderr(Stdio::piped());
