@@ -1013,18 +1013,18 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
         let image_width=(((width as f64*scale/64.0).round() as u32)*64).max(512).min(1920);
         let image_height=(((height as f64*scale/64.0).round() as u32)*64).max(512).min(1920);
-        let request=if model.ends_with("flux-1-schnell"){
-            self.http.post(url).bearer_auth(token).json(&json!({"prompt":prompt.chars().take(2048).collect::<String>(),"steps":4}))
-        }else{
-            let mut form=reqwest::multipart::Form::new()
-                .text("prompt",prompt.chars().take(2048).collect::<String>())
-                .text("width",image_width.to_string()).text("height",image_height.to_string());
-            if model.ends_with("flux-2-dev"){form=form.text("steps","25");}
-            self.http.post(url).bearer_auth(token).multipart(form)
-        };
-        let response=request.send().await.context("Cloudflare image request failed")?;
-        let status=response.status();let bytes=response.bytes().await?;
-        anyhow::ensure!(status.is_success(),"Cloudflare image HTTP {status}: {}",String::from_utf8_lossy(&bytes).chars().take(500).collect::<String>());
+        let response=self.send_image_with_retry(||{
+            if model.ends_with("flux-1-schnell"){
+                self.http.post(url.clone()).bearer_auth(token).json(&json!({"prompt":prompt.chars().take(2048).collect::<String>(),"steps":4}))
+            }else{
+                let mut form=reqwest::multipart::Form::new()
+                    .text("prompt",prompt.chars().take(2048).collect::<String>())
+                    .text("width",image_width.to_string()).text("height",image_height.to_string());
+                if model.ends_with("flux-2-dev"){form=form.text("steps","25");}
+                self.http.post(url.clone()).bearer_auth(token).multipart(form)
+            }
+        },"Cloudflare image").await?;
+        let bytes=response.bytes().await?;
         let image_bytes=decode_cloudflare_image(&bytes)?;
         let path=self.cache.put_bytes(&key,"png",&image_bytes).await?;
         let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
