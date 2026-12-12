@@ -1892,7 +1892,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let mut tags=Vec::new();let mut seen_tags=std::collections::HashSet::new();let mut tag_chars=0usize;
      for raw in tag_candidates{
       let cleaned=raw.chars().filter(|c|!matches!(c,'<'|'>'|'"'|'#')&&(c.is_ascii()||c.is_alphanumeric())).take(60).collect::<String>().trim().to_owned();
-      let key=cleaned.to_lowercase();let cost=cleaned.chars().count()+usize::from(cleaned.contains(char::is_whitespace))*2+1;
+      let key=cleaned.to_lowercase();let cost=cleaned.chars().count()+(if cleaned.chars().any(char::is_whitespace){2}else{0})+1;
       if !cleaned.is_empty()&&seen_tags.insert(key)&&tag_chars+cost<=450{tag_chars+=cost;tags.push(cleaned);}
      }
      let mut hashtags=planned["hashtags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
