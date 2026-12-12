@@ -526,13 +526,14 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
 
 /// Produce the same publish-ready metadata as Python's clip planner, using the selected
 /// moments and transcript evidence. If no LLM is configured, callers retain their local fallback.
-pub async fn enrich_clip_metadata(config:&EngineConfig,transcript:&str,starts:&[f64],clip_len:f64,
+pub async fn enrich_clip_metadata(config:&EngineConfig,transcript:&str,starts:&[f64],durations:&[f64],clip_len:f64,
  brief:&str,language:&str,token:&CancellationToken)->Result<Vec<Value>>{
  if starts.is_empty()||token.is_cancelled(){return Ok(Vec::new());}
  let provider=match providers::resolve_provider(config){Ok(v)=>v,Err(_)=>return Ok(Vec::new())};
  let segments=parse_srt(transcript);
  let candidates=starts.iter().enumerate().map(|(index,start)|{
-  let end=(*start+clip_len).max(*start);
+  let span=durations.get(index).copied().unwrap_or(clip_len).max(0.1);
+  let end=(*start+span).max(*start);
   let excerpt=segments.iter().filter(|s|s.end>*start&&s.start<end)
    .map(|s|format!("[{:.1}-{:.1}] {}",s.start,s.end,s.text)).collect::<Vec<_>>().join("\n");
   json!({"index":index,"start":start,"end":end,"transcript":if excerpt.is_empty(){"(No transcript available; use only the supplied moment boundaries and avoid inventing spoken content.)".to_owned()}else{excerpt}})
