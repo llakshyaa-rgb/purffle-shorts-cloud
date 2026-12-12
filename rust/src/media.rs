@@ -378,4 +378,10 @@ mod tests{
   let mut unrelated=base.clone();unrelated.title="File:Ocean.jpg".into();
   assert_eq!(media_relevance(&unrelated,"octopus marine animal"),0.0);
  }
+ #[test]fn commons_does_not_double_count_filename_and_category_overlap(){
+  let item=MediaAsset{source:"commons".into(),id:"1".into(),title:"File:Octopus.jpg".into(),url:"https://example.com/a.jpg".into(),preview:String::new(),kind:"photo".into(),width:1600,height:900,duration:None,attribution:String::new(),rank:0,text:String::new(),description:"marine animal".into(),categories:"Octopus".into()};
+  // Python requires two distinct strong clues for a three-term subject.
+  // "octopus" appearing in both filename and categories is still only one clue.
+  assert_eq!(media_relevance(&item,"octopus marine animal"),0.0);
+ }
 }
