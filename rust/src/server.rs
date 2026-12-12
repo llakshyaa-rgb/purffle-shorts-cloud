@@ -1695,7 +1695,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   for index in 0..actual{
    if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
    let start=chosen_starts.get(index).copied().unwrap_or(0.0);
-   let clip_duration=chosen_durations.get(index).copied().unwrap_or(clip_duration).min(duration-start);
+   let clip_duration=chosen_durations.get(index).copied().unwrap_or(clip_len).min(duration-start);
    let clip_style=if style=="auto"{match index%3{0=>"cinematic",1=>"hype",_=>"manga"}}else{style};
    let temp_folder=output_root.join("clips").join(format!("job-{id}")).join(format!("clip-{}",index+1));
    if let Err(e)=tokio::fs::create_dir_all(&temp_folder).await{jobs.fail(id,format!("Could not create temporary clip folder: {e}"));return;}
