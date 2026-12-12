@@ -418,7 +418,7 @@ asyncio.run(main())"#;
             body["speed"] = json!((1.0 + rate / 100.0).clamp(0.25, 4.0));
         }
         let request = self.client.post("https://api.openai.com/v1/audio/speech")
-            .bearer_auth(key).json(&body);
+            .timeout(Duration::from_secs(180)).bearer_auth(key).json(&body);
         let response = send_retry(request, "OpenAI TTS").await?;
         save_response(response, path).await
     }
@@ -428,9 +428,9 @@ asyncio.run(main())"#;
             .context("ELEVENLABS_API_KEY or XI_API_KEY is required")?;
         let voice=if voice.is_empty(){"21m00Tcm4TlvDq8ikWAM"}else{voice};
         let model=self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("eleven_multilingual_v2");
-        let body=json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.3,"use_speaker_boost":true}});
+        let body=json!({"text":text,"model_id":model,"voice_settings":{"stability":0.45,"similarity_boost":0.8,"style":0.3}});
         let url=format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128");
-        let request=self.client.post(url).header("xi-api-key",&key).json(&body);
+        let request=self.client.post(url).timeout(Duration::from_secs(180)).header("xi-api-key",&key).json(&body);
         let response=send_retry(request,"ElevenLabs timestamp TTS").await?;
         let status=response.status();
         if status.is_success(){
