@@ -1667,11 +1667,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }
   }
 
-  let metadata_by_candidate=crate::clip_analysis::enrich_clip_metadata(&config,transcript_raw.as_deref().unwrap_or(""),&chosen_starts,clip_len,brief,config.string("LANGUAGE").unwrap_or("und"),&token).await.unwrap_or_default();
-  let mut ranked_candidates=chosen_starts.into_iter().enumerate().map(|(index,start)|{
-   let visual_duration=native_moments.iter().filter(|m|(m.start-start).abs()<0.75)
+  let candidate_durations=chosen_starts.iter().map(|start|{
+   native_moments.iter().filter(|m|(m.start-*start).abs()<0.75)
     .map(|m|m.end-m.start).min_by(|a,b|(a-clip_len).abs().total_cmp(&(b-clip_len).abs()))
-    .unwrap_or(clip_len).clamp(min_seconds.min(duration),max_seconds.min(duration));
+    .unwrap_or(clip_len).clamp(min_seconds.min(duration),max_seconds.min(duration))
+  }).collect::<Vec<_>>();
+  let metadata_by_candidate=crate::clip_analysis::enrich_clip_metadata(&config,transcript_raw.as_deref().unwrap_or(""),&chosen_starts,&candidate_durations,clip_len,brief,config.string("LANGUAGE").unwrap_or("und"),&token).await.unwrap_or_default();
+  let mut ranked_candidates=chosen_starts.into_iter().enumerate().map(|(index,start)|{
+   let visual_duration=candidate_durations.get(index).copied().unwrap_or(clip_len);
    (start,visual_duration,metadata_by_candidate.get(index).cloned().unwrap_or(Value::Null))
   }).collect::<Vec<_>>();
   ranked_candidates.sort_by(|a,b|b.2["score"].as_i64().unwrap_or(0).cmp(&a.2["score"].as_i64().unwrap_or(0)));
