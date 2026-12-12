@@ -1624,17 +1624,16 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      .args(["--no-playlist","--no-warnings","-f","bv*[height<=1080]+ba/b[height<=1080]","--merge-output-format","mp4","--print","after_move:filepath","-o"])
      .arg(&template).arg(&source).kill_on_drop(true).output()=>result,
    };
-   let direct_download=async||media.download(&source,&dir);
    match downloaded{
     Ok(o)if o.status.success()=>{
      let path=String::from_utf8_lossy(&o.stdout).lines().last().unwrap_or("").trim().to_owned();
      if !path.is_empty()&&Path::new(&path).is_file(){Path::new(&path).to_path_buf()}else{
-      match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=direct_download()=>result}{
+      match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=media.download(&source,&dir)=>result}{
        Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("yt-dlp returned no file and direct download failed: {e:#}"));return;}
       }
      }
     },
-    _=>match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=direct_download()=>result}{
+    _=>match tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},result=media.download(&source,&dir)=>result}{
      Ok(p)=>p,Err(e)=>{jobs.fail(id,format!("Could not download source with yt-dlp or direct HTTPS: {e:#}"));return;}
     }
    }
