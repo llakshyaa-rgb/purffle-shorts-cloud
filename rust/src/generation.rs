@@ -610,10 +610,12 @@ impl GenerationEngine {
     async fn generate_local_visual(&self,query:&str,prompt:&str,scene:usize,mode:&str,style_key:&str)->Result<VisualAsset>{
         let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
         tokio::fs::create_dir_all(&root).await?;
+        let root=tokio::fs::canonicalize(&root).await.context("could not resolve local asset library directory")?;
+        let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let py=r#"import json,sys
 from pathlib import Path
-sys.path.insert(0,str(Path.cwd().parent))
+sys.path.insert(0,str(Path.cwd()))
 from purffle_shorts.asset_library import get_or_create_asset,ensure_character_collection
 root=Path(sys.argv[1])
 if sys.argv[8].startswith("purffle_"): ensure_character_collection(root,int(sys.argv[4]),int(sys.argv[5]))
@@ -622,7 +624,8 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
 "#;
         let mut last_error=String::new();
         for python in ["python3","python"]{
-            match tokio::process::Command::new(python).arg("-c").arg(py).arg(&root).arg(if query.trim().is_empty(){prompt}else{query})
+            match tokio::process::Command::new(python).current_dir(project_root).env("PYTHONPATH",project_root)
+                .arg("-c").arg(py).arg(&root).arg(if query.trim().is_empty(){prompt}else{query})
                 .arg(prompt).arg(width.to_string()).arg(height.to_string()).arg(scene.to_string()).arg(mode).arg(style_key).output().await{
                 Ok(output) if output.status.success()=>{
                     let value:Value=serde_json::from_slice(&output.stdout).context("local asset library returned invalid JSON")?;
