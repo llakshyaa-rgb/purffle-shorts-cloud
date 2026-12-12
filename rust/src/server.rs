@@ -1350,7 +1350,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         // but it must not auto-publish when script, footage, captions or runtime fail.
         let visual_total=if full_background{1}else{shots.len()};
         let visual_matches=if full_background{
-            usize::from(result.background_path.as_ref().is_some_and(|path|Path::new(path).is_file()))
+            if result.background_path.as_ref().is_some_and(|path|Path::new(path).is_file()){1}else{0}
         }else{
             shots.iter().filter(|shot|{
                 project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==shot.part)
