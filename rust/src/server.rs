@@ -1780,8 +1780,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"),clip_style)
     .await.unwrap_or_default();
    let subtitle_filter=if has_captions&&pillow_assets.captions.is_none(){
-    let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
-    format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
+    if let Some((ass,fonts))=pillow_assets.captions_ass.as_ref(){
+     let ass=ass.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
+     let fonts=fonts.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
+     format!(",subtitles=filename='{}':fontsdir='{}'",ass,fonts)
+    }else{
+     let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
+     format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
+    }
    }else{String::new()};
    let mut command=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true);
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path);
