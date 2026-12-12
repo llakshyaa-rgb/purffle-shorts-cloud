@@ -1880,7 +1880,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     "h264_nvenc"=>vec!["-c:v".into(),"h264_nvenc".into(),"-preset".into(),"p5".into(),"-rc".into(),"vbr".into(),"-cq".into(),crf.clone(),"-b:v".into(),"0".into(),"-profile:v".into(),"high".into(),"-pix_fmt".into(),"yuv420p".into()],
     "h264_videotoolbox"=>vec!["-c:v".into(),"h264_videotoolbox".into(),"-b:v".into(),"12M".into(),"-maxrate".into(),"16M".into(),"-bufsize".into(),"24M".into(),"-profile:v".into(),"high".into(),"-pix_fmt".into(),"yuv420p".into()],
     "libx264"=>vec!["-c:v".into(),"libx264".into(),"-preset".into(),preset,"-crf".into(),crf,"-profile:v".into(),"high".into(),"-pix_fmt".into(),"yuv420p".into(),"-g".into(),(clip_fps*2).to_string(),"-threads".into(),threads.into()],
-    other=>{jobs.fail(id,format!("Unsupported VIDEO_ENCODER '{other}'"));return;}
+    other=>{tracing::warn!("Clip {} skipped: unsupported VIDEO_ENCODER '{other}'",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Unsupported VIDEO_ENCODER '{other}'")}));continue;}
    };
    command.args(["-r",clip_fps_text.as_str(),"-t"]).arg(format!("{source_window:.3}")).args(&encoder_args)
     .args(["-c:a","aac","-b:a","192k","-ar","48000","-movflags","+faststart"]).arg(&temp_output);
