@@ -357,9 +357,10 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
    chain.push_str(&format!(",trim=duration={:.3},setpts=PTS-STARTPTS,format=yuv420p",s.duration));
    f.push(format!("[{i}:v]{chain}[v{i}]"));
  }}
+ let android=std::env::var_os("ANDROID_ROOT").is_some()||std::env::var_os("ANDROID_DATA").is_some();
  let mut last="v0".to_owned();
  if !full_background{
- let transition=request.transition.to_ascii_lowercase();
+ let transition=if android{"none".to_owned()}else{request.transition.to_ascii_lowercase()};
  let tr_allowed=["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"];
  let t=if transition=="none"||transition.is_empty(){0.0}else{request.transition_seconds.clamp(0.0,2.0).min(request.scenes.iter().map(|s|s.duration).fold(f64::INFINITY,f64::min)/2.0)};
  if t>0.0&&request.scenes.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random"){
@@ -572,7 +573,6 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  cmd.args(["-filter_complex",&f.join(";")]);
  // Python's Android renderer always uses a lightweight CPU x264 path to avoid
  // overheating and unsupported hardware encoders on mobile Termux devices.
- let android=std::env::var_os("ANDROID_ROOT").is_some()||std::env::var_os("ANDROID_DATA").is_some();
  let encoder=if android{"libx264".to_owned()}else{request.encoder.to_ascii_lowercase()};
  let mut encode=match encoder.as_str(){
   "h264_nvenc"=>vec!["-c:v","h264_nvenc","-preset","p5","-rc","vbr","-cq"],
