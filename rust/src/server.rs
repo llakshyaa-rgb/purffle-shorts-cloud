@@ -1747,13 +1747,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     .map(|w|crate::clipper_parity::TimedWord{start:(w.start-start).max(0.0),end:(w.end-start).min(clip_duration),text:w.text.clone()})
     .filter(|w|w.end>w.start).collect::<Vec<_>>()).unwrap_or_default();
    let word_keep=if transcript_words.is_some(){Some(crate::clipper_parity::keep_ranges(&local_transcript_words,source_window,clip_fps,config.number("CLIP_MAX_PAUSE").unwrap_or(0.6),0.15))}else{None};
-   let keep_ranges=if jump_cuts{
-    if let Some(ranges)=word_keep.filter(|v|!v.is_empty()){ranges}else{
-     let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-nostats","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path)
-      .arg("-t").arg(format!("{source_window:.3}")).args(["-af","silencedetect=noise=-38dB:d=0.65","-f","null","-"]).output().await;
-     scan.ok().filter(|o|o.status.success()).map(|o|parse_silence_keep_ranges(&String::from_utf8_lossy(&o.stderr),source_window)).unwrap_or_else(||vec![(0.0,source_window)])
-    }
-   }else{vec![(0.0,source_window)]};
+   // Python does not invent silence cuts when a transcript is unavailable; only
+   // word-timed EDLs may shorten the clip, otherwise preserve the full source window.
+   let keep_ranges=if jump_cuts{word_keep.filter(|v|!v.is_empty()).unwrap_or_else(||vec![(0.0,source_window)])}else{vec![(0.0,source_window)]};
    let retimed_words=crate::clipper_parity::retime_words(&local_transcript_words,&keep_ranges);
    let dynamic_zoom_filter=if zoom&&crop!="blur"&&!retimed_words.is_empty(){
     let output_duration=keep_ranges.iter().map(|(a,b)|b-a).sum::<f64>();
@@ -1812,7 +1808,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     let mut complex=String::new();let mut labels=String::new();
     for (n,(a,b)) in keep_ranges.iter().enumerate(){
      let face_prefix=if crop=="face"{face_filter.as_deref().map(|v|format!("{v},")).unwrap_or_default()}else{String::new()};
-     complex.push_str(&format!("[0:v]{face_prefix}trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS[v{n}];[{audio_input}:a]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=mono[a{n}];"));
+     complex.push_str(&format!("[0:v]{face_prefix}trim=start={a:.6}:end={b:.6},setpts=PTS-STARTPTS[v{n}];[{audio_input}:a]atrim=start={a:.6}:end={b:.6},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=mono[a{n}];"));
      labels.push_str(&format!("[v{n}][a{n}]"));
     }
     complex.push_str(&format!("{labels}concat=n={}:v=1:a=1[vcat][acat];",keep_ranges.len()));
