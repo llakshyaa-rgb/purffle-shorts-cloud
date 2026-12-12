@@ -660,11 +660,15 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
     let local_model=config.string("ALIGNMENT_MODEL_PATH").filter(|v|!v.trim().is_empty()).unwrap_or("");
     // Alignment is optional: never download multi-GB Whisper weights as a side effect
     // of rendering. An explicit path must exist; named models must already be cached.
-    let model=if configured=="auto"{"small"}else{configured};
+    let model=configured;
     let cache_root=config.cache_dir.join("models").join("faster-whisper");
     let model_path=std::path::Path::new(model);
-    let cached_named=cache_root.join(format!("models--Systran--faster-whisper-{model}"));
-    if local_model.is_empty() && !model_path.exists() && !cached_named.exists(){return None;}
+    let cached_named=if model=="auto" {
+        ["small","large-v3-turbo"].iter().any(|name|cache_root.join(format!("models--Systran--faster-whisper-{name}")).exists())
+    } else {
+        model_path.exists() || cache_root.join(format!("models--Systran--faster-whisper-{model}")).exists()
+    };
+    if local_model.is_empty() && !cached_named{return None;}
     if !local_model.is_empty() && !std::path::Path::new(local_model).exists(){return None;}
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
     let script=r#"import json,sys,os,subprocess
@@ -689,7 +693,7 @@ try:
   pass
  # Match Python TTS alignment: auto uses the cached small CPU model or
  # the CUDA model selected by Rust; it must not silently skip CPU alignment.
- selected=local_model if local_model else model
+ selected=local_model if local_model else (("large-v3-turbo" if cuda else "small") if model=="auto" else model)
  m=WhisperModel(selected,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
                 download_root=cache+"/faster-whisper",local_files_only=True)
  segments,_=m.transcribe(samples,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
