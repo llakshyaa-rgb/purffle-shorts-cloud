@@ -141,8 +141,8 @@ pub fn keep_ranges(words:&[TimedWord],duration:f64,fps:u32,max_pause:f64,pad:f64
     let tail=(spoken.last().unwrap().end+0.25).min(duration);
     if duration-tail>1.0/fps as f64{cuts.push((tail,duration));}
     if cuts.is_empty(){return vec![(0.0,duration)];}
-    let snap=|t:f64|(t*fps as f64).round()/fps as f64;
-    let end=((duration*fps as f64+1e-6).floor()/fps as f64).max(0.0);
+    let snap=|t:f64|(((t*fps as f64).round()/fps as f64)*1_000_000.0).round()/1_000_000.0;
+    let end=(((duration*fps as f64+1e-6).floor()/fps as f64)*1_000_000.0).round()/1_000_000.0;
     let mut kept=Vec::new();let mut cursor=0.0;
     cuts.sort_by(|a,b|a.0.total_cmp(&b.0));
     for (a,b) in cuts{
