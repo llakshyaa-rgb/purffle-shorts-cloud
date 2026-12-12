@@ -441,31 +441,58 @@ print(json.dumps(out))
  Ok(result)
 }
 
-/// Score non-overlapping windows using measurable motion, cut density, detail, contrast and colour.
+/// Rank variable-length moments using motion, scene changes, visual detail, people,
+/// animation texture and OCR evidence. Short, medium and long windows are all considered;
+/// a single fixed window used to hide strong hooks that happened near either edge.
 pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:usize,min_seconds:f64,max_seconds:f64)->Vec<VisualMoment>{
- if features.len()<2||duration<=0.0||count==0{return Vec::new();}
- let mut span=max_seconds.min(duration);if span<min_seconds.min(1.0){return Vec::new();}
- span=span.min(min_seconds.max(32.0)).max(min_seconds.min(duration));
- let step=5.0_f64.max(span*0.45);let mut starts=Vec::new();let mut cursor=0.0;
- while cursor+span<=duration+0.01&&starts.len()<240{starts.push(cursor);cursor+=step;}
- if starts.is_empty(){starts.push(((duration-span)/2.0).max(0.0));}
- let mut candidates=Vec::new();
- for start in starts{let end=(start+span).min(duration);let inside=features.iter().filter(|f|f.time>=start&&f.time<=end).collect::<Vec<_>>();if inside.len()<2{continue;}
-  let changes=inside.iter().skip(1).map(|f|f.change).collect::<Vec<_>>();
-  let events=changes.iter().filter(|v|**v>=0.34).count();let motion=changes.iter().sum::<f64>()/changes.len().max(1) as f64;
-  let detail=inside.iter().map(|f|f.edge).sum::<f64>()/inside.len() as f64;
-  let contrast=inside.iter().map(|f|f.contrast).sum::<f64>()/inside.len() as f64;
-  let colour=inside.iter().map(|f|f.colour).sum::<f64>()/inside.len() as f64;
-  let faces=inside.iter().map(|f|f.face_signal).sum::<f64>()/inside.len() as f64;
-  let eyes=inside.iter().map(|f|f.eye_signal).sum::<f64>()/inside.len() as f64;
-  let animation=inside.iter().map(|f|f.animation_texture).sum::<f64>()/inside.len() as f64;
-  let ocr=inside.iter().map(|f|f.ocr_signal).sum::<f64>()/inside.len() as f64;
-  let cuts=inside.iter().filter(|f|f.scene_cut).count();
-  let score=(100.0*(0.30*(events as f64/3.0).min(1.0)+0.25*(motion*2.2).min(1.0)+0.16*detail+0.10*contrast+0.07*colour+0.06*faces+0.02*eyes+0.04*animation)).clamp(0.0,100.0) as u8;
-  if score>0{candidates.push(VisualMoment{start,end,score,reason:format!("Native pixel analysis: {events} activity spikes, {cuts} scene cuts; motion {motion:.2}, detail {detail:.2}, face signal {faces:.2}, animation texture {animation:.2}, OCR signal {ocr:.2}")});}
+ if features.len()<2||!duration.is_finite()||duration<=0.0||count==0{return Vec::new();}
+ let min_len=min_seconds.max(5.0).min(duration);
+ let max_len=max_seconds.max(min_len).min(duration);
+ let mid_len=((min_len+max_len)/2.0).clamp(min_len,max_len);
+ let mut spans=vec![min_len,mid_len,max_len];
+ spans.sort_by(f64::total_cmp);spans.dedup_by(|a,b|(*a-*b).abs()<0.5);
+ let mut candidates=Vec::<VisualMoment>::new();
+ for span in spans{
+  let step=5.0_f64.max(span*0.30);
+  let mut starts=Vec::new();let mut cursor=0.0;
+  while cursor+span<=duration+0.01&&starts.len()<300{starts.push(cursor);cursor+=step;}
+  let tail=(duration-span).max(0.0);
+  if starts.last().is_none_or(|last|tail-*last>1.0){starts.push(tail);}
+  for start in starts{
+   let end=(start+span).min(duration);
+   let inside=features.iter().filter(|f|f.time>=start&&f.time<=end).collect::<Vec<_>>();
+   if inside.len()<2{continue;}
+   let changes=inside.iter().skip(1).map(|f|f.change.clamp(0.0,1.0)).collect::<Vec<_>>();
+   let events=changes.iter().filter(|v|**v>=0.34).count();
+   let motion=changes.iter().sum::<f64>()/changes.len().max(1) as f64;
+   let detail=inside.iter().map(|f|f.edge.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let contrast=inside.iter().map(|f|f.contrast.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let colour=inside.iter().map(|f|f.colour.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let faces=inside.iter().map(|f|f.face_signal.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let eyes=inside.iter().map(|f|f.eye_signal.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let animation=inside.iter().map(|f|f.animation_texture.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let ocr=inside.iter().map(|f|f.ocr_signal.clamp(0.0,1.0)).sum::<f64>()/inside.len() as f64;
+   let cuts=inside.iter().filter(|f|f.scene_cut).count();
+   let event_score=(events as f64/3.0).min(1.0);
+   let motion_score=(motion*2.2).min(1.0);
+   // OCR is a modest cue, not a requirement: title cards/subtitles can identify
+   // a useful moment, but text-free footage must remain fully rankable.
+   let score=(100.0*(0.26*event_score+0.22*motion_score+0.15*detail+0.09*contrast
+    +0.06*colour+0.07*faces+0.02*eyes+0.05*animation+0.08*ocr)).clamp(0.0,100.0) as u8;
+   if score>0{
+    candidates.push(VisualMoment{start,end,score,reason:format!(
+     "Native visual evidence: {events} activity spikes, {cuts} scene cuts; motion {motion:.2}, detail {detail:.2}, face {faces:.2}, animation {animation:.2}, on-screen text {ocr:.2}"
+    )});
+   }
+  }
  }
- candidates.sort_by(|a,b|b.score.cmp(&a.score));let mut selected:Vec<VisualMoment>=Vec::new();
- for item in candidates{if selected.iter().any(|v|item.start<v.end&&item.end>v.start){continue;}selected.push(item);if selected.len()>=count{break;}}
+ candidates.sort_by(|a,b|b.score.cmp(&a.score).then_with(||a.start.total_cmp(&b.start)));
+ let mut selected:Vec<VisualMoment>=Vec::new();
+ for item in candidates{
+  if selected.iter().any(|v|item.start<v.end&&item.end>v.start){continue;}
+  selected.push(item);if selected.len()>=count{break;}
+ }
+ selected.sort_by(|a,b|a.start.total_cmp(&b.start));
  selected
 }
 
@@ -482,6 +509,19 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
   let features=(0..120).map(|i|VisualFeature{time:i as f64,luminance:0.5,contrast:0.6,edge:0.7,colour:0.6,change:if i%4==0{0.9}else{0.1},face_signal:0.0,eye_signal:0.0,animation_texture:0.0,ocr_signal:0.0,scene_cut:i%4==0}).collect::<Vec<_>>();
   let ranked=rank_native_visual_moments(&features,120.0,4,10.0,20.0);
   assert!(!ranked.is_empty());for pair in ranked.windows(2){assert!(pair[0].end<=pair[1].start||pair[1].end<=pair[0].start);}
+ }
+ #[test]fn native_ranker_considers_variable_clip_lengths_and_ocr_evidence(){
+  let features=(0..100).map(|i|{
+   let action=(38..=47).contains(&i);
+   VisualFeature{time:i as f64,luminance:0.5,contrast:if action{0.9}else{0.3},edge:if action{0.95}else{0.25},
+    colour:0.5,change:if action&&i%2==0{0.95}else{0.05},face_signal:if action{0.8}else{0.0},
+    eye_signal:0.0,animation_texture:0.0,ocr_signal:if action{0.9}else{0.0},scene_cut:action&&i%3==0}
+  }).collect::<Vec<_>>();
+  let ranked=rank_native_visual_moments(&features,100.0,3,10.0,30.0);
+  assert!(!ranked.is_empty());
+  assert!(ranked.iter().any(|v|v.end-v.start>=10.0&&v.end-v.start<=30.0));
+  assert!(ranked.iter().any(|v|v.reason.contains("on-screen text")));
+  for a in 0..ranked.len(){for b in a+1..ranked.len(){assert!(ranked[a].end<=ranked[b].start||ranked[b].end<=ranked[a].start);}}
  }
 }
 
