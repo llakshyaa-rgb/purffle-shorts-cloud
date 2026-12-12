@@ -1187,14 +1187,13 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        // Never drop a timed shot when a provider failed. Python's production
        // pipeline keeps the timeline intact with a per-scene fallback visual;
        // silently continuing here used to shorten the video and truncate narration.
-       let fallback;
-       let asset=if let Some(asset)=asset{asset}else{
+       let (asset_path,is_image)=if let Some(asset)=asset{(asset.path.clone(),asset.is_image)}else{
         let scene=project.script.scenes.get(shot.index);
         let prompt=scene.map(|v|if !v.image_prompt.trim().is_empty(){v.image_prompt.as_str()}else{v.search_query.as_str()})
          .filter(|v|!v.trim().is_empty()).unwrap_or(project.script.topic.as_str());
         let fallback_prompt=format!("Production fallback for scene {} shot {}: {}. Distinct, restrained abstract background; do not imply factual imagery.",shot.index+1,shot.part+1,prompt);
         match engine.generate_offline_visual(&fallback_prompt,shot.index+1+shot.part*1000).await{
-         Ok(value)=>{project.warnings.push(format!("Scene {} shot {} used a local fallback visual because its selected media was unavailable.",shot.index+1,shot.part+1));fallback=value;&fallback}
+         Ok(value)=>{project.warnings.push(format!("Scene {} shot {} used a local fallback visual because its selected media was unavailable.",shot.index+1,shot.part+1));(value.path,value.is_image)}
          Err(error)=>{jobs.fail(id,format!("Scene {} shot {} has no usable visual and fallback generation failed: {error:#}",shot.index+1,shot.part+1));return;}
         }
        };
@@ -1203,7 +1202,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][(shot.index+shot.part)%6].to_owned();
        }
        let effect=effect_plan.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
-       scenes.push(RenderScene{path:asset.path.clone(),duration:(shot.end-shot.start).max(0.1),is_image:asset.is_image,effect,camera});
+       scenes.push(RenderScene{path:asset_path,duration:(shot.end-shot.start).max(0.1),is_image,effect,camera});
       }
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
