@@ -960,10 +960,8 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
             return Ok(VisualAsset{scene,part:0,model:"pollinations:flux".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
         }
-        let request=self.http.get(url).bearer_auth(key);
-        let response=request.timeout(Duration::from_secs(180)).send().await.context("Pollinations image request failed")?;
-        let status=response.status();let bytes=response.bytes().await?;
-        anyhow::ensure!(status.is_success(),"Pollinations image HTTP {status}: {}",String::from_utf8_lossy(&bytes).chars().take(300).collect::<String>());
+        let response=self.send_image_with_retry(||self.http.get(url.clone()).bearer_auth(key).timeout(Duration::from_secs(180)),"Pollinations image").await?;
+        let bytes=response.bytes().await?;
         anyhow::ensure!(!bytes.is_empty(),"Pollinations returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":"pollinations:flux","prompt":prompt,"width":w,"height":h}))).await;
