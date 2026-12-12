@@ -119,7 +119,7 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
   selected.push((start,end,item["score"].as_f64().unwrap_or(0.0)));if selected.len()>=count{break;}
  }
  if selected.is_empty(){return Ok(None);}selected.sort_by(|a,b|b.2.total_cmp(&a.2));
- let mut starts=selected.into_iter().map(|v|v.0).collect::<Vec<_>>();starts.sort_by(f64::total_cmp);starts.truncate(count);
+ let mut starts=selected.into_iter().map(|v|v.0).collect::<Vec<_>>();starts.truncate(count);
  Ok(Some(starts))
 }
 
@@ -180,7 +180,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  selected.sort_by(|a,b|b.1.total_cmp(&a.1));
  let mut result=selected.into_iter().map(|v|v.0).collect::<Vec<_>>();
  if result.len()<count{return Ok(None);}
- result.truncate(count);result.sort_by(f64::total_cmp);Ok(Some(result))
+ result.truncate(count);Ok(Some(result))
 }
 
 /// Return an FFmpeg crop/scale chain that follows the largest detected face through a clip.
@@ -492,7 +492,6 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
   if selected.iter().any(|v|item.start<v.end&&item.end>v.start){continue;}
   selected.push(item);if selected.len()>=count{break;}
  }
- selected.sort_by(|a,b|a.start.total_cmp(&b.start));
  selected
 }
 
