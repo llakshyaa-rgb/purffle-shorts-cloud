@@ -817,11 +817,15 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
     async fn generate_stock_visual(&self,search_query:&str,prompt:&str,scene:usize,need_seconds:f64,avoid:&[String],sources:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let orientation=if width>height{"landscape"}else{"portrait"};
-        let stock_sources=sources.iter().filter_map(|v|match v.to_ascii_lowercase().as_str(){
+        let mut stock_sources=sources.iter().filter_map(|v|match v.to_ascii_lowercase().as_str(){
             "pexels"=>Some("pexels".to_owned()),"pexels-photos"=>Some("pexels-photos".to_owned()),
             "pixabay"=>Some("pixabay".to_owned()),"pixabay-photos"=>Some("pixabay-photos".to_owned()),
             "commons"|"wikimedia"=>Some("commons".to_owned()),_=>None
         }).collect::<Vec<_>>();
+        // Python normalizes stock-provider priority regardless of UI selection order.
+        let priority=|source:&str|match source{"commons"=>0,"pixabay"=>1,"pixabay-photos"=>2,"pexels"=>3,"pexels-photos"=>4,_=>5};
+        stock_sources.sort_by_key(|source|priority(source));
+        stock_sources.dedup();
         let mut queries=Vec::new();
         let directed=directed_stock_query(prompt);
         for (value,limit) in [(directed.as_str(),9usize),(search_query,7usize),(prompt,5usize)]{
@@ -846,13 +850,15 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
                     let rank_score=2.0/(1.0+0.25*item.rank as f64);
                     let score=4.0*relevance+rank_score+orientation_score+resolution+duration_score;
                     let asset_kind=item.kind.clone();
-                    candidates.push((score,item,asset_kind,key));
+                    let source_rank=if stock_sources.is_empty(){priority(match item.source.as_str(){"commons"=> "commons","pixabay"=>"pixabay","pexels"=>"pexels",_=>"unknown"})}
+                        else{stock_sources.iter().position(|source|match source.as_str(){"commons"=>item.source=="commons","pixabay"|"pixabay-photos"=>item.source=="pixabay","pexels"|"pexels-photos"=>item.source=="pexels",_=>false}).unwrap_or(usize::MAX)};
+                    candidates.push((source_rank,score,item,asset_kind,key));
                 }
             }
             if !candidates.is_empty(){break;}
         }
-        candidates.sort_by(|a,b|b.0.total_cmp(&a.0));
-        let Some((_,item,kind,key))=candidates.into_iter().next()else{
+        candidates.sort_by(|a,b|a.0.cmp(&b.0).then_with(||b.1.total_cmp(&a.1)));
+        let Some((_,_,item,kind,key))=candidates.into_iter().next()else{
             anyhow::bail!("no suitable Pexels/Pixabay/Commons visual found for '{}'",search_query);
         };
         let directory=PathBuf::from(self.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets").join("stock");
