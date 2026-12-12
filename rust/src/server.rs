@@ -1804,7 +1804,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     let mut complex=String::new();let mut labels=String::new();
     for (n,(a,b)) in keep_ranges.iter().enumerate(){
      let face_prefix=if crop=="face"{face_filter.as_deref().map(|v|format!("{v},")).unwrap_or_default()}else{String::new()};
-     complex.push_str(&format!("[0:v]{face_prefix}trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS[v{n}];[{audio_input}:a]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS[a{n}];"));
+     complex.push_str(&format!("[0:v]{face_prefix}trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS[v{n}];[{audio_input}:a]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=mono[a{n}];"));
      labels.push_str(&format!("[v{n}][a{n}]"));
     }
     complex.push_str(&format!("{labels}concat=n={}:v=1:a=1[vcat][acat];",keep_ranges.len()));
@@ -1868,6 +1868,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     }
     command.args(["-filter_complex",&complex,"-map",&format!("[{video_label}]"),"-map",&format!("{audio_input}:a:0")]);
    }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
+   if keep_ranges.len()<=1{command.args(["-af","aresample=48000,aformat=channel_layouts=mono"]);}
    command.args(["-r","30","-t"]).arg(format!("{source_window:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
    let rendered=tokio::select!{
