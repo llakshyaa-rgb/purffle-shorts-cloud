@@ -1202,11 +1202,16 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let effect_plan=crate::effects::choose_effects(&project.script,&shots);
       let fantasy_style=project.script.style.eq_ignore_ascii_case("fantasy");
       for (shot_index,shot) in shots.iter().enumerate(){
-       let asset=project.visuals.iter().find(|a|a.scene==shot.index+1&&a.part==shot.part)
-        .or_else(||project.visuals.iter().find(|a|a.scene==shot.index+1&&a.part==0));
-       // Never drop a timed shot when a provider failed. Python's production
-       // pipeline keeps the timeline intact with a per-scene fallback visual;
-       // silently continuing here used to shorten the video and truncate narration.
+       let scene_query=project.script.scenes.get(shot.index).map(|scene|scene.search_query.as_str()).unwrap_or("");
+       let exact=project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==shot.part&&crate::generation::visual_asset_usable(asset)).cloned();
+       let base=project.visuals.iter().find(|asset|asset.scene==shot.index+1&&asset.part==0&&crate::generation::visual_asset_usable(asset)).cloned();
+       let adaptive=project.visuals.iter().filter(|asset|asset.scene==shot.index+1&&asset.part!=shot.part&&crate::generation::visual_asset_usable(asset))
+        .map(|asset|(crate::generation::visual_asset_relevance(asset,scene_query),asset.part.abs_diff(shot.part),asset))
+        .filter(|(score,distance,_)|*score>=0.58&&(*distance!=1||*score>=0.76))
+        .max_by(|a,b|a.0.total_cmp(&b.0)).map(|(_,_,asset)|asset.clone());
+       let asset=exact.or(base).or(adaptive);
+       // Never repeat an offline generated placeholder across split shots. Reuse only
+       // a real same-scene asset, and require a strong match for non-base candidates.
        let (asset_path,is_image)=if let Some(asset)=asset{(asset.path.clone(),asset.is_image)}else{
         let scene=project.script.scenes.get(shot.index);
         let prompt=scene.map(|v|if !v.image_prompt.trim().is_empty(){v.image_prompt.as_str()}else{v.search_query.as_str()})
