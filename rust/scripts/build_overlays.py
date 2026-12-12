@@ -20,7 +20,7 @@ def main() -> int:
         from purffle_shorts.overlays import (
             ChatMessage, ChatScreen, resolve_font, post_card_png,
             creator_panel_png, number_badge_png, hook_png, cta_png, watermark_png,
-            PillowCaptions, CAPTION_STYLES, _auto_caption_style, _auto_caption_font, needs_ass,
+            PillowCaptions, CAPTION_STYLES, _auto_caption_style, _auto_caption_font, needs_ass, write_ass,
         )
         from purffle_shorts.timing import Word, caption_chunks
         settings=Settings.from_env().with_overrides(
@@ -37,7 +37,7 @@ def main() -> int:
         )
         font,_=resolve_font(settings,"sans")
         assets={}
-        if payload.get("caption_words") and not payload.get("chat_timeline") and not needs_ass(settings):
+        if payload.get("caption_words") and not payload.get("chat_timeline"):
             words=[Word(text=str(w.get("text","")),start=float(w.get("start",0)),end=float(w.get("end",0)),speaker=str(w.get("speaker","A"))) for w in payload["caption_words"]]
             chunks=caption_chunks(words,max_words=settings.caption_max_words,total=total)
             if chunks:
@@ -48,10 +48,20 @@ def main() -> int:
                 if not settings.caption_uppercase and style.font=="anton":
                     from dataclasses import replace
                     style=replace(style,font="sans")
-                caption_font,_=resolve_font(settings,style.font)
-                renderer=PillowCaptions(settings,style,caption_font,emphasis=(set(payload.get("caption_emphasis_words",[])) if settings.caption_emphasis else None))
-                playlist=renderer.build(chunks,total,out/"captions")
-                assets["captions"]={"path":str(playlist.resolve()),"concat":True,"x":0,"y":renderer.band_y}
+                emphasis=(set(payload.get("caption_emphasis_words",[])) if settings.caption_emphasis else None)
+                if needs_ass(settings):
+                    caption_font,family=resolve_font(settings,style.font)
+                    fonts=out/"fonts";fonts.mkdir(parents=True,exist_ok=True)
+                    if caption_font: 
+                        import shutil
+                        shutil.copy(caption_font,fonts/Path(caption_font).name)
+                    ass=write_ass(settings,style,family,chunks,total,out/"captions.ass",emphasis=emphasis)
+                    assets["captions_ass"]={"path":str(ass.resolve()),"fonts_dir":str(fonts.resolve())}
+                else:
+                    caption_font,_=resolve_font(settings,style.font)
+                    renderer=PillowCaptions(settings,style,caption_font,emphasis=emphasis)
+                    playlist=renderer.build(chunks,total,out/"captions")
+                    assets["captions"]={"path":str(playlist.resolve()),"concat":True,"x":0,"y":renderer.band_y}
 
         from purffle_shorts.narrator import _mascot, _callout
         for i,item in enumerate(payload.get("overlays",[])):
