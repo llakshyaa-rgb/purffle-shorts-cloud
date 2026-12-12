@@ -1887,9 +1887,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      };
      let planned_description=planned["description"].as_str().unwrap_or("").trim();
      let description_base=if planned_description.is_empty(){if brief.is_empty(){clip_title.clone()}else{brief.to_owned()}}else{planned_description.to_owned()};
-     let mut tags=planned["tags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
-     if tags.is_empty(){tags=clip_title.split(|ch:char|!ch.is_alphanumeric()).filter(|v|v.chars().count()>=3).map(str::to_lowercase).collect::<Vec<_>>();tags.push("shorts".into());}
-     tags.sort();tags.dedup();tags.truncate(20);
+     let mut tag_candidates=planned["tags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+     tag_candidates.push(raw_title.clone());tag_candidates.push("shorts".into());
+     let mut tags=Vec::new();let mut seen_tags=std::collections::HashSet::new();let mut tag_chars=0usize;
+     for raw in tag_candidates{
+      let cleaned=raw.chars().filter(|c|!matches!(c,'<'|'>'|'"'|'#')&&(c.is_ascii()||c.is_alphanumeric())).take(60).collect::<String>().trim().to_owned();
+      let key=cleaned.to_lowercase();let cost=cleaned.chars().count()+usize::from(cleaned.contains(char::is_whitespace))*2+1;
+      if !cleaned.is_empty()&&seen_tags.insert(key)&&tag_chars+cost<=450{tag_chars+=cost;tags.push(cleaned);}
+     }
      let mut hashtags=planned["hashtags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
      if hashtags.is_empty(){hashtags=vec!["#shorts".to_owned()];for tag in &tags{if tag!="shorts"&&hashtags.len()<6{hashtags.push(format!("#{tag}"));}}}
      let description=if hashtags.is_empty(){description_base}else{format!("{description_base}\n\n{}",hashtags.join(" "))};
