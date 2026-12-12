@@ -1659,8 +1659,11 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let possible_ideas=(duration/(clip_len*0.65).max(1.0)).floor().max(actual as f64) as usize;
   let candidate_count=requested_ideas.min(possible_ideas.max(actual));
   jobs.update(id,"running",18,"analyse_scenes","Finding scene-change boundaries");
-  let scan=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
-   .args(["-vf","select='gt(scene,0.25)',showinfo","-an","-f","null","-"]).output().await;
+  let scan=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   result=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true).args(["-hide_banner","-loglevel","info","-i"]).arg(&source_path)
+    .args(["-vf","select='gt(scene,0.25)',showinfo","-an","-f","null","-"]).output()=>result,
+  };
   let mut scene_times=Vec::<f64>::new();
   if let Ok(output)=scan{
    for line in String::from_utf8_lossy(&output.stderr).lines(){
@@ -1675,7 +1678,11 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let analysis_work=output_root.join("clips").join(format!("job-{id}")).join("analysis");
   if let Err(e)=tokio::fs::create_dir_all(&analysis_work).await{jobs.fail(id,format!("Could not create clip analysis folder: {e}"));return;}
   let mut native_features=crate::clip_analysis::native_visual_features(&source_path,duration,&analysis_work,1.5,240,&token).await.unwrap_or_default();
-  let native_context=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180).await.unwrap_or_else(|_|json!({}));
+  let native_context=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   result=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180)
+    =>result.unwrap_or_else(|_|json!({})),
+  };
   let brief=body.get("brief").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim();
   let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,candidate_count,brief,&token).await.ok().flatten();
   let transcript_path=if source_path.with_extension("srt").is_file(){source_path.with_extension("srt")}else{analysis_work.join("transcript.srt")};
@@ -1689,7 +1696,10 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    extracted.ok().filter(|o|o.status.success()&&path.is_file()).map(|_|path)
   };
   let transcript_words=if let Some(audio)=word_audio.as_ref(){
-   crate::audio::transcribe_words_for_clipper(audio,config.string("LANGUAGE").unwrap_or("en"),&config).await
+   tokio::select!{
+    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+    result=crate::audio::transcribe_words_for_clipper(audio,config.string("LANGUAGE").unwrap_or("en"),&config)=>result,
+   }
   }else{None};
   let semantic_used=semantic.is_some();
   let mut chosen_starts=semantic.unwrap_or_default();
