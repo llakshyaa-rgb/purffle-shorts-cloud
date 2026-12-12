@@ -710,7 +710,8 @@ fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
  let evidence=stock_terms(&item.text);
  if item.source=="commons"{
   let filename=stock_terms(&item.title);let categories=stock_terms(&item.categories);let description=stock_terms(&item.description);let hits=subject.intersection(&filename).count();let category_hits=subject.intersection(&categories).count();let description_hits=subject.intersection(&description).count();
-  if hits==0||(subject.len()>=3&&hits+category_hits<2){return 0.0;}
+  let strong_hits=filename.union(&categories).filter(|word|subject.contains(*word)).count();
+  if hits==0||(subject.len()>=3&&strong_hits<2){return 0.0;}
   let place_terms=["antarctica","arctic","moon","mars","earth"];
   if subject.iter().any(|w|place_terms.contains(&w.as_str())&&!filename.contains(w)&&!categories.contains(w)){return 0.0;}
   return (0.70*hits as f64/subject.len() as f64+0.20*category_hits as f64/subject.len() as f64+0.10*description_hits as f64/subject.len() as f64).min(1.0);
