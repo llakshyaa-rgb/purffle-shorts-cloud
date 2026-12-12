@@ -697,12 +697,19 @@ try:
   cuda=ctranslate2.get_cuda_device_count()>0
  except Exception:
   pass
- # Match Python: automatic alignment stays lightweight on CPU; explicitly
- # selecting faster-whisper still enables the cached small CPU model.
+ # Match Python Studio alignment: auto skips CPU Whisper; explicitly selecting
+ # faster-whisper still enables CPU transcription. Never download weights implicitly.
  if mode=="auto" and not cuda:
   print("[]")
   raise SystemExit(0)
- selected=local_model if local_model else (("large-v3-turbo" if cuda else "small") if model=="auto" else model)
+ if local_model:
+  selected=local_model
+ elif model=="auto":
+  large=os.path.isdir(cache+"/faster-whisper/models--Systran--faster-whisper-large-v3-turbo")
+  small=os.path.isdir(cache+"/faster-whisper/models--Systran--faster-whisper-small")
+  selected="large-v3-turbo" if cuda and large else ("small" if small else ("large-v3-turbo" if large else "small"))
+ else:
+  selected=model
  m=WhisperModel(selected,device="cuda" if cuda else "cpu",compute_type="float16" if cuda else "int8",
                 download_root=cache+"/faster-whisper",local_files_only=True)
  segments,_=m.transcribe(samples,language=language,word_timestamps=True,initial_prompt=prompt[:800] or None)
