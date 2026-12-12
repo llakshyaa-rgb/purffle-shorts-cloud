@@ -1768,13 +1768,16 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    }else{
     transcript_raw.as_ref().map(|raw|crate::clip_analysis::clip_captions_srt(raw,start,&keep_ranges)).unwrap_or_default()
    };
+   let planned=clip_metadata.get(index).filter(|v|!v.is_null()).cloned().unwrap_or(Value::Null);
+   let planned_hook=planned["hook_text"].as_str().unwrap_or("").trim();
+   let hook_text=if planned_hook.is_empty(){retimed_words.iter().take(6).map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ")}else{planned_hook.to_owned()};
+   let end_cta=body.get("end_cta").and_then(Value::as_str).or_else(||config.string("END_CTA")).unwrap_or("");
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
-   let pillow_caption=if !retimed_words.is_empty(){
-    crate::render::build_clip_caption_asset(&retimed_words,clip_render_duration,1080,1920,
-     config.string("LANGUAGE").unwrap_or("en"),&temp_folder).await.ok().flatten()
-   }else{None};
-   let subtitle_filter=if has_captions&&pillow_caption.is_none(){
+   let pillow_assets=crate::render::build_clip_overlay_assets(&retimed_words,clip_render_duration,1080,1920,
+    config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"))
+    .await.unwrap_or_default();
+   let subtitle_filter=if has_captions&&pillow_assets.captions.is_none(){
     let escaped=captions_path.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
     format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
    }else{String::new()};
@@ -1785,11 +1788,18 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     command.args(["-f","lavfi","-t"]).arg(format!("{source_window:.3}")).args(["-i","anullsrc=channel_layout=mono:sample_rate=48000"]);
     1
    };
-   let caption_input=if let Some((path,_))=pillow_caption.as_ref(){
-    let index=audio_input+1;
+   let mut next_input=audio_input+1;
+   let caption_input=if let Some((path,_))=pillow_assets.captions.as_ref(){
+    let index=next_input;next_input+=1;
     command.args(["-f","concat","-safe","0","-i"]).arg(path);
     Some(index)
    }else{None};
+   let mut overlay_inputs=Vec::<(usize,usize)>::new();
+   for (overlay_index,asset) in pillow_assets.overlays.iter().enumerate(){
+    let input_index=next_input;next_input+=1;
+    command.args(["-loop","1","-t"]).arg(format!("{source_window:.3}")).arg("-i").arg(&asset.path);
+    overlay_inputs.push((overlay_index,input_index));
+   }
    if keep_ranges.len()>1{
     let mut complex=String::new();let mut labels=String::new();
     for (n,(a,b)) in keep_ranges.iter().enumerate(){
@@ -1805,11 +1815,22 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[outv];[acat]anull[outa]");
-    let video_map=if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_caption.as_ref()){
-     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[outv][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[outvcap]"));
-     "[outvcap]"
-    }else{"[outv]"};
-    command.args(["-filter_complex",&complex,"-map",video_map,"-map","[outa]"]);
+    let mut video_label="outv".to_owned();
+    if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_assets.captions.as_ref()){
+     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[{video_label}][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[clipcaption]"));
+     video_label="clipcaption".into();
+    }
+    for (overlay_index,input_i) in &overlay_inputs{
+     let asset=&pillow_assets.overlays[*overlay_index];
+     let start=asset.start.clamp(0.0,clip_render_duration);
+     let end=(start+asset.duration.max(0.1)).min(clip_render_duration);
+     let label=format!("clipoverlay{overlay_index}");
+     let out_label=format!("clipoverlayout{overlay_index}");
+     complex.push_str(&format!(";[{input_i}:v]setpts=PTS+{start:.3}/TB,format=yuva420p,fade=t=in:st={start:.3}:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.12:alpha=1[{label}];[{video_label}][{label}]overlay=x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[{out_label}]",
+      (end-0.12).max(start),asset.x,asset.y));
+     video_label=out_label;
+    }
+    command.args(["-filter_complex",&complex,"-map",&format!("[{video_label}]"),"-map","[outa]"]);
    }else if crop=="blur"{
     let fg=if !dynamic_zoom_filter.is_empty(){format!("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920{dynamic_zoom_filter}")}else{"scale=1080:1920:force_original_aspect_ratio=decrease".to_owned()};
     let mut complex=format!("[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=18:8[bg];[fg]{fg}[fg2];[bg][fg2]overlay=(W-w)/2:(H-h)/2");
@@ -1818,14 +1839,34 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     else if clip_style=="hype"{complex.push_str(",eq=saturation=1.28:contrast=1.12");}
     complex.push_str(&subtitle_filter);
     complex.push_str("[out]");
-    let video_map=if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_caption.as_ref()){
-     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[out][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[outvcap]"));
-     "[outvcap]"
-    }else{"[out]"};
-    command.args(["-filter_complex",&complex,"-map",video_map,"-map",&format!("{audio_input}:a:0")]);
-   }else if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_caption.as_ref()){
-    let complex=format!("[0:v]{filters}[clipbase];[{caption_i}:v]format=yuva420p[clipcap];[clipbase][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[outvcap]");
-    command.args(["-filter_complex",&complex,"-map","[outvcap]","-map",&format!("{audio_input}:a:0")]);
+    let mut video_label="out".to_owned();
+    if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_assets.captions.as_ref()){
+     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[{video_label}][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[clipcaption]"));
+     video_label="clipcaption".into();
+    }
+    for (overlay_index,input_i) in &overlay_inputs{
+     let asset=&pillow_assets.overlays[*overlay_index];let start=asset.start.clamp(0.0,clip_render_duration);let end=(start+asset.duration.max(0.1)).min(clip_render_duration);
+     let label=format!("clipoverlay{overlay_index}");let out_label=format!("clipoverlayout{overlay_index}");
+     complex.push_str(&format!(";[{input_i}:v]setpts=PTS+{start:.3}/TB,format=yuva420p,fade=t=in:st={start:.3}:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.12:alpha=1[{label}];[{video_label}][{label}]overlay=x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[{out_label}]",
+      (end-0.12).max(start),asset.x,asset.y));
+     video_label=out_label;
+    }
+    command.args(["-filter_complex",&complex,"-map",&format!("[{video_label}]"),"-map",&format!("{audio_input}:a:0")]);
+   }else if caption_input.is_some()||!overlay_inputs.is_empty(){
+    let mut complex=format!("[0:v]{filters}[clipbase]");
+    let mut video_label="clipbase".to_owned();
+    if let (Some(caption_i),Some((_,y)))=(caption_input,pillow_assets.captions.as_ref()){
+     complex.push_str(&format!(";[{caption_i}:v]format=yuva420p[clipcap];[{video_label}][clipcap]overlay=x=0:y={y}:eof_action=pass:format=yuv420[clipcaption]"));
+     video_label="clipcaption".into();
+    }
+    for (overlay_index,input_i) in &overlay_inputs{
+     let asset=&pillow_assets.overlays[*overlay_index];let start=asset.start.clamp(0.0,clip_render_duration);let end=(start+asset.duration.max(0.1)).min(clip_render_duration);
+     let label=format!("clipoverlay{overlay_index}");let out_label=format!("clipoverlayout{overlay_index}");
+     complex.push_str(&format!(";[{input_i}:v]setpts=PTS+{start:.3}/TB,format=yuva420p,fade=t=in:st={start:.3}:d=0.12:alpha=1,fade=t=out:st={:.3}:d=0.12:alpha=1[{label}];[{video_label}][{label}]overlay=x={}:y={}:enable='between(t\\,{start:.3}\\,{end:.3})':eof_action=pass:format=yuv420[{out_label}]",
+      (end-0.12).max(start),asset.x,asset.y));
+     video_label=out_label;
+    }
+    command.args(["-filter_complex",&complex,"-map",&format!("[{video_label}]"),"-map",&format!("{audio_input}:a:0")]);
    }else{filters.push_str(&subtitle_filter);command.args(["-vf",&filters,"-map","0:v:0","-map",&format!("{audio_input}:a:0")]);}
    command.args(["-r","30","-t"]).arg(format!("{source_window:.3}")).args(["-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-movflags","+faststart"]).arg(&temp_output);
    command.kill_on_drop(true);
@@ -1837,7 +1878,6 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     Ok(o)if o.status.success()&&temp_output.is_file()=>{
      let measured_duration=crate::process::duration(&temp_output).await
       .unwrap_or_else(|_|keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>());
-     let planned=clip_metadata.get(index).filter(|v|!v.is_null()).cloned().unwrap_or(Value::Null);
      let transcript_title=crate::clipper_parity::title_from_words(&retimed_words);
      let fallback_title=if transcript_title.is_empty(){format!("Clip {} — {}",index+1,source_path.file_stem().and_then(|v|v.to_str()).unwrap_or("Video"))}else{transcript_title};
      let planned_title=planned["title"].as_str().unwrap_or("").trim();
@@ -1849,8 +1889,6 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      tags.sort();tags.dedup();tags.truncate(20);
      let mut hashtags=planned["hashtags"].as_array().map(|a|a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
      if hashtags.is_empty(){hashtags=vec!["#shorts".to_owned()];for tag in &tags{if tag!="shorts"&&hashtags.len()<6{hashtags.push(format!("#{tag}"));}}}
-     let planned_hook=planned["hook_text"].as_str().unwrap_or("").trim();
-     let hook_text=if planned_hook.is_empty(){retimed_words.iter().take(6).map(|w|w.text.as_str()).collect::<Vec<_>>().join(" ")}else{planned_hook.to_owned()};
      let clip_score=planned["score"].as_i64().map(|v|v.clamp(0,100) as f64).unwrap_or_else(||native_context.iter().filter_map(|v|v.get("score").and_then(Value::as_f64)).fold(0.0_f64,f64::max));
      let clip_reason=planned["reason"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned).unwrap_or_else(||if semantic_used{"Transcript-semantic selection with visual evidence and complete sentence boundaries".into()}else if native_used{"Native visual activity ranking with scene/silence analysis".into()}else{"Scene-change-assisted fallback selection".into()});
      let mut fields=serde_json::Map::new();
