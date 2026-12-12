@@ -124,7 +124,7 @@ pub fn sentence_zoom_filter(plan:&[(f64,f64)],width:u32,height:u32,fps:u32)->Str
 pub fn keep_ranges(words:&[TimedWord],duration:f64,fps:u32,max_pause:f64,pad:f64)->Vec<(f64,f64)>{
     if !duration.is_finite()||duration<=0.0{return Vec::new();}
     if words.is_empty()||fps==0{return vec![(0.0,duration)];}
-    let mut ordered=words.iter().filter(|w|w.start.is_finite()&&w.end.is_finite()&&w.start>=0.0&&w.end>w.start)
+    let mut ordered=words.iter().filter(|w|w.start.is_finite()&&w.end.is_finite()&&w.end>w.start)
         .cloned().collect::<Vec<_>>();
     ordered.sort_by(|a,b|a.start.total_cmp(&b.start));
     let spoken=ordered.iter().filter(|w|!is_filler(&w.text)).collect::<Vec<_>>();
