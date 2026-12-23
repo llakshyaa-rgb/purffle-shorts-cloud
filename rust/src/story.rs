@@ -84,7 +84,7 @@ fn clean_narration_text(value:&str)->String{
 }
 fn clean_description_text(value:&str)->String{
  let plain=strip_emoji_text(value);
- regex::Regex::new(r"(?u)#\\w+").unwrap().replace_all(&plain,"").split_whitespace().collect::<Vec<_>>().join(" ")
+ regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&plain,"").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 fn clean_search_text(value:&str)->String{
  strip_emoji_text(value).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'#')).collect::<String>()
@@ -149,7 +149,7 @@ impl ScriptDocument {
             }else{"story".into()};
         }else{self.style=style.to_owned();}
         self.language=language.to_owned();
-        self.title=regex::Regex::new(r"(?u)#\\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
+        self.title=regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
         self.hook_text=strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
