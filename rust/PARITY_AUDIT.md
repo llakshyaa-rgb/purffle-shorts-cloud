@@ -411,3 +411,12 @@ These are implementation-level parity improvements. They do not establish that e
 - Added regression tests for format-specific director coverage, factual-vs-story treatment, same-scene shot grouping, and transition-duration preservation.
 - The Rust renderer already includes FFmpeg normalization/cropping, camera motion, color grades, the 120-preset effect library, crossfades, subtitle/caption asset generation, timed overlays, chat/Reddit cards, progress bar, split/full background video, voice/music/SFX mixing, ducking and two-pass loudness normalization. The Python Pillow overlay builder remains a deliberate shared renderer dependency for complex typography and layout, rather than duplicating that drawing stack in Rust.
 - Not runtime-certified: no Rust compiler/test runner or FFmpeg render was run in this editing session. Provider/font/Pillow helper availability, actual output duration, visual parity, Android/Termux performance and every overlay type still require execution tests before switching the application entrypoint.
+
+## Fifth migration chunk — Studio/API source-parity closeout
+
+- Added the missing typed video-list query contract: case-insensitive title/subject/topic search, status/style/language filters, bounded limit and offset handling. The legacy `/api/videos` response remains a plain JSON array for existing clients.
+- Added `GET /api/videos/page`, returning `items`, `total`, `offset`, `limit` and `has_more` without changing the legacy endpoint.
+- Updated the Rust Studio Library to request 40 videos at a time, preserve status/search filters across page navigation, reset to the first page when filters change, and show previous/next controls plus total result count. Added responsive pager styling.
+- Added a regression test for combined, case-insensitive video filters.
+- Reviewed the Studio frontend's API path references against the Rust router; the referenced static endpoints are present, with parameterized job/video/idea/upload paths handled by route parameters.
+- Still not certified: Rust compilation/tests, browser interaction on Android, very large-library performance, exact parity of every Python Studio payload/error envelope, and full edit/library workflow equivalence. The current work does not justify switching the production entrypoint. Python `main` remains untouched; no Actions workflows or PRs were added.
