@@ -44,7 +44,7 @@ fn subject_kind(text:&str)->&'static str{
  ];
  for token in text.to_ascii_lowercase().split(|ch:char|!ch.is_ascii_lowercase()){
   if token.is_empty(){continue;}
-  for (terms,kind) in map{if terms.contains(&token){return kind;}}
+  for &(terms,kind) in map.iter(){if terms.contains(&token){return kind;}}
  }
  if w.iter().any(|x|["someone","stranger","figure","waiting","knocked"].contains(&x.as_str())){"person"}else{"eye"}
 }
