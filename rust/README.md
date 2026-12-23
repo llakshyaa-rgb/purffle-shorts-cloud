@@ -129,6 +129,19 @@ The renderer can mix a procedural sound-design track (hook hit, sparse transitio
 Install a Rust toolchain compatible with the rust-version in Cargo.toml, FFmpeg with libx264 and AAC support, and (for source-video URL clipping) yt-dlp. The Rust engine has not been compiled or run in this development environment because the Rust toolchain is unavailable here; the code changes are committed on rust-rewrite, not main.
 
 
+## Native Rust Kokoro ONNX inference
+
+The Rust build enables the optional `native-kokoro` feature by default. It uses the Android-cross-compilable `kokoro-en` ONNX runtime, keeps the loaded model in a shared lazy cache, and writes native 24 kHz speech without launching Python.
+
+Place an ONNX model and voice pack directory here by default:
+
+- `[cache_dir]/models/kokoro/model_quantized.onnx`
+- `[cache_dir]/models/kokoro/voices/` (containing the selected `<voice>.bin` files)
+
+Or set `KOKORO_MODEL_PATH` and `KOKORO_VOICES_DIR` to custom paths. Model weights are never downloaded automatically. If the model and voices are not present, the engine tries `KOKORO_TTS_URL`, then retains the Python worker as a compatibility fallback. The selected voice and configured `TTS_RATE` are passed to native inference.
+
+Build without the native ONNX dependency only when needed with `cargo build --no-default-features`; this disables in-process Kokoro and leaves the HTTP/Python compatibility paths.
+
 ## Local Kokoro / Coqui inference endpoints
 
 The Rust engine can call an already-running local model server directly, without starting a Python subprocess. Configure one of these optional URLs:
