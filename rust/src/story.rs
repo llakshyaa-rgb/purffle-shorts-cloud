@@ -234,10 +234,12 @@ impl ScriptDocument {
         self.review.truncate(8);
         let rubric_keys=["hook","curiosity","pacing","specificity","payoff","accuracy"];
         self.rubric.retain(|key,value|{
-            rubric_keys.contains(&key.as_str())&&match value{
-                Value::Number(n)=>n.as_i64().is_some()||n.as_f64().is_some_and(f64::is_finite),
-                _=>false
-            }
+            if !rubric_keys.contains(&key.as_str()){return false;}
+            let number=match value{
+                Value::Number(n)=>n.as_i64().or_else(||n.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc() as i64)),
+                _=>None
+            };
+            if let Some(number)=number{*value=json!(number);true}else{false}
         });
         let mut clean=Vec::new();
         for mut scene in self.scenes.drain(..){
