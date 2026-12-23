@@ -314,6 +314,11 @@ class StudioServer:
             ov["tts_instructions"] = re.sub(
                 r"(?i)\\bYouTube Short\\b", "long-form YouTube video", s.tts_instructions
             )
+        # 4K is a separate per-video export option; default remains 1080p.
+        # Scale after aspect/long-form selection so every format keeps its chosen ratio.
+        if str(p.get("resolution_quality") or "1080p").strip().lower() == "4k":
+            width, height = ov.get("resolution", s.resolution)
+            ov["resolution"] = (width * 2, height * 2)
         if isinstance(p.get("visuals"), list) and p["visuals"]:
             ov["visual_sources"] = [str(v).lower() for v in p["visuals"]][:6]
 
