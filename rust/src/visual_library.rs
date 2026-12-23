@@ -179,7 +179,7 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
 #[cfg(test)]mod native_subject_art_tests{
  use super::*;
  #[test]fn common_subjects_render_nontrivial_native_art(){
-  for (query,kind) in [("a burning fire","fire"),("ocean waves","ocean"),("forest trees","forest"),("a city skyline","city"),("a phone message","phone"),("a key and lock","key")]{
+  for (query,kind) in [("a burning fire","fire"),("ocean waves","ocean"),("forest trees","forest"),("a city skyline","city"),("a phone message","phone"),("a key and lock","key"),("a frightened person","person"),("a ghost in the hallway","ghost"),("a bedroom at night","bedroom"),("a mirror in a dark room","mirror"),("a human brain","brain"),("an old skull","skull"),("a red car","car"),("a wooden wardrobe","wardrobe")]{
    let svg=make_visual(&VisualSpec{query:query.into(),prompt:String::new(),style:String::new(),mode:String::new(),style_key:String::new(),variation:0,width:720,height:1280,seed:7});
    assert!(svg.contains("<svg"));
    assert!(svg.len()>1200,"{kind} artwork fell back to a trivial placeholder");
