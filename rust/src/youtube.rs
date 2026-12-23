@@ -289,6 +289,10 @@ pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::hist
  }
  Ok(updated)
 }
+fn retention_columns_complete(headers:&[String])->bool{
+ ["video","averageViewDuration","averageViewPercentage","estimatedMinutesWatched"]
+  .iter().all(|name|headers.iter().any(|header|header==name))
+}
 pub async fn sync_retention_detailed(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<(usize,Vec<String>)>{
  let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok((0,Vec::new()));}
  let bearer=access_token(config).await?;let client=Client::new();
@@ -315,8 +319,7 @@ pub async fn sync_retention_detailed(config:&crate::config::EngineConfig,history
    Err(error)=>{errors.push(format!("Retention batch {} returned invalid JSON: {error}",batch_index+1));continue;}
   };
   let headers=report["columnHeaders"].as_array().cloned().unwrap_or_default().into_iter().map(|v|v["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
-  let required=["video","averageViewDuration","averageViewPercentage","estimatedMinutesWatched"];
-  if required.iter().any(|name|!headers.iter().any(|header|header==name)){
+  if !retention_columns_complete(&headers){
    errors.push(format!("Retention batch {} response omitted required analytics columns",batch_index+1));
    continue;
   }
@@ -380,5 +383,18 @@ mod schedule_tests{
   assert!(parsed.with_timezone(&Utc)>=Utc::now()+chrono::Duration::minutes(14));
   let second=next_slot_in(chrono_tz::UTC,&[(23,59)],&[first]).unwrap();
   assert_ne!(first,second);
+ }
+}
+
+#[cfg(test)]
+mod retention_report_tests {
+ use super::*;
+ #[test]
+ fn retention_report_requires_all_metrics_and_video_dimension(){
+  let complete=vec!["video","averageViewDuration","averageViewPercentage","estimatedMinutesWatched"].into_iter().map(str::to_owned).collect::<Vec<_>>();
+  assert!(retention_columns_complete(&complete));
+  assert!(!retention_columns_complete(&complete[..3]));
+  let mut wrong=complete.clone();wrong[1]="views".into();
+  assert!(!retention_columns_complete(&wrong));
  }
 }
