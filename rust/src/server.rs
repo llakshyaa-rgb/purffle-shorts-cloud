@@ -579,12 +579,6 @@ async fn events(State(state):State<AppState>)->Sse<impl futures::Stream<Item=Res
  let stream=rx.filter_map(|item|async move{item.ok().map(|data|Ok(Event::default().event("jobs").data(data)))});
  Sse::new(stream).keep_alive(KeepAlive::default())
 }
-fn python_has_module(module:&str)->bool{
- for python in ["python3","python"]{
-  if std::process::Command::new(python).args(["-c","import importlib.util,sys;sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 1)",module]).status().is_ok_and(|s|s.success()){return true;}
- }
- false
-}
 async fn doctor(State(state):State<AppState>)->Json<Value>{
  let config=&state.config;let mut checks=Vec::<Value>::new();
  let mut add=|ok:Option<bool>,label:&str,detail:String|checks.push(json!({"ok":ok,"label":label,"detail":detail}));
@@ -615,10 +609,8 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  add(Some(voice_ok),"Voice",format!("{engine}{}",config.string("TTS_VOICE").map(|v|format!(" / {v}")).unwrap_or_default()));
  if engine=="elevenlabs"&&!voice_ok{add(Some(false),"ElevenLabs key","ELEVENLABS_API_KEY missing".into());}
  add(if engine=="edge"{Some(true)}else{None},"Edge TTS","native Rust websocket adapter; no Python package required".into());
- let kokoro=python_has_module("kokoro");
- add(if engine=="kokoro"{Some(kokoro)}else{None},"Kokoro local TTS",if kokoro{"installed; model downloads on first synthesis".into()}else{"not installed (pip install kokoro soundfile)".into()});
- let coqui=python_has_module("TTS");
- add(if engine=="coqui"{Some(coqui)}else{None},"Coqui local TTS",if coqui{"installed; model downloads on first synthesis".into()}else{"not installed (pip install coqui-tts)".into()});
+ add(if engine=="kokoro"{Some(false)}else{None},"Kokoro local TTS","Current adapter still invokes the legacy Python model worker; native Rust inference migration remains pending".into());
+ add(if engine=="coqui"{Some(false)}else{None},"Coqui local TTS","Current adapter still invokes the legacy Python model worker; native Rust inference migration remains pending".into());
  let sources=config.list("VISUAL_SOURCES");let mut usable=0usize;
  for source in &sources{
   let key=match source.as_str(){"pexels"=>"PEXELS_API_KEY","pixabay"=>"PIXABAY_API_KEY","openai-images"=>"OPENAI_API_KEY","pollinations"=>"POLLINATIONS_API_KEY","cloudflare"=>"CLOUDFLARE_API_TOKEN",_=>""};
@@ -653,7 +645,6 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  add(None,"Pacing",if config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)>0.0{format!("shots up to {}s",config.number("MAX_SHOT_SECONDS").unwrap_or(3.5))}else{"one shot per scene".into()});
  let (width,height)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
  add(None,"Output",format!("{width}x{height} ({})",if height>width{"portrait"}else if width>height{"landscape"}else{"square"}));
- let faster=python_has_module("faster_whisper");
  let whisper_cli=std::process::Command::new(std::env::var("WHISPER_CPP_BINARY").unwrap_or_else(|_|"whisper-cli".into())).arg("--help").output().is_ok_and(|o|o.status.success());
  let whisper_model=std::env::var("WHISPER_MODEL_PATH").or_else(|_|std::env::var("WHISPER_CPP_MODEL")).ok()
   .or_else(||config.string("ALIGNMENT_MODEL_PATH").map(str::to_owned))
@@ -661,15 +652,14 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
   .or_else(||["models/ggml-base.en.bin","models/ggml-base.bin","models/ggml-small.bin"].iter().find(|p|std::path::Path::new(p).is_file()).map(|p|(*p).to_owned()));
  let whisper_native=whisper_cli&&whisper_model.as_ref().is_some_and(|v|std::path::Path::new(v).is_file());
  let openai= config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty());
- add(if whisper_native||faster||openai{Some(true)}else{None},"Clipping long videos",
+ add(if whisper_native||openai{Some(true)}else{None},"Clipping long videos",
   if whisper_native{format!("native whisper.cpp ({})",whisper_model.unwrap_or_default())}
-  else if faster{format!("faster-whisper, model {}",config.string("WHISPER_MODEL").unwrap_or("auto"))}
-  else if openai{"OpenAI transcription (when ALIGN=openai)".into()}
-  else{"needs whisper.cpp + a local GGML model, faster-whisper, or configured OpenAI transcription".into()});
+  else if openai{"OpenAI transcription (when ALIGN=openai); local Python fallback removed".into()}
+  else{"needs whisper.cpp + a local GGML model, or configured OpenAI transcription".into()});
  let mut clip=Vec::new();if config.boolean("CLIP_JUMP_CUTS"){clip.push(format!("jump cuts (pauses over {}s, fillers)",config.number("CLIP_MAX_PAUSE").unwrap_or(0.6)));}if config.boolean("CLIP_ZOOM"){clip.push("sentence punch-in zoom".into());}
  add(None,"Clip editing",if clip.is_empty(){"off".into()}else{clip.join(", ")});
  add(if ytdlp_ok{Some(true)}else{None},"Clip from URLs",if ytdlp_ok{"yt-dlp installed".into()}else{"optional: install yt-dlp for public video URLs".into()});
- let cv2=python_has_module("cv2");add(if cv2{Some(true)}else{None},"Face framing for clips",if cv2{"OpenCV installed".into()}else{"optional: pip install opencv-python-headless".into()});
+ add(None,"Face framing for clips","Optional OpenCV/Python detection bridge remains in the current implementation; centre-crop fallback is used when unavailable".into());
  if config.string("NOTIFY_WEBHOOK").is_some_and(|v|!v.trim().is_empty()){add(Some(true),"Notifications","webhook set".into());}
  if config.boolean("LEARN_FROM_STATS"){add(Some(true),"Learn from stats",if config.string("YOUTUBE_API_KEY").is_some(){"YOUTUBE_API_KEY".into()}else{"via OAuth (authorize once)".into()});}
  let pending=state.history.ideas("pending",100).map(|v|v.len()).unwrap_or(0);
