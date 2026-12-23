@@ -86,7 +86,7 @@ class _JobLog(logging.Handler):
         if record.threadName == "studio-worker" or record.threadName.startswith("ThreadPoolExecutor"):
             job.last_activity = time.time()
             # Mirror resumable-upload byte progress into the visible job progress bar.
-            match = re.search(r"Upload (\\d+)%", record.getMessage())
+            match = re.search(r"Upload (\d+)%", record.getMessage())
             if match:
                 job.stage = "upload"
                 job.pct = max(job.pct, min(100, int(match.group(1))))
