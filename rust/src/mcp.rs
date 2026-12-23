@@ -16,7 +16,7 @@ const TOOLS:&str=r#"[
  {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
  {"name":"upload_pending","description":"Queue all rendered, queued or failed videos for publishing to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{}}},
  {"name":"translate_video","description":"Create a translated video variant with localized narration/dialogue and reused source visuals.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"language":{"type":"string"}},"required":["id","language"]}},
- {"name":"make_next","description":"Run one Auto Creator cycle using queued ideas or configured topic sources.","inputSchema":{"type":"object","properties":{"upload":{"type":"boolean"}}}},
+ {"name":"make_next","description":"Run one Auto Creator cycle using queued ideas or configured topic sources. Supports the same generation overrides as the CLI Run command.","inputSchema":{"type":"object","properties":{"upload":{"type":"boolean"},"topic":{"type":"string"},"source":{"type":"string"},"niche":{"type":"string"},"niches":{"type":"array","items":{"type":"string"}},"style":{"type":"string"},"language":{"type":"string"},"duration":{"type":"integer"},"duration_seconds":{"type":"integer"},"provider":{"type":"string"},"model":{"type":"string"},"tts":{"type":"string"},"voice":{"type":"string"},"voice_b":{"type":"string"},"no_review":{"type":"boolean"},"also_languages":{"type":"array","items":{"type":"string"}},"visual_sources":{"type":"array","items":{"type":"string"}},"caption_style":{"type":"string"},"caption_position":{"type":"string"},"grade":{"type":"string"},"transition":{"type":"string"},"aspect":{"type":"string"},"resolution":{"type":"string"},"fps":{"type":"integer"},"encoder":{"type":"string"},"music":{"type":"boolean"},"clip_jump_cuts":{"type":"boolean"},"clip_zoom":{"type":"boolean"},"background_video":{"type":"string"},"background_layout":{"type":"string"},"sound_effects":{"type":"boolean"},"no_emoji":{"type":"boolean"},"privacy":{"type":"string"},"publish_times":{"type":"array","items":{"type":"string"}},"publish_to":{"type":"array","items":{"type":"string"}},"workers":{"type":"integer"}}}},
  {"name":"job_status","description":"Get the current state and result of a queued video job.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
  {"name":"retry_job","description":"Retry a failed or cancelled generation, clip, translation or upload job.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
  {"name":"stats","description":"Refresh channel and video analytics.","inputSchema":{"type":"object","properties":{}}},
@@ -57,6 +57,19 @@ fn arg_publish_times(args:&Value)->Value{
  if let Some(values)=args.get("publish_times").and_then(Value::as_array){return Value::Array(values.clone());}
  args.get("publish_times").and_then(Value::as_str).map(|value|Value::Array(value.split(',').map(str::trim).filter(|v|!v.is_empty()).map(|v|Value::String(v.to_owned())).collect())).unwrap_or(Value::Null)
 }
+fn normalize_make_next(args:&Value)->Value{
+ let mut body=args.clone();
+ let Some(object)=body.as_object_mut() else{return json!({});};
+ if !object.contains_key("duration"){
+  if let Some(duration)=args.get("duration_seconds"){object.insert("duration".into(),duration.clone());}
+ }
+ if !object.contains_key("niches"){
+  let niches=arg_niches(args);
+  if !niches.is_empty(){object.insert("niches".into(),Value::Array(niches));}
+ }
+ if let Some(times)=args.get("publish_times"){object.insert("publish_times".into(),arg_publish_times(args));}
+ body
+}
 fn is_terminal_job(status:&str)->bool{matches!(status,"done"|"completed"|"succeeded"|"failed"|"cancelled"|"interrupted")}
 
 #[cfg(test)]
@@ -74,6 +87,14 @@ mod tests{
  #[test]fn niche_lists_survive_cli_and_mcp_argument_shapes(){
   assert_eq!(arg_niches(&json!({"niches":["science","history"]})),vec![json!("science"),json!("history")]);
   assert_eq!(arg_niches(&json!({"niche":"science"})),vec![json!("science")]);
+ }
+ #[test]fn make_next_preserves_cli_generation_overrides(){
+  let body=normalize_make_next(&json!({"topic":"test","duration":42,"niches":["science"],"upload":false,"publish_times":"09:30,18:45"}));
+  assert_eq!(body["topic"],"test");
+  assert_eq!(body["duration"],42);
+  assert_eq!(body["niches"],json!(["science"]));
+  assert_eq!(body["publish_times"],json!(["09:30","18:45"]));
+  assert_eq!(body["upload"],false);
  }
  #[test]fn publish_times_accept_cli_csv_and_mcp_arrays(){
   assert_eq!(arg_publish_times(&json!({"publish_times":"09:30, 18:45"})),json!(["09:30","18:45"]));
@@ -172,7 +193,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "info"=>("GET","/api/info".to_owned(),Value::Null),
   "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
 
-  "make_next"=>("POST","/api/make-next".to_owned(),json!({"upload":args["upload"]})),
+  "make_next"=>( "POST","/api/make-next".to_owned(),normalize_make_next(&args)),
   "job_status"=>("GET",format!("/api/jobs/{}",args["id"].as_i64().context("id is required")?),json!({})),
   "retry_job"=>("POST",format!("/api/jobs/{}/retry",args["id"].as_i64().context("id is required")?),json!({})),
   "upload_video"=>("POST",format!("/api/upload/{}",args["id"].as_i64().context("id is required")?),json!({})),
