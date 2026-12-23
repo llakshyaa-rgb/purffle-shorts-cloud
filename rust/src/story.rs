@@ -25,6 +25,8 @@ where D:serde::Deserializer<'de>{
  Ok(value.and_then(|value|match value{
   Value::Number(number)=>number.as_i64().map(|v|v.clamp(0,100) as u32)
    .or_else(||number.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc().clamp(0.0,100.0) as u32)),
+  Value::String(value)=>value.trim().parse::<i64>().ok().map(|v|v.clamp(0,100) as u32),
+  Value::Bool(value)=>Some(if value{1}else{0}),
   _=>None
  }))
 }
