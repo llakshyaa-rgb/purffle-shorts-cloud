@@ -185,7 +185,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
 
 /// Return an FFmpeg crop/scale chain that follows the largest detected face through a clip.
 /// Detection is local and anonymous (centre points only); it never stores face images or identities.
-/// OpenCV is optional: None means the caller should keep its normal centre-crop fallback.
+/// No plausible skin-region track means the caller should keep its centre-crop fallback.
 pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_h:u32,cache_dir:&Path)->Result<Option<String>>{
  let media=match crate::process::probe(source).await{Ok(value)=>value,Err(_)=>return Ok(None)};
   let sw=media.width;let sh=media.height;
@@ -338,7 +338,7 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
  Ok(result)
 }
 
-/// Optional local CV/OCR enrichment. Missing OpenCV/Tesseract leaves the pixel-only analysis intact.
+/// Native local pixel enrichment with optional Tesseract OCR. Missing OCR leaves pixel-only analysis intact.
 pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,features:&mut [VisualFeature],every:f64,max_samples:usize,token:&CancellationToken)->Result<Value>{
  if token.is_cancelled(){anyhow::bail!("clip analysis cancelled");}
  let mut result=json!({"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"scene_changes":0});
