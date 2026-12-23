@@ -22,6 +22,10 @@ fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
    .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
    .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
+fn format_count(value:f64)->String{
+ let mut digits=(value.max(0.0).trunc() as u64).to_string();let mut i=digits.len() as isize-3;
+ while i>0{digits.insert(i as usize,',');i-=3;}digits
+}
 /// Prompt guidance from the ten most recently uploaded mature videos, matching Python analytics.insights.
 pub fn prompt_insights(rows:&[&Value],limit:usize)->String{
  let mut recent=rows.iter().copied().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
@@ -43,8 +47,8 @@ pub fn prompt_insights(rows:&[&Value],limit:usize)->String{
    (Some(p),Some(d))=>format!(" | avg viewed: {p:.1}% | avg view duration: {d:.1}s"),
    _=>" | avg-view metrics unavailable".into()
   };
-  format!("- \"{}\" | topic: {} | format: {} | {:.0} views | {:.0} likes | {:.0} comments | {:.2}% likes+comments per view{}",
-   title,topic.chars().take(100).collect::<String>(),style,views,likes,comments,rate,retention)
+  format!("- \"{}\" | topic: {} | format: {} | {} views | {} likes | {} comments | {:.2}% likes+comments per view{}",
+   title,topic.chars().take(100).collect::<String>(),style,format_count(views),format_count(likes),format_count(comments),rate,retention)
  };
  let mut out=vec!["Channel evidence (videos at least 48 hours old; rank combines log views, capped engagement, and average-view percentage when available; public view/like/comment proxies alone are not true audience retention):".to_owned(),
   "Videos that performed best by the available performance signal:".to_owned()];
