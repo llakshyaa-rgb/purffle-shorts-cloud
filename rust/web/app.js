@@ -1521,11 +1521,11 @@ function viewClip() {
   $("#c-brief").oninput = e => { c.brief = e.target.value; save(); };
   $("#c-cuts").onchange = e => { c.jump_cuts = e.target.checked; save(); };
   $("#c-zoom").onchange = e => { c.zoom = e.target.checked; save(); };
-  $(`[data-seg="crop"], [data-seg="edit_style"]`, $("#main")).forEach(button => {
+  $$(`[data-seg="crop"], [data-seg="edit_style"]`, $("#main")).forEach(button => {
     button.addEventListener("click", () => {
       const key = button.dataset.seg;
       c[key] = button.dataset.v;
-      $(`[data-seg="${key}"]`, $("#main")).forEach(x =>
+      $$(`[data-seg="${key}"]`, $("#main")).forEach(x =>
         x.setAttribute("aria-pressed", String(x.dataset.v === c[key])));
       save();
     });
