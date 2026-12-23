@@ -1701,6 +1701,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  let niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).collect::<Vec<_>>()).unwrap_or_default();
  let niche=if niches.is_empty(){body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned()}else{niches.join("; ")};
  let selected_default_niches=if niches.is_empty()&&niche.is_empty(){sample_default_niches(state.config.list("NICHES"),3)}else{Vec::new()};
+ let search_niches_override=if !niches.is_empty(){niches.clone()}else if !niche.is_empty(){vec![niche.clone()]}else{selected_default_niches.clone()};
  let (id,token)=state.jobs.create_with_input("plan",&format!("Plan {count} ideas"),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
@@ -1717,7 +1718,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   // used by the Python planner into Rust planning, without making either a hard dependency.
   let mut searches=Vec::<String>::new();
   if config.boolean("SEO_KEYWORDS")&&!config.boolean("OFFLINE"){
-   let search_niches=if niches.is_empty(){selected_default_niches.clone()}else{niches.clone()};
+   let search_niches=search_niches_override.clone();
    for item in search_niches.iter().take(8){
     if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
     for phrase in crate::topic::youtube_keywords(item,&config).await{
