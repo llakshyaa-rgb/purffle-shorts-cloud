@@ -289,7 +289,7 @@ mod style_sampling_tests{
    let mut fields=Map::new();fields.insert("title".into(),json!(format!("Video {index}")));
    fields.insert("style".into(),json!(if index%2==0{"story"}else{"facts"}));
    fields.insert("views".into(),json!(100+index*25));fields.insert("score".into(),json!(70));
-   fields.insert("uploaded_at".into(),json!(uploaded));fields.insert("youtube_id".into(),json!(format!("video-{index}")));
+   fields.insert("uploaded_at".into(),json!(uploaded.clone()));fields.insert("youtube_id".into(),json!(format!("video-{index}")));
    history.add_video(&fields).unwrap();
   }
   let first=choose_style_with_seed(&history,&candidates,42).unwrap();
