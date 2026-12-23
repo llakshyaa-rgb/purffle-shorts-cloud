@@ -352,7 +352,7 @@ fn python_round_decimal(value:f64,places:u32)->f64{
  rounded/factor
 }
 pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>{
- let updated_at=Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true);
+ let updated_at=Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,false);
  let bearer=match access_token(config).await{
   Ok(token)=>token,
   Err(_)=>return Ok(json!({
