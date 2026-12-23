@@ -3,6 +3,8 @@
 use serde_json::{json,Value};
 use chrono::Timelike;
 use std::collections::BTreeMap;
+use crate::history::History;
+use std::time::{SystemTime,UNIX_EPOCH};
 
 fn n(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|x|x as f64)).unwrap_or(0.0)}
 fn s(v:&Value,k:&str)->String{v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()}
@@ -15,6 +17,39 @@ fn engagement(row:&Value)->f64{
 pub fn score(row:&Value)->f64{
  let retention=row.get("average_view_percentage").and_then(Value::as_f64);
  log_views(row)+engagement(row)+retention.map(|v|(v.clamp(0.0,110.0)-50.0)/100.0).unwrap_or(0.0)
+}
+const MIN_STYLE_RESULTS:usize=8;
+fn uniform(seed:&mut u64)->f64{
+ if *seed==0{*seed=0x9E3779B97F4A7C15;}
+ *seed^=*seed<<13;*seed^=*seed>>7;*seed^=*seed<<17;
+ (((*seed>>11) as f64)+0.5)/((1u64<<53) as f64)
+}
+fn gaussian(seed:&mut u64)->f64{
+ let u1=uniform(seed).max(f64::MIN_POSITIVE);let u2=uniform(seed);
+ (-2.0*u1.ln()).sqrt()*(std::f64::consts::TAU*u2).cos()
+}
+/// Thompson-sample the next creative style from mature channel results.
+pub fn choose_style_with_seed(history:&History,candidates:&[String],seed:u64)->Option<String>{
+ if candidates.is_empty(){return None;}
+ let rows=history.results(48).ok()?.into_iter().filter(|row|row.get("style").and_then(Value::as_str).is_some_and(|v|!v.is_empty())).collect::<Vec<_>>();
+ if rows.len()<MIN_STYLE_RESULTS{return None;}
+ let values=rows.iter().map(score).collect::<Vec<_>>();
+ let mean0=values.iter().sum::<f64>()/values.len() as f64;
+ let variance=values.iter().map(|value|(value-mean0).powi(2)).sum::<f64>()/(values.len().saturating_sub(1).max(1) as f64);
+ let sd0=variance.sqrt().max(0.35);let mut random=seed;
+ let mut best:Option<String>=None;let mut best_draw=f64::NEG_INFINITY;
+ for style in candidates{
+  let samples=rows.iter().filter(|row|row.get("style").and_then(Value::as_str)==Some(style.as_str())).map(score).collect::<Vec<_>>();
+  let n=samples.len() as f64;let mean=(2.0*mean0+samples.iter().sum::<f64>())/(2.0+n);
+  let draw=mean+(sd0/(2.0+n).sqrt())*gaussian(&mut random);
+  if draw>best_draw{best=Some(style.clone());best_draw=draw;}
+ }
+ best
+}
+pub fn choose_style(history:&History,candidates:&[String])->Option<String>{
+ let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64
+  ^(std::process::id() as u64).rotate_left(23);
+ choose_style_with_seed(history,candidates,seed)
 }
 fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
  row.get("parent_id").is_none_or(Value::is_null)
