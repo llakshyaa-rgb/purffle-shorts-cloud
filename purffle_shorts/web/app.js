@@ -161,9 +161,8 @@ async function boot() {
     emoji: true,
   }, S.form);
   if (!i.llm_ok) S.form.offline = true;
-  // Publishing is an explicit per-video action; never restore an enabled state after reload.
+  // Publishing remains opt-in per video; visibility is a separate persistent Studio setting.
   S.form.upload = false;
-  S.form.privacy = "private";
   saveForm();
   status();
   document.addEventListener("keydown", e => {
@@ -491,7 +490,7 @@ function payload(extra = {}) {
     caption_style: f.caption_style, caption_position: f.caption_position, grade: f.grade, transition: f.transition,
     tts: f.tts, voice: f.voice, voice_b: f.voice_b, provider: f.provider, model: f.model, review: f.review,
     also_langs: f.also_langs, music: f.music, upload: f.upload && S.info.upload && !f.offline,
-    privacy: f.privacy === "public" ? "public" : "private", offline: f.offline,
+    privacy: store.get("publishPrivacy", "private") === "public" ? "public" : "private", offline: f.offline,
     visual_mode: f.visual_mode || "match", visuals: f.visuals, background: f.background || "", layout: f.layout, sfx: f.sfx !== false,
     emphasis: f.emphasis !== false, emoji: f.emoji !== false, mature_tone: f.mature_tone === true,
   };
@@ -549,7 +548,7 @@ function drawForm() {
   <section class="card">
     ${sh("01", "What is it about?")}
     <div class="src-tabs">${seg("mode", [["topic", "Topic"], ["url", "Web page"], ["queue", "Idea queue"], ["auto", "Surprise me"]], f.mode)}</div>
-    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
+    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><label class="field auto-privacy"><span>Upload visibility</span><select id="auto-privacy"><option value="private">Private</option><option value="public">Public</option></select></label><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
     ${f.mode === "topic" ? `<div class="field big"><div class="clearable-input"><input type="text" data-f="topic" value="${esc(f.topic)}" placeholder="Why octopuses have three hearts" aria-label="Topic"><button class="clear-field" type="button" data-clear-field="topic" aria-label="Clear topic" title="Clear topic">×</button></div><p class="hint">Broad or specific: the AI finds the surprising angle, using what people actually search for.</p></div>`
     : f.mode === "url" ? `<div class="field big"><input type="url" data-f="url" value="${esc(f.url)}" placeholder="https://… an article, a blog post or a Reddit post" aria-label="Web page"><p class="hint">The page's text becomes the script's source material.</p></div>`
     : f.mode === "queue" ? `<p class="hint">Uses the oldest idea in your queue (${i_ideas()} waiting). Plan more on the <a href="#ideas">Ideas</a> page.</p>`
@@ -637,10 +636,11 @@ function drawForm() {
     <button class="btn" id="draft-btn" type="button">${I.pen}Draft the script first</button>
     <div class="publish-controls">
       <label class="switch publish-switch"><input type="checkbox" data-f="upload"${f.upload ? " checked" : ""}${S.info.upload && !f.mature_tone ? "" : " disabled"}><span>Publish after render<small>${f.mature_tone ? "Disabled for dark & mature projects" : S.info.upload ? publishTo() : "Publishing disabled in .env"}</small></span></label>
-      ${f.upload && S.info.upload && !f.offline ? `<label class="field privacy-field"><span>Visibility</span>${sel("privacy", [["private", "Private"], ["public", "Public"]], f.privacy || "private")}</label>` : ""}
     </div>
     <button class="btn rec" id="make-btn" type="button"><span class="dot"></span>Create video<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} ↵</kbd></button>
   </div>`;
+  const visibility = $("#auto-privacy");
+  if (visibility) { visibility.value = store.get("publishPrivacy", "private"); visibility.onchange = () => store.set("publishPrivacy", visibility.value === "public" ? "public" : "private"); }
   bindForm();
   loadVoices();
 }
@@ -1601,7 +1601,7 @@ async function viewChannel() {
     <tbody>${ch.videos.map(v => `<tr><td><a href="#library" data-open="${v.id}">${esc(v.title)}</a></td><td>${esc(v.style || "")}</td><td class="num">${v.score ?? "–"}</td><td class="num">${fmtNum(v.views)}</td><td class="num">${fmtNum(v.likes)}</td></tr>`).join("")}</tbody></table></div></section>`
     : empty("NO DATA YET", "No stats yet", "Publish some videos, then refresh. View counts need a day or two to mean something.")}`;
   paint(main);
-  $("#sync").onclick = async () => { try { await post("/api/stats"); toast("Refreshing stats…", "info"); tick(); } catch (e) { toast(esc(e.message), "bad"); } };
+  $("#sync").onclick = async () => { try { const r = await post("/api/refresh"); toast("Refreshing all channel analytics…", "info"); trackLearningJob(r.job); } catch (e) { toast(esc(e.message), "bad"); } };
 }
 
 // ------------------------------------------------------------------ GROWTH
@@ -1668,10 +1668,8 @@ function drawGrowth(data) {
     <p class="hint">Last refreshed: ${m.updated_at ? esc(ago(m.updated_at)) : "never"}${m.errors?.length ? " · Some metrics could not be read; reauthorize YouTube read access if needed." : ""}</p>`;
   paint(main);
   $("#growth-refresh").onclick = async () => {
-    const button = $("#growth-refresh");
-    button.disabled = true; button.textContent = "Refreshing…";
-    try { drawGrowth(await post("/api/growth/refresh")); toast("Growth metrics refreshed.", "ok"); }
-    catch (e) { toast(esc(e.message), "bad"); button.disabled = false; button.textContent = "Refresh progress"; }
+    try { const r = await post("/api/refresh"); toast("Refreshing all channel analytics…", "info"); trackLearningJob(r.job); }
+    catch (e) { toast(esc(e.message), "bad"); }
   };
 }
 
@@ -1714,7 +1712,7 @@ function drawLearning(data) {
     ${(c.styles || []).length ? `<section class="card">${sh("04", "Format evidence")}<div class="metric-list">${c.styles.map(r => `<div class="metric-row"><b>${esc(r.style)}</b><span>${fmtNum(r.median_views)} median views</span><small>${r.videos} tracked videos${r.median_average_view_percentage == null ? "" : ` · ${r.median_average_view_percentage.toFixed(1)}% median average-view percentage`}</small></div>`).join("")}</div></section>` : ""}
   `;
   $("#learning-refresh").onclick = async () => {
-    try { const r = await post("/api/learning/refresh"); toast("Refreshing channel performance…", "info"); trackLearningJob(r.job); }
+    try { const r = await post("/api/refresh"); toast("Refreshing all channel analytics…", "info"); trackLearningJob(r.job); }
     catch (e) { toast(esc(e.message), "bad"); }
   };
   $("#learning-save").onclick = async () => {
@@ -1732,8 +1730,8 @@ function trackLearningJob(id) {
     try {
       const jobs = await get("/api/jobs/" + id);
       if (jobs.status === "done") {
-        toast("Performance notes refreshed.", "ok");
-        if (S.view === "learning") viewLearning();
+        toast("Channel analytics, subscriber totals and creator report refreshed.", "ok");
+        if (["channel", "growth", "learning"].includes(S.view)) VIEWS[S.view]();
         return;
       }
       if (jobs.status === "failed" || jobs.status === "cancelled") {
