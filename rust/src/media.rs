@@ -437,6 +437,10 @@ mod tests{
   assert_eq!(director_search_query("REAL-WORLD DOCUMENTARY FOOTAGE: Octopus swimming through kelp. Cinematic portrait framing, no text."),"Octopus swimming through kelp");
   assert_eq!(director_search_query("REUSABLE CHARACTER: The explorer. A close-up of a face."),"");
  }
+ #[test]fn director_query_uses_python_word_boundaries_and_sentence_splitting(){
+  assert_eq!(director_search_query("Unrealistic octopus footage. More details."),"Unrealistic octopus");
+  assert_eq!(director_search_query("Octopus.Continues swimming"),"Octopus Continues swimming");
+ }
  #[test]fn media_terms_match_inflections_like_python(){
   let terms=media_terms("Octopuses are swimming through cities");
   assert!(terms.contains("octopus"));assert!(terms.contains("swim"));assert!(terms.contains("city"));
