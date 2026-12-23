@@ -223,6 +223,23 @@ mod tests{
   assert_eq!(row["publish_times"],r#"["09:00","18:30"]"#);
   drop(history);let _=std::fs::remove_file(&p);let _=std::fs::remove_file(p.with_extension("db-wal"));let _=std::fs::remove_file(p.with_extension("db-shm"));
  }
+ #[test]fn mature_performers_and_original_results_match_python_queries(){
+  let p=std::env::temp_dir().join(format!("purffle-mature-results-{}.db",std::process::id()));
+  let history=History::open(&p).unwrap();
+  let mature=(Utc::now()-chrono::Duration::hours(72)).to_rfc3339_opts(chrono::SecondsFormat::Secs,true);
+  let recent=now_iso();
+  let mut low=Map::new();low.insert("title".into(),json!("Low views"));low.insert("style".into(),json!("story"));low.insert("views".into(),json!(10));low.insert("uploaded_at".into(),json!(mature));low.insert("youtube_id".into(),json!("low"));
+  let low_id=history.add_video(&low).unwrap();
+  let mut high=Map::new();high.insert("title".into(),json!("High views"));high.insert("style".into(),json!("facts"));high.insert("views".into(),json!(100));high.insert("uploaded_at".into(),json!(recent.clone()));high.insert("publish_at".into(),json!(mature));high.insert("youtube_id".into(),json!("high"));
+  let high_id=history.add_video(&high).unwrap();
+  let mut child=Map::new();child.insert("title".into(),json!("Translated copy"));child.insert("views".into(),json!(1000));child.insert("uploaded_at".into(),json!(mature));child.insert("parent_id".into(),json!(high_id));child.insert("youtube_id".into(),json!("translated"));
+  history.add_video(&child).unwrap();
+  assert_eq!(history.performers(1,true,48).unwrap()[0]["id"],high_id);
+  assert_eq!(history.performers(1,false,48).unwrap()[0]["id"],low_id);
+  let results=history.results(48).unwrap();assert_eq!(results.len(),2);
+  assert!(results.iter().all(|row|row["parent_id"].is_null()));
+  drop(history);let _=std::fs::remove_file(&p);let _=std::fs::remove_file(p.with_extension("db-wal"));let _=std::fs::remove_file(p.with_extension("db-shm"));
+ }
  #[test]fn opens_and_persists_full_history_schema(){
   let p=std::env::temp_dir().join(format!("purffle-history-{}.db",std::process::id()));
   let h=History::open(&p).unwrap();let id=h.add_idea("test idea","story","notes").unwrap();
