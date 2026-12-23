@@ -2423,6 +2423,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
  let raw_script=state.history.get_meta(&format!("video_{source_id}_script")).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?
   .ok_or_else(||(StatusCode::CONFLICT,Json(json!({"error":"The source video has no saved script to translate"}))))?;
  let source_script=ScriptDocument::from_json(&raw_script).map_err(|e|(StatusCode::CONFLICT,Json(json!({"error":format!("Saved source script is invalid: {e}")}))))?;
+ if language.eq_ignore_ascii_case(&source_script.language){
+  return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"The requested language is already the source language"}))));
+ }
  let raw_meta=state.history.get_meta(&format!("video_{source_id}_metadata")).ok().flatten().unwrap_or_else(||"{}".into());
  let metadata=serde_json::from_str::<Value>(&raw_meta).unwrap_or_else(|_|json!({}));
  let visuals=metadata.get("visuals").and_then(Value::as_array).cloned().unwrap_or_default();
