@@ -103,3 +103,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 
 - `run` now forwards the remaining shared rendering overrides (Ken Burns, progress bar, hook, watermark, audio volumes and CRF), and its finite count follows Python's successful-video semantics with a three-empty-batch safety stop.
 - Article URLs now use structured editorial extraction and Reddit post links use the public Atom feed; source-only tests cover metadata, article blocks and Reddit parsing.
+
+- Clip overlay generation no longer shells out to Python/Pillow: Rust writes timed ASS captions plus hook/CTA overlays for FFmpeg/libass. The helper script has been removed.
