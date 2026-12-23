@@ -136,9 +136,17 @@ async fn list_videos(State(state):State<AppState>,axum::extract::Query(filter):a
  let offset=filter.offset.unwrap_or(0).min(total);
  let limit=filter.limit.unwrap_or(10000).clamp(1,500);
  let rows=rows.drain(offset..).take(limit).map(decorate_video).collect::<Vec<_>>();
- // Keep the historical array response for existing Studio clients. Pagination metadata
- // is exposed in headers by the dedicated /api/videos/page endpoint below.
  Json(json!(rows))
+}
+async fn list_videos_page(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<VideoFilter>)->Json<Value>{
+ let q=filter.q.as_deref().unwrap_or("").trim().to_lowercase();
+ let mut rows=state.history.all_videos().unwrap_or_default().into_iter()
+  .filter(|v|video_filter_match(v,&filter,&q)).collect::<Vec<_>>();
+ let total=rows.len();
+ let offset=filter.offset.unwrap_or(0).min(total);
+ let limit=filter.limit.unwrap_or(40).clamp(1,200);
+ let items=rows.drain(offset..).take(limit).map(decorate_video).collect::<Vec<_>>();
+ Json(json!({"items":items,"total":total,"offset":offset,"limit":limit,"has_more":offset+items.len()<total}))
 }
 async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  match state.history.get_video(id){
@@ -2667,6 +2675,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/draft",post(enqueue_draft))
         .route("/api/doctor",get(doctor))
         .route("/api/videos",get(list_videos))
+        .route("/api/videos/page",get(list_videos_page))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
         .route("/api/videos/{id}/translate",post(translate_video))
         .route("/api/videos/{id}/delete",post(delete_video))
