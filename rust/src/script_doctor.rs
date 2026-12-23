@@ -254,6 +254,7 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
   assert!(!opens_with_python_greeting("History begins with a map."));
   assert!(!opens_with_python_greeting("Heyday of the Roman empire."));
  }
+ #[test]fn python_rounding_uses_ties_to_even(){assert_eq!(python_round_usize(2.5),2);assert_eq!(python_round_usize(3.5),4);}
  #[test]fn rubric_uses_python_weighted_six_dimension_score(){let value=json!({"hook":10.0,"curiosity":10.0,"pacing":10.0,"specificity":10.0,"payoff":10.0,"accuracy":10.0});assert_eq!(rubric_score(&value),Some(100));}
  #[test]fn character_film_dialogue_lines_are_not_misreported_as_voiceover(){
   let mut script=ScriptDocument::default();script.style="fantasy".into();script.language="en".into();
