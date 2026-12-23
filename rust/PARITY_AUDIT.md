@@ -409,7 +409,7 @@ These are implementation-level parity improvements. They do not establish that e
 - Added `RenderScene.join_previous` (backward-compatible serde default) and populate it from both primary and translated shot timelines. Consecutive shots cut together within the same narration scene; scene boundaries retain the selected transition.
 - Reworked the FFmpeg render graph to group same-scene shots before crossfading scene groups. Transition handles are added around group boundaries so crossfade overlap does not shorten the picture relative to the narration soundtrack. Android retains its existing safe hard-cut path.
 - Added regression tests for format-specific director coverage, factual-vs-story treatment, same-scene shot grouping, and transition-duration preservation.
-- The Rust renderer already includes FFmpeg normalization/cropping, camera motion, color grades, the 120-preset effect library, crossfades, subtitle/caption asset generation, timed overlays, chat/Reddit cards, progress bar, split/full background video, voice/music/SFX mixing, ducking and two-pass loudness normalization. The Python Pillow overlay builder remains a deliberate shared renderer dependency for complex typography and layout, rather than duplicating that drawing stack in Rust.
+- The Rust renderer already includes FFmpeg normalization/cropping, camera motion, color grades, the 120-preset effect library, crossfades, subtitle/caption asset generation, timed overlays, chat/Reddit cards, progress bar, split/full background video, voice/music/SFX mixing, ducking and two-pass loudness normalization. The Rust renderer generates full-timeline ASS captions and uses the native FFmpeg filter graph for text/card overlays; the Python/Pillow overlay builder is not invoked.
 - Not runtime-certified: no Rust compiler/test runner or FFmpeg render was run in this editing session. Provider/font/Pillow helper availability, actual output duration, visual parity, Android/Termux performance and every overlay type still require execution tests before switching the application entrypoint.
 
 ## Fifth migration chunk — Studio/API source-parity closeout
@@ -475,7 +475,7 @@ These are implementation-level parity improvements. They do not establish that e
 ### Final decision
 
 - The seven source-implementation chunks and this eighth source-level parity review are recorded on `rust-rewrite`.
-- This is **not** a declaration of complete Python feature parity or production readiness. The audit still records source-level gaps in the Python Pillow/visual-library bridge, advanced script/planner/editorial behaviour, notification payloads, analytics recommendations/YPP persistence, exact MCP/CLI optional-argument contracts, Studio edit/library workflows, and less-common provider/FFmpeg/utility edge cases.
+- This is **not** a declaration of complete Python feature parity or production readiness. The audit still records source-level gaps in the advanced script/planner/editorial behaviour, exact MCP/CLI optional-argument contracts, Studio edit/library workflows, optional Kokoro/Coqui neural-model runtimes, faster-whisper fallback and face-tracking fallback, and less-common provider/FFmpeg/utility edge cases.
 - No compilation, unit-test execution, device run, rendered-output comparison, provider smoke test or real publishing test was performed here. Source-added tests are not counted as passing tests.
 - **Release decision: HOLD.** Keep Python `main` as production. Do not switch the app entrypoint until the blockers above have been executed and resolved. No GitHub Actions workflows or PRs are required for this review.
 
@@ -544,3 +544,5 @@ These are implementation-level parity improvements. They do not establish that e
 - faster-whisper remains an optional Python fallback after the new native whisper.cpp adapter. Face-tracked clipping still has an optional OpenCV Python path when the native visual analysis cannot provide a face track.
 - The Rust Studio still includes Python compatibility probes for these optional runtimes. The Rust generation, rendering, visual asset, voice catalog, Edge speech and clip-cover paths no longer need the removed Pillow/edge_tts helper scripts.
 - Live provider handshakes, local model inference, Android/Termux builds, FFmpeg renders, YouTube/Instagram publishing and Studio/MCP contract tests remain unverified until run on the target environment.
+
+- The native Edge TTS voice-status endpoint no longer requires or probes the Python `edge_tts` package; it returns a curated multilingual Rust catalogue. Kokoro and Coqui remain explicitly reported as optional Python model runtimes.
