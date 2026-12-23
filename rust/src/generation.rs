@@ -695,8 +695,8 @@ impl GenerationEngine {
             }
         }else{
             let mut order=sources.iter().filter(|v|!v.eq_ignore_ascii_case("local")).map(|v|v.to_ascii_lowercase()).collect::<Vec<_>>();
-            let source_priority=|source:&str|match source{"commons"|"wikimedia"=>0,"pixabay"=>1,"pixabay-photos"=>2,"pexels"=>3,"pexels-photos"=>4,_=>5};
-            order.sort_by_key(|source|source_priority(source));
+            let mut seen_sources=std::collections::HashSet::new();
+            order.retain(|source|seen_sources.insert(source.clone()));
             let first=order.first().map(String::as_str).unwrap_or("");
             let stock_first=["pexels","pexels-photos","pixabay","pixabay-photos","commons","wikimedia"].contains(&first);
             if stock_first{
@@ -940,8 +940,8 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             "pixabay"=>Some("pixabay".to_owned()),"pixabay-photos"=>Some("pixabay-photos".to_owned()),
             "commons"|"wikimedia"=>Some("commons".to_owned()),_=>None
         }).collect::<Vec<_>>();
-        let priority=|source:&str|match source{"commons"=>0,"pixabay"=>1,"pixabay-photos"=>2,"pexels"=>3,"pexels-photos"=>4,_=>5};
-        stock_sources.sort_by_key(|source|priority(source));stock_sources.dedup();
+        let mut seen_sources=std::collections::HashSet::new();
+        stock_sources.retain(|source|seen_sources.insert(source.clone()));
         if stock_sources.is_empty(){stock_sources=vec!["commons".into(),"pixabay".into(),"pexels".into()];}
         let directed=directed_stock_query(prompt);
         let mut all_errors=Vec::new();
