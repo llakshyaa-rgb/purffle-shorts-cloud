@@ -347,7 +347,8 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
     Err(error)=>(0,vec![format!("Retention analytics refresh failed: {error:#}")])
    }
   }else{(0,Vec::new())};
-  let report=crate::learning::refresh(&history,config.string("TIMEZONE").unwrap_or(""));
+  let stats_updated=stats.as_ref().ok().copied().unwrap_or(0);
+  let report=crate::learning::refresh_with_stats(&history,config.string("TIMEZONE").unwrap_or(""),stats_updated);
   let updated=chrono::Utc::now().to_rfc3339();
   let _=history.set_meta("learning_report_updated_at",Some(&updated));
   match stats{
@@ -392,7 +393,7 @@ async fn refresh_all(State(state):State<AppState>)->Json<Value>{
   let _=history.set_meta("growth_report_updated_at",Some(&timestamp));
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",82,"building_creator_report","Building the creator report from refreshed analytics and local history");
-  let learning=crate::learning::refresh(&history,config.string("TIMEZONE").unwrap_or(""));
+  let learning=crate::learning::refresh_with_stats(&history,config.string("TIMEZONE").unwrap_or(""),updated as usize);
   let _=history.set_meta("learning_report_updated_at",Some(&timestamp));
   jobs.finish(id,json!({"updated":updated,"retention_updated":retention,"growth":growth,"learning":learning,"errors":errors,"updated_at":timestamp}));
  });
