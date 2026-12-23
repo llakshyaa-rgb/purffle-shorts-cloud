@@ -428,13 +428,13 @@ impl SpeechEngine {
         let wav=kokoro_samples_to_wav(&samples,24_000)?;
         let wav_path=path.with_extension("native-kokoro.wav");
         fs::write(&wav_path,wav).await.context("could not write native Kokoro WAV")?;
-        let status=Command::new(crate::process::ffmpeg_bin()?)
+        let encoded=Command::new(crate::process::ffmpeg_bin()?)
             .kill_on_drop(true).args(["-y","-i"]).arg(&wav_path)
             .args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
-            .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
-            .context("FFmpeg is required to encode native Kokoro speech")?;
+            .output().await.context("FFmpeg is required to encode native Kokoro speech")?;
         let _=fs::remove_file(wav_path).await;
-        anyhow::ensure!(status.success(),"native Kokoro audio could not be encoded to MP3");
+        anyhow::ensure!(encoded.status.success(),"native Kokoro audio could not be encoded to MP3: {}",
+            String::from_utf8_lossy(&encoded.stderr));
         Ok(())
     }
 
