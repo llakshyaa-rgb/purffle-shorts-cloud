@@ -1952,7 +1952,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      config.string("LANGUAGE").unwrap_or("en"),&temp_folder,&hook_text,end_cta,config.boolean("HOOK_OVERLAY"),clip_style)
      =>result.unwrap_or_default(),
    };
-   let subtitle_filter=if has_captions&&pillow_assets.captions.is_none(){
+   let subtitle_filter=if (has_captions||pillow_assets.captions_ass.is_some())&&pillow_assets.captions.is_none(){
     if let Some((ass,fonts))=pillow_assets.captions_ass.as_ref(){
      let ass=ass.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
      let fonts=fonts.to_string_lossy().replace('\\',"\\\\").replace(':',"\\:").replace("'","\\'");
