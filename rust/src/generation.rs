@@ -438,7 +438,15 @@ impl GenerationEngine {
         script.save_atomic(&script_path)?;
         if generate_visuals{
             let mut used_media_in_job=std::collections::HashSet::<String>::new();
-            for(index,scene)in script.scenes.iter().enumerate(){
+            // Search the most specific scene queries first, as Python's MediaClient.for_scenes does.
+            // Keep original scene indices so output assets remain attached to their authored beats.
+            let mut scene_order=(0..script.scenes.len()).collect::<Vec<_>>();
+            scene_order.sort_by(|a,b|{
+                stock_terms(&script.scenes[*b].search_query).len()
+                    .cmp(&stock_terms(&script.scenes[*a].search_query).len()).then_with(||a.cmp(b))
+            });
+            for index in scene_order.iter().copied(){
+                let scene=&script.scenes[index];
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
                 if base_prompt.trim().is_empty(){continue;}
@@ -529,7 +537,8 @@ impl GenerationEngine {
             // still for every split shot. This mirrors Python's (scene, part) media map.
             let max_shot=self.config.number("MAX_SHOT_SECONDS").unwrap_or(3.5).clamp(2.0,12.0);
             let min_shot=self.config.number("MIN_SHOT_SECONDS").unwrap_or(1.6).clamp(0.8,4.0);
-            for(index,scene)in script.scenes.iter().enumerate(){
+            for index in scene_order.iter().copied(){
+                let scene=&script.scenes[index];
                 let duration=scene.duration.unwrap_or(4.0).max(0.1);
                 let parts=if script.style.eq_ignore_ascii_case("chat"){1}else{((duration/max_shot).ceil() as usize).min((duration/min_shot).floor() as usize).clamp(1,6)};
                 if parts<=1{continue;}
@@ -614,6 +623,7 @@ impl GenerationEngine {
                     match visual{Ok(mut asset)=>{asset.scene=index+1;asset.part=part;visuals.push(asset);},Err(error)=>warnings.push(format!("Scene {} shot {} visual: {error:#}",index+1,part+1))}
                 }
             }
+            visuals.sort_by_key(|asset|(asset.scene,asset.part));
         }
         if generate_visuals{
             // Internal deferral markers are implementation details, not user script metadata.
