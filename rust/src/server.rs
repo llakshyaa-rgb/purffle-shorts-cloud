@@ -117,13 +117,27 @@ fn decorate_video(mut v:Value)->Value{
  }
  v
 }
+#[derive(serde::Deserialize,Default)]
+struct VideoFilter {
+ q:Option<String>, status:Option<String>, style:Option<String>, language:Option<String>,
+ limit:Option<usize>, offset:Option<usize>
+}
+fn video_filter_match(v:&Value,filter:&VideoFilter,q:&str)->bool{
+ let matches=|key:&str,needle:Option<&str>| needle.is_none_or(|n|n.is_empty()||v.get(key).and_then(Value::as_str).is_some_and(|x|x.eq_ignore_ascii_case(n)));
+ let text=["title","subject","topic"].iter().filter_map(|k|v.get(*k).and_then(Value::as_str)).collect::<Vec<_>>().join(" ").to_lowercase();
+ matches("status",filter.status.as_deref()) && matches("style",filter.style.as_deref())
+ && matches("language",filter.language.as_deref()) && (q.is_empty()||text.contains(q))
+}
 async fn list_videos(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<VideoFilter>)->Json<Value>{
- let q=filter.q.unwrap_or_default().to_lowercase();
- let rows=state.history.all_videos().unwrap_or_default().into_iter().filter(|v|{
-  let status_ok=filter.status.as_deref().is_none_or(|s|s.is_empty()||v.get("status").and_then(Value::as_str)==Some(s));
-  let text=[v.get("title"),v.get("subject"),v.get("topic")].into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(" ").to_lowercase();
-  status_ok&&(q.is_empty()||text.contains(&q))
- }).map(decorate_video).collect::<Vec<_>>();
+ let q=filter.q.as_deref().unwrap_or("").trim().to_lowercase();
+ let mut rows=state.history.all_videos().unwrap_or_default().into_iter()
+  .filter(|v|video_filter_match(v,&filter,&q)).collect::<Vec<_>>();
+ let total=rows.len();
+ let offset=filter.offset.unwrap_or(0).min(total);
+ let limit=filter.limit.unwrap_or(10000).clamp(1,500);
+ let rows=rows.drain(offset..).take(limit).map(decorate_video).collect::<Vec<_>>();
+ // Keep the historical array response for existing Studio clients. Pagination metadata
+ // is exposed in headers by the dedicated /api/videos/page endpoint below.
  Json(json!(rows))
 }
 async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
@@ -2685,6 +2699,20 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     tracing::info!("Purffle Rust engine listening on http://{address}");
     axum::serve(listener,app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod video_filter_tests {
+ use super::*;
+ #[test]
+ fn video_filters_are_case_insensitive_and_combinable(){
+  let video=json!({"title":"The Hidden Ocean","status":"rendered","style":"facts","language":"en"});
+  let filter=VideoFilter{q:Some("hidden".into()),status:Some("rendered".into()),style:Some("FACTS".into()),language:Some("EN".into()),limit:Some(40),offset:Some(0)};
+  assert!(video_filter_match(&video,&filter,"hidden"));
+  assert!(!video_filter_match(&video,&filter,"desert"));
+  let wrong=VideoFilter{status:Some("failed".into()),..filter};
+  assert!(!video_filter_match(&video,&wrong,"hidden"));
+ }
 }
 
 #[cfg(test)]
