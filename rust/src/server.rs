@@ -573,8 +573,7 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let voice_ok=match engine{"openai"=>config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()),"elevenlabs"=>config.string("ELEVENLABS_API_KEY").or_else(||config.string("XI_API_KEY")).is_some_and(|v|!v.trim().is_empty()),_=>true};
  add(Some(voice_ok),"Voice",format!("{engine}{}",config.string("TTS_VOICE").map(|v|format!(" / {v}")).unwrap_or_default()));
  if engine=="elevenlabs"&&!voice_ok{add(Some(false),"ElevenLabs key","ELEVENLABS_API_KEY missing".into());}
- let edge=python_has_module("edge_tts");
- add(if engine=="edge"{Some(edge)}else{None},"edge-tts",if edge{"installed".into()}else{"not installed (pip install edge-tts)".into()});
+ add(if engine=="edge"{Some(true)}else{None},"Edge TTS","native Rust websocket adapter; no Python package required".into());
  let kokoro=python_has_module("kokoro");
  add(if engine=="kokoro"{Some(kokoro)}else{None},"Kokoro local TTS",if kokoro{"installed; model downloads on first synthesis".into()}else{"not installed (pip install kokoro soundfile)".into()});
  let coqui=python_has_module("TTS");
@@ -596,7 +595,7 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  }
  let full_background=!background.is_empty()&&config.string("BACKGROUND_LAYOUT")==Some("full");
  if usable==0&&!full_background{add(Some(false),"Footage","no usable visual source — add a Pexels/Pixabay key or place clips in MEDIA_DIR".into());}
- let pillow=python_has_module("PIL");add(Some(pillow),"Pillow (visual assets and caption cards)",if pillow{"installed".into()}else{"missing; local illustrations, narrator sprites and Pillow captions fall back".into()});
+ add(None,"Overlay rendering","native Rust FFmpeg drawtext and ASS/libass; Pillow is not required for clip captions, hooks or CTAs".into());
  let cloudflare_ready=config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty());
  add(if sources.iter().any(|v|v=="cloudflare"){Some(cloudflare_ready)}else{None},"Cloudflare Images",if cloudflare_ready{config.string("CLOUDFLARE_IMAGE_MODEL").unwrap_or("auto").into()}else{"account ID/token not both configured".into()});
  let music_dir=PathBuf::from(config.string("MUSIC_DIR").unwrap_or("music"));
