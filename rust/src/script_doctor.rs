@@ -29,6 +29,11 @@ fn echo_root(word:&str)->String{
  else if word.len()>5&&word.ends_with("ed"){word[..word.len()-2].to_owned()}
  else{word.to_owned()}
 }
+fn contains_python_cta(value:&str)->bool{
+ let words=ascii_words(value);let padded=format!(" {} ",words.join(" "));
+ ["follow","comment","subscribe","share","like","save","tell me","let me know","which one","would you"]
+  .iter().any(|phrase|padded.contains(&format!(" {} ",phrase)))
+}
 fn opens_with_python_greeting(value:&str)->bool{
  let text=value.trim().to_lowercase();
  for prefix in ["hi","hey","hello","welcome","what's up","whats up","in this video","today we","today i","let's talk","lets talk"]{
@@ -207,7 +212,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
   out.push("The title and spoken opening may promise different subjects; align the first line with the title.".into());
  }
  let last=script.scenes.last().map(|s|s.narration.as_str()).unwrap_or("").trim().to_lowercase();
- if last.split_whitespace().count()<=12&&["follow","subscribe","comment","like","share","save","tell me","let me know","which one","would you"].iter().any(|w|last.contains(w)){
+ if last.split_whitespace().count()<=12&&contains_python_cta(&last){
   out.push("The final beat leans on a call to action; consider ending on the answer or story payoff instead.".into());
  }
  if matches!(script.style.as_str(),"story"|"reddit"|"chat")&&["just in case","for some reason"].iter().any(|v|last.contains(v)){
@@ -247,6 +252,11 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn cta_lint_observes_python_word_boundaries(){
+  assert!(contains_python_cta("Please LIKE and subscribe."));
+  assert!(contains_python_cta("Tell me which one you prefer."));
+  assert!(!contains_python_cta("This is a likeable result."));
+ }
  #[test]fn greeting_lint_observes_python_word_boundaries(){
   assert!(opens_with_python_greeting("Hi, everyone."));
   assert!(opens_with_python_greeting("Today we explore the ocean."));
