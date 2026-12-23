@@ -439,3 +439,42 @@ These are implementation-level parity improvements. They do not establish that e
 - Added regression tests for duration aliases, niche formats, publish-time formats, Auto Creator override forwarding, MCP tool catalog and supported protocol versions.
 - MCP remains a stdio JSON-RPC server with initialize/ping/tools-list/tools-call, protocol-version negotiation, typed tool definitions, authenticated Studio HTTP forwarding, long-running job polling and explicit publishing safeguards. MCP generation and clipping default to no upload even when the server's global UPLOAD setting is enabled; only an explicit upload=true or an explicit upload tool triggers publishing. The CLI Make command separately preserves its configured UPLOAD default unless --no-upload is supplied.
 - Still not runtime-certified: Cargo build/tests, CLI help/argument parsing on Android/Termux, stdio interoperability with actual MCP clients, API token enforcement in a running service, and end-to-end command/provider integrations. Production entrypoint remains unchanged; Python `main` is untouched.
+
+## Eighth migration chunk — final parity review and release decision
+
+### Review scope
+
+- Re-read the Rust crate manifest, module exports, CLI entrypoint, MCP tool catalogue/dispatch, Studio router, generation/audio/media/director/rendering, history, YouTube publishing, cross-posting, analytics, configuration and the accumulated Python-vs-Rust audit.
+- Compared the Python package inventory (33 Python modules plus the web package) with the Rust source inventory (34 Rust source files). The Rust module names are not treated as one-to-one proof: pipeline, script, LLM, overlays, planner, TTS, topics, timing and utilities are distributed across Rust modules and adapters.
+- Confirmed that the seven migration closeouts are recorded in this audit and that the work remains isolated to `rust-rewrite`. Python `main` remains the reference branch and has not been switched or overwritten.
+
+### Final parity classification
+
+| Area | Source status | Release status |
+|---|---|---|
+| Generation pipeline and quality gate | Core flow implemented; less-common metadata/timing and script/editorial edge cases remain | Runtime validation required |
+| TTS/audio and word timing | Broad provider/cache/alignment source coverage | Provider and Android validation required |
+| Media discovery and image routing | Multiple providers, ranking, fallback and local-artwork bridge | Native replacement and provider edge cases remain |
+| Creative Director and rendering | Scene direction, grouped transitions, effects, captions and overlays implemented | Pixel/audio equivalence and real FFmpeg renders unverified |
+| Clipper | Broad analysis, ranking, retiming, captions, framing and batch recovery implemented | Full end-to-end output equivalence unverified |
+| Studio/API | Broad route/UI coverage, filtering and pagination | Payload/error and edit/library interaction parity remain |
+| Publishing and analytics | YouTube, cross-post retry, retention diagnostics and growth/learning source paths | Live credentials, OAuth scopes, uploads and platform processing unverified |
+| CLI/MCP | Broad command/tool coverage and argument/safety fixes | Parser, protocol interoperability and every optional-argument/error contract unverified |
+| Settings and operations | All 111 Python settings have Rust configuration keys; doctor/notifications/process helpers exist | Validation, webhook, cancellation and path-resolution edge cases remain |
+
+### Release blockers — do not promote the Rust entrypoint yet
+
+1. **Build and tests:** run `cargo fmt --check`, `cargo check`, and `cargo test` against the actual Rust crate. These commands have not been executed in this editing environment, so compile correctness is not certified.
+2. **Android/Termux build:** verify the supported Rust toolchain, bundled SQLite, FFmpeg/ffprobe discovery, Python/Pillow bridge, fonts, local TTS packages, file permissions and process cancellation on the target phone.
+3. **Generation/render smoke test:** render representative Hybrid, Character Film and Long Form jobs, including translated output, dialogue, overlays, effects, background footage and a failed visual-provider fallback. Compare measured duration, A/V sync, captions and output quality with the Python reference.
+4. **Clipper smoke test:** run transcript-backed and visual-only sources, multiple clip durations, face/centre crops, jump cuts, pause removal, captions and multi-clip partial failure; inspect the actual files.
+5. **Provider and publishing tests:** verify real TTS/image/media providers, YouTube OAuth refresh/scopes, resumable upload recovery, scheduled/private uploads, quota deferral, Instagram and Upload-Post retries, and no-duplicate behaviour. Use private/test content and explicit approval.
+6. **Studio/CLI/MCP contract tests:** compare every route and command against Python for request defaults, response fields, status codes, error envelopes, cancellation, pagination, approvals and publishing safeguards. Exercise MCP initialize, tools/list and tools/call with at least one real MCP client.
+7. **Persistence and recovery:** test restart recovery for jobs, history, schedules, learning snapshots, caches, pending cross-posts and partial uploads; test malformed/old database records and missing optional dependencies.
+
+### Final decision
+
+- The seven source-implementation chunks and this eighth source-level parity review are recorded on `rust-rewrite`.
+- This is **not** a declaration of complete Python feature parity or production readiness. The audit still records source-level gaps in the Python Pillow/visual-library bridge, advanced script/planner/editorial behaviour, notification payloads, analytics recommendations/YPP persistence, exact MCP/CLI optional-argument contracts, Studio edit/library workflows, and less-common provider/FFmpeg/utility edge cases.
+- No compilation, unit-test execution, device run, rendered-output comparison, provider smoke test or real publishing test was performed here. Source-added tests are not counted as passing tests.
+- **Release decision: HOLD.** Keep Python `main` as production. Do not switch the app entrypoint until the blockers above have been executed and resolved. No GitHub Actions workflows or PRs are required for this review.
