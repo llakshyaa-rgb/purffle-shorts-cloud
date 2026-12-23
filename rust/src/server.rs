@@ -2539,9 +2539,32 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    }
   }
   let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+  let music_path={
+   let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
+   let mut tracks=std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
+    .filter(|p|p.extension().and_then(|x|x.to_str()).is_some_and(|x|["mp3","wav","m4a","aac","ogg"].contains(&x.to_ascii_lowercase().as_str()))).collect::<Vec<_>>();
+   if tracks.is_empty(){None}else{let seed=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as usize;Some(tracks.swap_remove(seed%tracks.len()))}
+  };
+  let sfx_starts=translation_timeline.iter().map(|scene|scene.start).collect::<Vec<_>>();
+  let sfx_file=folder.join("sound-design.wav");
+  let chat_timeline=script.style.eq_ignore_ascii_case("chat");
+  let director_sounds=shot_plan.iter().map(|beat|beat["sound"].as_str().unwrap_or("none").to_owned()).collect::<Vec<_>>();
+  let sfx_path=crate::sfx::build_with_director(&sfx_starts,&director_sounds,translation_total,&sfx_file,config.boolean("SOUND_EFFECTS"),
+   config.number("SFX_VOLUME").unwrap_or(0.65),chat_timeline).await.ok().flatten();
+  if chat_timeline&&!overlays.iter().any(|v|v.kind=="chat"){
+   let mut messages=Vec::new();let mut message_speakers=Vec::new();let mut message_times=Vec::new();
+   for timing in &translation_timeline{
+    let Some(scene)=script.scenes.get(timing.index)else{continue;};
+    let message=if !scene.dialogue.trim().is_empty(){scene.dialogue.trim()}else{scene.narration.trim()};
+    if !message.is_empty(){messages.push(message.to_owned());message_speakers.push(scene.speaker.clone());message_times.push(timing.start);}
+   }
+   if !messages.is_empty(){overlays.push(RenderOverlay{kind:"chat".into(),text:messages[0].clone(),secondary:"Conversation".into(),body:String::new(),
+    start:0.0,duration:translation_total.max(1.0),position:"center".into(),accent:"#5268D8".into(),animation:"slide_left".into(),
+    messages,message_speakers,message_times,emoji_image:None});}
+  }
   let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),total_duration:Some(translation_total),width:w,height:h,
-   fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:None,
-   music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:None,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
+   fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:music_path.map(|p|p.display().to_string()),
+   music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:sfx_path.map(|p|p.display().to_string()),sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
    overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
    language:language.clone(),caption_words:audio.words.clone(),
    caption_style:config.string("CAPTION_STYLE").unwrap_or("auto").into(),caption_position:config.string("CAPTION_POSITION").unwrap_or("center").into(),
