@@ -4,6 +4,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
 
+fn deserialize_optional_score<'de,D>(deserializer:D)->std::result::Result<Option<u32>,D::Error>
+where D:serde::Deserializer<'de>{
+ let value=Option::<Value>::deserialize(deserializer)?;
+ Ok(value.and_then(|value|match value{
+  Value::Number(number)=>number.as_i64().map(|v|v.max(0) as u32)
+   .or_else(||number.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc().max(0.0) as u32)),
+  _=>None
+ }))
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScriptDocument {
     #[serde(default)] pub title: String,
@@ -15,7 +24,7 @@ pub struct ScriptDocument {
     #[serde(default)] pub hashtags: Vec<String>,
     #[serde(default)] pub category: String,
     #[serde(default)] pub cast: Vec<String>,
-    #[serde(default)] pub score: Option<u32>,
+    #[serde(default,deserialize_with="deserialize_optional_score")] pub score: Option<u32>,
     #[serde(default)] pub review: Vec<String>,
     #[serde(default)] pub rubric: Map<String, Value>,
     #[serde(default)] pub tags: Vec<String>,
@@ -318,6 +327,12 @@ impl ScriptDocument {
   assert!(d.tags.iter().any(|v|v=="Ocean Animals"));
   assert!(d.tags.iter().any(|v|v=="shorts"));
   assert!(d.hashtags.iter().any(|v|v=="#shorts"));
+ }
+ #[test] fn accepts_python_numeric_script_scores(){
+  let d=ScriptDocument::from_json(r#"{"score":82.7,"scenes":[{"narration":"A line"}]}"#).unwrap();
+  assert_eq!(d.score,Some(82));
+  let d=ScriptDocument::from_json(r#"{"score":"not a score","scenes":[{"narration":"A line"}]}"#).unwrap();
+  assert_eq!(d.score,None);
  }
  #[test] fn preserves_unknown_metadata() {
   let d=ScriptDocument::from_json(r#"{"title":"x","scenes":[{"narration":"hello","new_field":7}],"custom":{"x":1}}"#).unwrap();
