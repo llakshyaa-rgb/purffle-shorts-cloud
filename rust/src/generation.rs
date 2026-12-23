@@ -1249,6 +1249,7 @@ fn decode_cloudflare_image(bytes: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn python_rounding_uses_ties_to_even(){assert_eq!(python_round_usize(12.5),12);assert_eq!(python_round_usize(13.5),14);}
     #[test] fn spoken_unit_count_matches_python_cjk_heuristic(){
         assert_eq!(spoken_units("你好世界","zh"),2);
         assert_eq!(spoken_units("こんにちは世界","ja"),3);
