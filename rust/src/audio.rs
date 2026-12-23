@@ -384,11 +384,14 @@ impl SpeechEngine {
     async fn local_model_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
         let key=if engine=="kokoro"{"KOKORO_TTS_URL"}else{"COQUI_TTS_URL"};
         if let Some(endpoint)=self.config.string(key).filter(|v|!v.trim().is_empty()) {
+            let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
+            let percent=rate.trim().trim_end_matches('%').parse::<f32>().unwrap_or(8.0);
+            let speed=(1.0+percent/100.0).clamp(0.25,4.0);
             let request=if engine=="kokoro" {
                 json!({"model":"kokoro","input":text,"voice":if voice.is_empty(){default_kokoro_voice(language)}else{voice},
-                    "response_format":"wav","speed":1.0})
+                    "response_format":"wav","speed":speed})
             } else {
-                json!({"text":text,"speaker":voice,"language":language.split('-').next().unwrap_or("en")})
+                json!({"text":text,"speaker":voice,"language":language.split('-').next().unwrap_or("en"),"speed":speed})
             };
             let response=self.client.post(endpoint).json(&request).send().await
                 .with_context(||format!("{engine} local inference endpoint request failed"))?;
