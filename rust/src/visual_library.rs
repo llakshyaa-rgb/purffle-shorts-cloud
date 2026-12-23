@@ -276,6 +276,11 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
   assert!(explorer.contains("rect"));
  }
 }
+#[cfg(test)]mod narrative_room_tests{use super::*;#[test]fn horror_room_prompts_receive_perspective_context(){
+ let door=make_visual(&VisualSpec{query:"A sealed door behind a wardrobe".into(),prompt:"A person standing in a dark hallway".into(),style:String::new(),mode:"illustration".into(),style_key:String::new(),variation:0,width:720,height:1280,seed:1});
+ let brain=make_visual(&VisualSpec{query:"A human brain".into(),prompt:"Neural pathways".into(),style:String::new(),mode:"illustration".into(),style_key:String::new(),variation:0,width:720,height:1280,seed:1});
+ assert!(door.contains("#44506a"));assert!(!brain.contains("#44506a"));
+}}
 #[cfg(test)]mod subject_order_tests{use super::*;#[test]fn first_python_object_token_controls_the_illustration(){
  assert_eq!(subject_kind("cat inside a room"),"animal");
  assert_eq!(subject_kind("room with a cat"),"room");
