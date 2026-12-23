@@ -110,7 +110,8 @@ impl GenerationEngine {
         anyhow::ensure!(!request.prompt.trim().is_empty(), "prompt cannot be empty");
         let seconds = request.target_seconds.unwrap_or_else(|| self.config.number("TARGET_SECONDS").unwrap_or(40.0) as u32).clamp(15, 900);
         let language = if request.language.trim().is_empty() { self.config.string("LANGUAGE").unwrap_or("en") } else { &request.language };
-        let style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
+        let requested_style = if request.style.trim().is_empty() { self.config.string("SCRIPT_STYLE").unwrap_or("auto") } else { &request.style };
+        let style = if requested_style.eq_ignore_ascii_case("character_film"){"fantasy"}else{requested_style};
         let style_guidance = style_guidance(style);
         let target_words=(seconds as f64*3.8).round() as usize;
         let scene_cap=match style{"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
