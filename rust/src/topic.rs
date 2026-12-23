@@ -75,6 +75,10 @@ pub async fn pick_from(cfg:&EngineConfig,h:&History,source_override:Option<&str>
  let list=if let Some(name)=source_override.filter(|v|!v.trim().is_empty()){vec![format!("{}:1",name.trim().to_ascii_lowercase())]}else{let configured=cfg.list("TOPIC_SOURCES");if configured.is_empty(){vec!["niche".into()]}else{configured}};let parsed=list.iter().map(|s|{let mut p=s.splitn(2,':');(p.next().unwrap_or("niche").trim().to_lowercase(),p.next().and_then(|v|v.parse::<f64>().ok()).unwrap_or(1.0).max(0.0))}).collect::<Vec<_>>();let total=parsed.iter().map(|x|x.1).sum::<f64>();let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()%1_000_000_000;let mut target=seed as f64/1_000_000_000.0*total;let mut selected="niche";for (name,w) in &parsed{if *w>0.0{if target<*w{selected=name.as_str();break}target-=*w}}if selected=="niche"{return niche(cfg,h)}match source(selected,cfg,h,&c).await{Ok(Some(v))=>v,Ok(None)=>niche(cfg,h),Err(e)=>{tracing::warn!("Topic source {selected} failed: {e:#}; using niche");niche(cfg,h)}}}
 
 pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
+ let limit=cfg.number("SEO_KEYWORD_LIMIT").unwrap_or(8.0).clamp(1.0,15.0) as usize;
+ youtube_keywords_with_limit(query,cfg,limit).await
+}
+pub async fn youtube_keywords_with_limit(query:&str,cfg:&EngineConfig,requested_limit:usize)->Vec<String>{
  let core=query.split_whitespace().take(6).collect::<Vec<_>>().join(" ");
  if core.is_empty(){return Vec::new();}
  let language=cfg.string("LANGUAGE").unwrap_or("en");
@@ -89,7 +93,7 @@ pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
    seeds.extend([format!("why do {main}"),format!("why is {main}"),format!("how do {main}")]);
   }
  }
- let limit=cfg.number("SEO_KEYWORD_LIMIT").unwrap_or(8.0).clamp(1.0,15.0) as usize;
+ let limit=requested_limit.clamp(1,15);
  let mut seen=std::collections::HashSet::new();let mut out=Vec::new();
  for seed in seeds{
   let response=client.get("https://suggestqueries.google.com/complete/search")
