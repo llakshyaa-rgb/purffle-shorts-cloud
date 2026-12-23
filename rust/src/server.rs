@@ -2396,9 +2396,9 @@ async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::H
   ("ta-IN-PallaviNeural","female","ta-IN"),("ta-IN-ValluvarNeural","male","ta-IN"),
  ];
  let fallback_rows=fallback.into_iter().map(|(name,gender,locale)|json!({"ShortName":name,"Gender":gender,"Locale":locale,"FriendlyName":name})).collect::<Vec<_>>();
- let rows=fetched.as_ref().map(|rows|rows.as_slice()).unwrap_or(fallback_rows.as_slice());
+ let rows=fetched.as_ref().map(|rows|rows.as_slice()).filter(|rows|!rows.is_empty()).unwrap_or(fallback_rows.as_slice());
  let lang=q.get("lang").map(|v|v.to_ascii_lowercase());
- let filtered=rows.iter().filter_map(|row|{
+ let mut filtered=rows.iter().filter_map(|row|{
   let name=row.get("ShortName").or_else(||row.get("Name"))?.as_str()?;
   let locale=row.get("Locale").and_then(Value::as_str).unwrap_or("");
   if lang.as_ref().is_some_and(|lang|!lang.is_empty()&&!locale.to_ascii_lowercase().starts_with(lang)){return None;}
@@ -2406,6 +2406,7 @@ async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::H
   let friendly=row.get("FriendlyName").and_then(Value::as_str).unwrap_or(name);
   Some(json!({"name":name,"gender":gender,"locale":locale,"full_name":friendly}))
  }).collect::<Vec<_>>();
+ filtered.sort_by(|a,b|a["locale"].as_str().cmp(&b["locale"].as_str()).then_with(||a["name"].as_str().cmp(&b["name"].as_str())));
  Json(json!(filtered))
 }
 
