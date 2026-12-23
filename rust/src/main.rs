@@ -105,6 +105,25 @@ async fn run_api(name:&str,args:serde_json::Value)->Result<serde_json::Value>{
     purffle_engine::mcp::run_tool(&url,&token,name,args).await
 }
 
+fn load_environment_from_args(args:&[std::ffi::OsString])->Result<()>{
+ let mut index=0usize;
+ while index<args.len(){
+  let current=args[index].to_string_lossy();
+  if current=="--env-file"{
+   let path=args.get(index+1).context("--env-file requires a path")?;
+   dotenvy::from_path_override(PathBuf::from(path)).context("could not load --env-file")?;
+   return Ok(());
+  }
+  if let Some(path)=current.strip_prefix("--env-file="){
+   dotenvy::from_path_override(PathBuf::from(path)).context("could not load --env-file")?;
+   return Ok(());
+  }
+  index+=1;
+ }
+ dotenvy::dotenv().ok();
+ Ok(())
+}
+
 fn history_path(config: &EngineConfig) -> PathBuf {
     PathBuf::from(config.string("DATA_DIR").unwrap_or(".purffle_assets")).join("history.db")
 }
@@ -161,8 +180,9 @@ fn doctor(config: &EngineConfig, as_json: bool) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let raw_args=std::env::args_os().skip(1).collect::<Vec<_>>();
+    load_environment_from_args(&raw_args)?;
     let cli=Cli::parse();
-    if let Some(path)=cli.env_file.as_ref(){dotenvy::from_path_override(path).context("could not load --env-file")?;}else{dotenvy::dotenv().ok();}
     let default_filter=if cli.verbose{"debug"}else{"info"};
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter)))
