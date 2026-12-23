@@ -9,7 +9,7 @@ use std::time::{SystemTime,UNIX_EPOCH};
 fn n(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|x|x as f64)).unwrap_or(0.0)}
 fn s(v:&Value,k:&str)->String{v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()}
 fn log_views(row:&Value)->f64{n(row,"views").max(0.0).ln_1p()}
-fn engagement(row:&Value)->f64{
+pub(crate) fn engagement(row:&Value)->f64{
  let views=n(row,"views").max(0.0);if views<=0.0{return 0.0;}
  (4.0*n(row,"likes").max(0.0)/views).min(0.8)+(8.0*n(row,"comments").max(0.0)/views).min(0.4)
 }
