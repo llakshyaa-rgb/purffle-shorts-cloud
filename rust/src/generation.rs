@@ -65,6 +65,12 @@ pub(crate) fn visual_asset_relevance(asset:&VisualAsset,query:&str)->f64{
     query_terms.intersection(&prompt_terms).count() as f64/query_terms.len() as f64
 }
 
+fn spoken_units(text:&str,language:&str)->usize{
+ let language=language.split('-').next().unwrap_or("en");
+ if language=="zh"||language=="ja"{
+  ((text.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2).round() as usize).max(1)
+ }else{text.split_whitespace().count()}
+}
 fn strip_metadata_emoji(value:&str)->String{
  value.chars().filter(|ch|{
   let n=*ch as u32;
@@ -346,8 +352,7 @@ impl GenerationEngine {
         if let Some(model)=model_override.filter(|v|!v.trim().is_empty()){provider_config.settings.insert("LLM_MODEL".into(),json!(model.trim()));}
         let provider=providers::resolve_provider(&provider_config)?;
         let current=script.narration_text();
-        let language=script.language.split('-').next().unwrap_or("en");
-        let count=if ["ja","zh","ko","th"].contains(&language){current.chars().filter(|c|c.is_alphanumeric()).count()}else{current.split_whitespace().count()};
+        let count=spoken_units(&current,&script.language);
         anyhow::ensure!(count>0,"script contains no spoken words");
         let target=((count as f64/measured_seconds)*(target_seconds.saturating_sub(1).max(1) as f64)).round().max(12.0) as usize;
         let system=if script.style=="longform"{
@@ -362,7 +367,8 @@ impl GenerationEngine {
                 script.language,script.style,script.scenes.len(),serde_json::to_string(script)?
             )}
         ];
-        let raw=self.llm.complete_with_fallback(&provider_config,&provider,&messages,0.35,9000).await?;
+        let max_tokens=if script.style=="longform"{9000}else{4000};
+        let raw=self.llm.complete_with_fallback(&provider_config,&provider,&messages,0.25,max_tokens).await?;
         let cleaned=strip_fence(&raw);
         let value=serde_json::from_str::<Value>(&cleaned).context("runtime correction returned invalid JSON")?;
         let mut candidate=ScriptDocument::from_json(&value.to_string())?;
@@ -379,7 +385,7 @@ impl GenerationEngine {
         for (key,value) in &script.extra{candidate.extra.entry(key.clone()).or_insert_with(||value.clone());}
         anyhow::ensure!(candidate.scenes.len()==script.scenes.len(),"runtime correction changed the scene count; visual storyboard retained");
         let spoken=candidate.narration_text();
-        let candidate_count=if ["ja","zh","ko","th"].contains(&language){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
+        let candidate_count=spoken_units(&spoken,&script.language);
         anyhow::ensure!(candidate_count as f64>=target as f64*0.75&&candidate_count as f64<=target as f64*1.25,
             "runtime correction returned {candidate_count} spoken units for a {target}-unit target");
         Ok(candidate)
@@ -1185,6 +1191,11 @@ fn decode_cloudflare_image(bytes: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn spoken_unit_count_matches_python_cjk_heuristic(){
+        assert_eq!(spoken_units("你好世界","zh"),2);
+        assert_eq!(spoken_units("こんにちは世界","ja"),4);
+        assert_eq!(spoken_units("one two three","en"),3);
+    }
     #[test] fn removes_json_fences() {
         assert_eq!(strip_fence("```json\n{\"x\":1}\n```"), "{\"x\":1}");
     }
