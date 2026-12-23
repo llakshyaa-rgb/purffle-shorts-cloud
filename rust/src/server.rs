@@ -326,7 +326,7 @@ async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(Statu
  report["metrics"]=metrics;
  let metric_errors=report["metrics"]["errors"].as_array().cloned().unwrap_or_default();
  if let Some(errors)=report["errors"].as_array_mut(){errors.extend(metric_errors);}
- let report_text=report.to_string();let _=state.history.set_meta("growth_report",Some(&report_text));
+ let report_text=report.to_string();let _=state.history.set_meta("growth_report",Some(&report_text));let _=state.history.set_meta("growth_metrics",Some(&report_text));
  let _=state.history.set_meta("growth_report_updated_at",Some(&timestamp));
  Ok(Json(report))
 }
