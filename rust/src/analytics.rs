@@ -21,6 +21,45 @@ fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
   .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
   .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
+/// Prompt guidance from the ten most recently uploaded mature videos, matching Python analytics.insights.
+pub fn prompt_insights(rows:&[&Value],n:usize)->String{
+ let mut recent=rows.iter().copied().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
+ recent.sort_by(|a,b|b.get("id").and_then(Value::as_i64).cmp(&a.get("id").and_then(Value::as_i64)));
+ recent.truncate(10);
+ if recent.len()<3{return String::new();}
+ let mut ranked=recent.clone();ranked.sort_by(|a,b|score(b).total_cmp(&score(a)));
+ let best=ranked.iter().take(n).copied().collect::<Vec<_>>();
+ let best_ids=best.iter().filter_map(|r|r.get("id").and_then(Value::as_i64)).collect::<std::collections::HashSet<_>>();
+ let worst=ranked.iter().rev().filter(|r|r.get("id").and_then(Value::as_i64).map_or(true,|id|!best_ids.contains(&id))).take(3).copied().collect::<Vec<_>>();
+ let describe=|row:&&Value|{
+  let views=n(row,"views").max(0.0);let likes=n(row,"likes").max(0.0);let comments=n(row,"comments").max(0.0);
+  let rate=if views>0.0{100.0*(likes+comments)/views}else{0.0};
+  let topic=row.get("topic").or_else(||row.get("subject")).and_then(Value::as_str).unwrap_or("topic not recorded");
+  let style=row.get("style").and_then(Value::as_str).unwrap_or("?");
+  let title=row.get("title").and_then(Value::as_str).unwrap_or("Untitled");
+  let retention=match (row.get("average_view_percentage").and_then(Value::as_f64),row.get("average_view_duration").and_then(Value::as_f64)){
+   (Some(p),Some(d))=>format!(" | avg viewed: {p:.1}% | avg view duration: {d:.1}s"),
+   _=>" | avg-view metrics unavailable".into()
+  };
+  format!("- \"{}\" | topic: {} | format: {} | {:.0} views | {:.0} likes | {:.0} comments | {:.2}% likes+comments per view{}",
+   title,topic.chars().take(100).collect::<String>(),style,views,likes,comments,rate,retention)
+ };
+ let mut out=vec!["Channel evidence (videos at least 48 hours old; rank combines log views, capped engagement, and average-view percentage when available; public view/like/comment proxies alone are not true audience retention):".to_owned(),
+  "Videos that performed best by the available performance signal:".to_owned()];
+ out.extend(best.iter().map(describe));
+ if !worst.is_empty(){out.push("Lower performers:".into());out.extend(worst.iter().map(describe));}
+ let mut topics:BTreeMap<String,Vec<f64>>=BTreeMap::new();
+ for row in &recent{
+  let topic=row.get("topic").or_else(||row.get("subject")).and_then(Value::as_str).unwrap_or("").trim();
+  if !topic.is_empty(){topics.entry(topic.to_lowercase()).or_default().push(score(row));}
+ }
+ let mut repeated=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(name,v)|(name,v.len(),v.iter().sum::<f64>()/v.len() as f64)).collect::<Vec<_>>();
+ repeated.sort_by(|a,b|b.2.total_cmp(&a.2).then_with(||b.1.cmp(&a.1)));repeated.truncate(3);
+ if !repeated.is_empty(){out.push(format!("Topics with repeated evidence (at least 2 mature videos): {}",repeated.iter().map(|(name,count,_)|format!("{name} ({count} videos)")).collect::<Vec<_>>().join("; ")));}
+ out.push("Use these as weak guidance, not guarantees. Prefer patterns repeated across videos, preserve topic accuracy and novelty, and do not copy winning titles or infer causation from one upload.".into());
+ out.join("\n")
+}
+
 fn ranks(values:&[f64])->Vec<f64>{
  let mut order=(0..values.len()).collect::<Vec<_>>();order.sort_by(|a,b|values[*a].total_cmp(&values[*b]));
  let mut result=vec![0.0;values.len()];let mut i=0;
