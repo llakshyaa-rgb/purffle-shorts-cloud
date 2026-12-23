@@ -102,7 +102,7 @@ async fn localize_video_metadata(config:&EngineConfig,script:&ScriptDocument)->a
  let cleaned=raw.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
  let parsed:Value=serde_json::from_str(cleaned).context("metadata translator returned invalid JSON")?;
  let requested=unique.iter().map(|v|v.to_ascii_lowercase()).collect::<std::collections::HashSet<_>>();
- let hashtags=regex::Regex::new(r"#\\w+")?;
+ let hashtags=regex::Regex::new(r"#\w+")?;
  let mut output=Vec::new();
  if let Some(items)=parsed.get("items").and_then(Value::as_array){
   for item in items{
