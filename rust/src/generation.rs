@@ -474,7 +474,7 @@ impl GenerationEngine {
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
-                let style_key=if character.is_empty(){script.style.as_str()}else{character};
+                let style_key=if character.is_empty(){self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition")}else{character};
                 
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else{"illustration"},style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
@@ -575,7 +575,7 @@ impl GenerationEngine {
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
-                let style_key=if character.is_empty(){script.style.as_str()}else{character};
+                let style_key=if character.is_empty(){self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition")}else{character};
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
                     &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))
