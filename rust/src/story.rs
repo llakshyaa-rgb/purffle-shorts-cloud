@@ -239,7 +239,7 @@ impl ScriptDocument {
                 Value::Number(n)=>n.as_i64().or_else(||n.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc() as i64)),
                 _=>None
             };
-            if let Some(number)=number{*value=json!(number);true}else{false}
+            if let Some(number)=number{*value=json!(number.clamp(0,10));true}else{false}
         });
         let mut clean=Vec::new();
         for mut scene in self.scenes.drain(..){
