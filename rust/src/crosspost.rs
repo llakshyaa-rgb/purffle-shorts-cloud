@@ -103,8 +103,10 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
  let stream=tokio_util::io::ReaderStream::new(file);
  let body=reqwest::Body::wrap_stream(stream);
  let name=Path::new(path).file_name().and_then(|s|s.to_str()).unwrap_or("purffle.mp4");
+ let relay_title=regex::Regex::new(r"(?i)\\s*#shorts\\b").unwrap()
+  .replace_all(row["title"].as_str().unwrap_or("Purffle video"),"").trim().to_owned();
  let mut form=reqwest::multipart::Form::new().text("user",user.to_owned())
-  .text("title",row["title"].as_str().unwrap_or("Purffle video").replace("#shorts",""))
+  .text("title",relay_title)
   .text("async_upload","true");
  for p in platforms{
   form=form.text("platform[]",p.clone()).text(format!("{p}_title"),caption(row,p));
