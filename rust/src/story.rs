@@ -145,8 +145,8 @@ fn clean_search_text(value:&str)->String{
   .split_whitespace().collect::<Vec<_>>().join(" ")
 }
 fn normalized_speaker(value:&str)->String{
- let first=value.trim().chars().next().unwrap_or('A').to_ascii_uppercase();
- if ('A'..='F').contains(&first){first.to_string()}else{"A".into()}
+ let speaker=value.trim().to_ascii_uppercase();
+ if ["A","B","C","D","E","F"].contains(&speaker.as_str()){speaker}else{"A".into()}
 }
 fn reddit_handle(name:&str,prefix:&str)->String{
  let mut raw=name.trim();
@@ -399,7 +399,10 @@ impl ScriptDocument {
   assert!(d.tags.iter().any(|v|v=="shorts"));
   assert!(d.hashtags.iter().any(|v|v=="#shorts"));
  }
- #[test] fn description_hashtag_cleanup_matches_python_word_boundary(){
+ #[test] fn speaker_normalization_requires_an_exact_python_enum_value(){
+ assert_eq!(normalized_speaker("b"),"B");assert_eq!(normalized_speaker("B extra"),"A");assert_eq!(normalized_speaker("speaker C"),"A");
+}
+#[test] fn description_hashtag_cleanup_matches_python_word_boundary(){
   assert_eq!(clean_description_text("Facts #science and C#Sharp are useful"),"Facts and C#Sharp are useful");
  }
  #[test] fn strips_the_full_python_emoji_ranges_from_spoken_text(){
