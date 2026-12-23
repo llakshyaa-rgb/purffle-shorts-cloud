@@ -114,3 +114,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 
 - Native Rust follow-through: clip covers use FFmpeg thumbnail selection; visual preview and reusable character assets use Rust SVG generation; timeline captions use Rust ASS; the Python/Pillow overlay builder and character-artwork bridge are no longer invoked; Edge voice listing is now a curated Rust catalogue.
 - Kokoro/Coqui and faster-whisper remain explicit optional Python model-runtime dependencies; the native whisper.cpp adapter is attempted first. These have not been represented as complete native model ports.
+
+- System Doctor and TTS status now treat Edge synthesis/voice listing as native Rust and no longer require Python `edge_tts`.
