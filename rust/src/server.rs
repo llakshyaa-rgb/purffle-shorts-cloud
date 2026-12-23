@@ -1564,7 +1564,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
         fields.insert("captions_path".into(),json!(captions_path.display().to_string()));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
-        fields.insert("duration".into(),json!(result.duration));fields.insert("status".into(),json!(if review_required{"review"}else{"rendered"}));
+        fields.insert("duration".into(),json!(result.duration));fields.insert("resolution".into(),json!(format!("{w}x{h}")));fields.insert("status".into(),json!(if review_required{"review"}else{"rendered"}));
         if review_required{fields.insert("approval_status".into(),json!("needs-review"));}
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
         fields.insert("privacy".into(),json!(privacy));
