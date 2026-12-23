@@ -442,8 +442,8 @@ impl GenerationEngine {
             // Keep original scene indices so output assets remain attached to their authored beats.
             let mut scene_order=(0..script.scenes.len()).collect::<Vec<_>>();
             scene_order.sort_by(|a,b|{
-                stock_terms(&script.scenes[*b].search_query).len()
-                    .cmp(&stock_terms(&script.scenes[*a].search_query).len()).then_with(||a.cmp(b))
+                crate::media::media_terms(&script.scenes[*b].search_query).len()
+                    .cmp(&crate::media::media_terms(&script.scenes[*a].search_query).len()).then_with(||a.cmp(b))
             });
             for index in scene_order.iter().copied(){
                 let scene=&script.scenes[index];
