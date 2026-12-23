@@ -85,6 +85,12 @@ class _JobLog(logging.Handler):
         # One job runs at a time, so the worker's own thread pools (voices, footage, segments) belong to it.
         if record.threadName == "studio-worker" or record.threadName.startswith("ThreadPoolExecutor"):
             job.last_activity = time.time()
+            # Mirror resumable-upload byte progress into the visible job progress bar.
+            match = re.search(r"Upload (\\d+)%", record.getMessage())
+            if match:
+                job.stage = "upload"
+                job.pct = max(job.pct, min(100, int(match.group(1))))
+                job.message = "Uploading video"
             self.studio._append_job_log(job, self.format(record))
             self.studio.changed()
 
@@ -145,7 +151,7 @@ class StudioServer:
             if not isinstance(rows, list):
                 return
             for data in rows[-100:]:
-                if not isinstance(data, dict) or data.get("kind") not in {"make", "draft", "clip", "plan", "upload", "stats", "learn"}:
+                if not isinstance(data, dict) or data.get("kind") not in {"make", "draft", "clip", "plan", "upload", "stats", "learn", "refresh"}:
                     continue
                 try:
                     job = Job(
@@ -414,6 +420,17 @@ class StudioServer:
                 elif job.kind == "learn":
                     from .learning import refresh_learning
                     job.result = refresh_learning(self.settings, self.studio.history, sync=True)
+                    ok = True
+                elif job.kind == "refresh":
+                    from .analytics import sync_growth_metrics, sync_stats
+                    from .learning import refresh_learning
+                    # One pass updates video stats + retention, subscriber/YPP metrics, and the
+                    # creator report built from those refreshed records.
+                    updated = sync_stats(self.settings, self.studio.history)
+                    growth = sync_growth_metrics(self.settings, self.studio.history)
+                    learning = refresh_learning(self.settings, self.studio.history, sync=False)
+                    job.result = {"updated": updated, "growth": growth, "learning": learning}
+                    job.stage, job.pct = "done", 100
                     ok = True
                 else:
                     s = self.overrides(p)
@@ -979,6 +996,8 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 return self._json({"job": app.submit("plan", body, label).id})
             if path == "/api/stats":
                 return self._json({"job": app.submit("stats", {}, "Refresh channel stats").id})
+            if path == "/api/refresh":
+                return self._json({"job": app.submit("refresh", {}, "Refresh all channel analytics + creator report").id})
             if path == "/api/growth/refresh":
                 return self._json(app.growth(refresh=True))
             if path == "/api/learning/refresh":
