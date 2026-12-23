@@ -1379,7 +1379,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let chat_style=project.script.style.eq_ignore_ascii_case("chat");
       let timeline=crate::timing::scene_timeline(&scene_texts,&audio.words,target_scene_total,&language,None,if chat_style{4.5}else{1.2});
       let shots=crate::timing::split_shots(&timeline,&audio.words,if chat_style{0.0}else{config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)},1.6);
-      let effect_plan=crate::effects::choose_effects(&project.script,&shots);
+      let effect_plan=crate::effects::choose_effects_with_media(&project.script,&shots,project.visuals.len());
       let fantasy_style=project.script.style.eq_ignore_ascii_case("fantasy");
       for (shot_index,shot) in shots.iter().enumerate(){
        let scene_query=project.script.scenes.get(shot.index).map(|scene|scene.search_query.as_str()).unwrap_or("");
