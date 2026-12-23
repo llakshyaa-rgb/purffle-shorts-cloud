@@ -21,13 +21,17 @@ pub fn usable_phrase(s:&str)->bool{
 
 const GENERIC:&[&str]=&["facts","fact","mind","blowing","mind-blowing","strange","but","true","and","the","of","tips","stories","story","things","about","around","world","weird","famous","amazing","interesting","random","cool","fun","best","top","for","with","how","why","what"];
 fn stem_word(word:&str)->String{
- let w=word.trim_matches(['-','\'']).to_owned();
- if w.len()>5&&w.ends_with("ies"){format!("{}y",&w[..w.len()-3])}
- else if w.len()>5&&w.ends_with("ing"){w[..w.len()-3].to_owned()}
- else if w.len()>4&&w.ends_with("ed"){w[..w.len()-2].to_owned()}
- else if w.len()>4&&w.ends_with("es"){w[..w.len()-2].to_owned()}
- else if w.len()>3&&w.ends_with('s'){w[..w.len()-1].to_owned()}
- else{w}
+ let mut w=word.to_lowercase();
+ if w.chars().count()<=3{return w;}
+ if w.ends_with("ies")&&w.len()>4{w=format!("{}y",&w[..w.len()-3]);}
+ else if ["sses","shes","ches","xes","zes","uses"].iter().any(|s|w.ends_with(s)){w.truncate(w.len()-2);}
+ else if w.ends_with('s')&&!["ss","us","is"].iter().any(|s|w.ends_with(s)){w.pop();}
+ if w.ends_with("ing")&&w.len()>5{w.truncate(w.len()-3);}
+ else if w.ends_with("ed")&&w.len()>4{w.truncate(w.len()-2);}
+ let chars=w.chars().collect::<Vec<_>>();
+ if chars.len()>3&&chars[chars.len()-1]==chars[chars.len()-2]&&!['l','s'].contains(&chars[chars.len()-1]){w.pop();}
+ if w.len()>3&&w.ends_with('e'){w.pop();}
+ w
 }
 pub fn subject_terms(text:&str)->std::collections::HashSet<String>{
  static WORDS:OnceLock<Regex>=OnceLock::new();
@@ -47,5 +51,10 @@ pub fn keyword_block(phrases:&[String])->String{
  if phrases.is_empty(){return String::new();}
  let list=phrases.iter().map(|p|format!("- {p}")).collect::<Vec<_>>().join("\n");
  format!("Real searches people type into YouTube about this subject (most searched first):\n{list}\nWhere one matches the video you write, use its exact words naturally in the title or the first sentence of the description, and add the matching ones as tags. Never force one that doesn't fit.")
+}
+#[cfg(test)] mod parity_tests{use super::*;#[test]fn stems_match_python_media_rules(){
+ assert_eq!(stem_word("octopuses"),"octopus");assert_eq!(stem_word("swimming"),"swim");assert_eq!(stem_word("swims"),"swim");assert_eq!(stem_word("cities"),"city");assert_eq!(stem_word("diving"),"div");assert_eq!(stem_word("bodybuilders"),"bodybuilder");
+}
+#[test]fn generic_terms_match_python_search_filter(){assert!(subject_terms("around the world").is_empty());assert!(!subject_terms("ocean around the world").is_empty());}
 }
 #[cfg(test)] mod tests{use super::*;#[test]fn filters_off_topic(){assert!(!usable_phrase("minecraft funny shorts"));assert!(usable_phrase("why octopuses change color"));}#[test]fn filters_sensitive_topic_events(){assert!(!usable_phrase("president election campaign"));assert!(!usable_phrase("famous historical massacre facts"));assert!(usable_phrase("why octopuses change color"));}#[test]fn subject_matching_uses_stems_and_whole_words(){let s=subject_terms("space marines");assert!(matches_subject("why space marines are popular",&s,2));assert!(!matches_subject("bodybuilders in space",&s,1));}#[test]fn relevance_rewards_main_subject(){let s=subject_terms("ocean mysteries");let m=subject_terms("ocean");assert!(relevance("ocean mysteries explained",&s,&m)>relevance("mysteries explained",&s,&m));}}
