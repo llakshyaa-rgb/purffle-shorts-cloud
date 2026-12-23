@@ -33,7 +33,8 @@ fn spearman(x:&[f64],y:&[f64])->Option<f64>{
  if sx==0.0||sy==0.0{None}else{Some(python_round(cov/(sx*sy),3))}
 }
 fn local_hour(row:&Value,timezone:&str)->Option<u32>{
- let raw=row.get("uploaded_at").or_else(||row.get("publish_at"))?.as_str()?;
+ let raw=row.get("publish_at").and_then(Value::as_str).filter(|v|!v.trim().is_empty())
+  .or_else(||row.get("uploaded_at").and_then(Value::as_str))?;
  let dt=chrono::DateTime::parse_from_rfc3339(raw).ok()?;
  if !timezone.is_empty(){if let Ok(tz)=timezone.parse::<chrono_tz::Tz>(){return Some(dt.with_timezone(&tz).hour());}}
  Some(dt.with_timezone(&chrono::Local).hour())
