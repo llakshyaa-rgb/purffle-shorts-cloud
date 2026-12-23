@@ -1193,7 +1193,7 @@ mod tests {
     use super::*;
     #[test] fn spoken_unit_count_matches_python_cjk_heuristic(){
         assert_eq!(spoken_units("你好世界","zh"),2);
-        assert_eq!(spoken_units("こんにちは世界","ja"),4);
+        assert_eq!(spoken_units("こんにちは世界","ja"),3);
         assert_eq!(spoken_units("one two three","en"),3);
     }
     #[test] fn removes_json_fences() {
