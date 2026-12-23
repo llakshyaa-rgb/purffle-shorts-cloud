@@ -2141,54 +2141,26 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let output=library_folder.join("video.mp4");
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;tracing::warn!("Clip {} could not be copied into library; continuing batch: {e}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Could not copy clip into library: {e}")}));continue;}
      if has_captions{let _=tokio::fs::copy(&captions_path,library_folder.join("captions.srt")).await;}
-     // Match Python's Pillow cover scoring: sharpness, exposure, saturation and contrast.
+     // Native FFmpeg thumbnail selection replaces the Python/Pillow frame-scoring bridge.
+     // The thumbnail filter chooses the most representative frame from a bounded sample.
      let cover_path=library_folder.join("cover.jpg");
-     let cover_work=temp_folder.join("cover");
-     let _=tokio::fs::create_dir_all(&cover_work).await;
-     let cover_py=r#"import glob,json,subprocess,sys
-from pathlib import Path
-from PIL import Image,ImageFilter,ImageStat
-video,dest,work,total,ffmpeg=sys.argv[1],sys.argv[2],sys.argv[3],float(sys.argv[4]),sys.argv[5]
-start=min(0.35,total/4); until=min(3.0,total*0.4); end=max(start+0.4,min(until,total-0.1)); n=12; rate=n/max(0.01,end-start)
-cand=Path(work); cand.mkdir(parents=True,exist_ok=True)
-subprocess.run([ffmpeg,"-hide_banner","-loglevel","error","-y","-ss",f"{start:.3f}","-t",f"{end-start:.3f}","-i",video,"-vf",f"fps={rate:.4f},scale=270:-2",str(cand/"c%02d.png")],check=True,timeout=90)
-best_t=min(1.2,total/3); best_q=-1.0
-for k,path in enumerate(sorted(glob.glob(str(cand/"c*.png")))):
- t=start+(k+0.5)/rate
- with Image.open(path) as img:
-  rgb=img.convert("RGB"); gray=rgb.convert("L"); sharp=ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).mean[0]
-  stat=ImageStat.Stat(gray); exposure=1-min(1.0,abs(stat.mean[0]-125)/125); sat=ImageStat.Stat(rgb.convert("HSV")).mean[1]
-  q=0.45*min(1.0,sharp/30)+0.25*min(1.0,sat/140)+0.2*exposure+0.1*min(1.0,stat.stddev[0]/70)
- if q>best_q: best_t,best_q=t,q
-subprocess.run([ffmpeg,"-hide_banner","-loglevel","error","-y","-ss",f"{best_t:.2f}","-i",video,"-frames:v","1","-q:v","2",dest],check=True,timeout=45)
-print(json.dumps({"time":best_t,"quality":best_q}))
-"#;
-     let mut cover_at=0.8_f64.min((measured_duration/3.0).max(0.0));
-     let mut has_cover=false;
-     for python in ["python3","python"]{
-      let cover_result=tokio::select!{
-       _=token.cancelled()=>{let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
-       result=tokio::process::Command::new(python).kill_on_drop(true).arg("-c").arg(cover_py).arg(&output).arg(&cover_path).arg(&cover_work)
-        .arg(format!("{measured_duration:.3}")).arg(crate::process::ffmpeg_bin().unwrap_or_else(||std::path::PathBuf::from("ffmpeg")))
-        .output()=>result,
-      };
-      if let Ok(result)=cover_result{
-       if result.status.success()&&cover_path.is_file(){
-        if let Ok(value)=serde_json::from_slice::<Value>(&result.stdout){cover_at=value["time"].as_f64().unwrap_or(cover_at);}
-        has_cover=true;break;
-       }
-      }
-     }
-     if !has_cover{
-      let fallback_at=cover_at;
-      let fallback=tokio::select!{
-       _=token.cancelled()=>{let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
-       result=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(||std::path::PathBuf::from("ffmpeg"))).kill_on_drop(true)
-        .args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{fallback_at:.3}")).arg("-i").arg(&output)
-        .args(["-frames:v","1","-q:v","2"]).arg(&cover_path).output()=>result,
-      };
-      has_cover=fallback.is_ok_and(|result|result.status.success()&&cover_path.is_file());
-     }
+     let cover_at=0.8_f64.min((measured_duration/3.0).max(0.0));
+     let cover_start=0.35_f64.min(measured_duration/4.0);
+     let cover_span=(3.0_f64.min(measured_duration*0.4).max(0.4)).min((measured_duration-cover_start).max(0.1));
+     let cover_rate=4.0_f64;
+     let cover_filter=format!("fps={cover_rate},scale=270:-2:flags=lanczos,thumbnail=12");
+     let cover_result=tokio::select!{
+      _=token.cancelled()=>{
+       let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;
+       let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;
+      },
+      result=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(||std::path::PathBuf::from("ffmpeg")))
+       .kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-ss"])
+       .arg(format!("{cover_start:.3}")).arg("-t").arg(format!("{cover_span:.3}"))
+       .arg("-i").arg(&output).args(["-vf",&cover_filter,"-frames:v","1","-q:v","2"])
+       .arg(&cover_path).output()=>result,
+     };
+     let has_cover=cover_result.is_ok_and(|result|result.status.success()&&cover_path.is_file());
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
      if has_cover{patch.insert("cover_path".into(),json!(cover_path.display().to_string()));}
      if let Err(e)=history.update_video(video_id,&patch){let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;tracing::warn!("Clip {} library record update failed; continuing batch: {e}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Clip rendered but library record update failed: {e}")}));continue;}
