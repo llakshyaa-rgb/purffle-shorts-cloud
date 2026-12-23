@@ -612,8 +612,18 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  add(None,"Pacing",if config.number("MAX_SHOT_SECONDS").unwrap_or(3.5)>0.0{format!("shots up to {}s",config.number("MAX_SHOT_SECONDS").unwrap_or(3.5))}else{"one shot per scene".into()});
  let (width,height)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
  add(None,"Output",format!("{width}x{height} ({})",if height>width{"portrait"}else if width>height{"landscape"}else{"square"}));
- let faster=python_has_module("faster_whisper");let openai= config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty());
- add(if faster||openai{Some(true)}else{None},"Clipping long videos",if faster{format!("faster-whisper, model {}",config.string("WHISPER_MODEL").unwrap_or("auto"))}else if openai{"OpenAI transcription (when ALIGN=openai)".into()}else{"needs a cached faster-whisper model or configured OpenAI transcription".into()});
+ let faster=python_has_module("faster_whisper");
+ let whisper_cli=std::process::Command::new(std::env::var("WHISPER_CPP_BINARY").unwrap_or_else(|_|"whisper-cli".into())).arg("--help").output().is_ok_and(|o|o.status.success());
+ let whisper_model=std::env::var("WHISPER_MODEL_PATH").or_else(|_|std::env::var("WHISPER_CPP_MODEL")).ok()
+  .or_else(||config.string("ALIGNMENT_MODEL_PATH").map(str::to_owned))
+  .or_else(||config.string("WHISPER_MODEL").filter(|v|std::path::Path::new(v).is_file()).map(str::to_owned));
+ let whisper_native=whisper_cli&&whisper_model.as_ref().is_some_and(|v|std::path::Path::new(v).is_file());
+ let openai= config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty());
+ add(if whisper_native||faster||openai{Some(true)}else{None},"Clipping long videos",
+  if whisper_native{format!("native whisper.cpp ({})",whisper_model.unwrap_or_default())}
+  else if faster{format!("faster-whisper, model {}",config.string("WHISPER_MODEL").unwrap_or("auto"))}
+  else if openai{"OpenAI transcription (when ALIGN=openai)".into()}
+  else{"needs whisper.cpp + a local GGML model, faster-whisper, or configured OpenAI transcription".into()});
  let mut clip=Vec::new();if config.boolean("CLIP_JUMP_CUTS"){clip.push(format!("jump cuts (pauses over {}s, fillers)",config.number("CLIP_MAX_PAUSE").unwrap_or(0.6)));}if config.boolean("CLIP_ZOOM"){clip.push("sentence punch-in zoom".into());}
  add(None,"Clip editing",if clip.is_empty(){"off".into()}else{clip.join(", ")});
  add(if ytdlp_ok{Some(true)}else{None},"Clip from URLs",if ytdlp_ok{"yt-dlp installed".into()}else{"optional: install yt-dlp for public video URLs".into()});
