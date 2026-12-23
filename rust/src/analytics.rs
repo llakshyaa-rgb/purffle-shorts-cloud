@@ -22,13 +22,13 @@ fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
   .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
 /// Prompt guidance from the ten most recently uploaded mature videos, matching Python analytics.insights.
-pub fn prompt_insights(rows:&[&Value],n:usize)->String{
+pub fn prompt_insights(rows:&[&Value],limit:usize)->String{
  let mut recent=rows.iter().copied().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).collect::<Vec<_>>();
  recent.sort_by(|a,b|b.get("id").and_then(Value::as_i64).cmp(&a.get("id").and_then(Value::as_i64)));
  recent.truncate(10);
  if recent.len()<3{return String::new();}
  let mut ranked=recent.clone();ranked.sort_by(|a,b|score(b).total_cmp(&score(a)));
- let best=ranked.iter().take(n).copied().collect::<Vec<_>>();
+ let best=ranked.iter().take(limit).copied().collect::<Vec<_>>();
  let best_ids=best.iter().filter_map(|r|r.get("id").and_then(Value::as_i64)).collect::<std::collections::HashSet<_>>();
  let worst=ranked.iter().rev().filter(|r|r.get("id").and_then(Value::as_i64).map_or(true,|id|!best_ids.contains(&id))).take(3).copied().collect::<Vec<_>>();
  let describe=|row:&&Value|{
