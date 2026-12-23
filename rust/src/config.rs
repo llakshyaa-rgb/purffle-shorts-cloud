@@ -153,6 +153,7 @@ impl EngineConfig {
         const TIKTOK: &[&str] = &["PUBLIC_TO_EVERYONE","MUTUAL_FOLLOW_FRIENDS","FOLLOWER_OF_CREATOR","SELF_ONLY"];
         anyhow::ensure!(tiktok_privacy.is_empty() || TIKTOK.contains(&tiktok_privacy.as_str()),
             "TIKTOK_PRIVACY={tiktok_privacy:?}: choose one of {}", TIKTOK.join(", "));
+        settings.insert("TIKTOK_PRIVACY".into(),json!(tiktok_privacy));
         let background_layout = string_setting(&settings, "BACKGROUND_LAYOUT", "full");
         anyhow::ensure!(background_layout == "full" || background_layout == "split",
             "BACKGROUND_LAYOUT={background_layout:?}: choose full or split");
