@@ -86,6 +86,21 @@ impl History {
   let db=self.lock()?;let mut q=db.prepare("SELECT * FROM videos ORDER BY id DESC")?;
   let rows=q.query_map([],row_json)?;Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
  }
+ pub fn performers(&self,n:usize,best:bool,min_age_hours:i64)->Result<Vec<Value>>{
+  let cutoff=(chrono::Utc::now()-chrono::Duration::hours(min_age_hours)).to_rfc3339_opts(chrono::SecondsFormat::Secs,false);
+  let order=if best{"DESC"}else{"ASC"};
+  let sql=format!("SELECT id,title,style,views,likes,comments FROM videos WHERE views IS NOT NULL AND COALESCE(publish_at,uploaded_at) <= ? ORDER BY views {order} LIMIT ?");
+  let db=self.lock()?;let mut q=db.prepare(&sql)?;
+  let rows=q.query_map(params![cutoff,n.min(i64::MAX as usize) as i64],row_json)?;
+  Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+ }
+ pub fn results(&self,min_age_hours:i64)->Result<Vec<Value>>{
+  let cutoff=(chrono::Utc::now()-chrono::Duration::hours(min_age_hours)).to_rfc3339_opts(chrono::SecondsFormat::Secs,false);
+  let sql="SELECT id,title,subject,topic,style,score,views,likes,comments,publish_at,uploaded_at,average_view_duration,average_view_percentage,estimated_minutes_watched,folder,duration FROM videos WHERE views IS NOT NULL AND parent_id IS NULL AND COALESCE(publish_at,uploaded_at) <= ?";
+  let db=self.lock()?;let mut q=db.prepare(sql)?;
+  let rows=q.query_map([cutoff],row_json)?;
+  Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+ }
  pub fn delete_video(&self,id:i64)->Result<()>{self.lock()?.execute("DELETE FROM videos WHERE id=?",[id])?;Ok(())}
  pub fn set_approval(&self,id:i64,approved:bool)->Result<()>{
   self.lock()?.execute("UPDATE videos SET approval_status=?1,approved_at=?2 WHERE id=?3",
