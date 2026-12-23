@@ -701,7 +701,9 @@ impl GenerationEngine {
         let is_character=mode.eq_ignore_ascii_case("character");
         let render_mode=if is_character{"character"}else if mode=="diagram"||visual_type=="diagram"{"diagram"}else{"illustration"};
         let character=if is_character{style_key}else{""};
-        let key=crate::asset_library::asset_key(query,prompt,width,height,scene as u32,character);
+        // Keep the full Python cache identity: mode and style_key distinguish otherwise
+        // identical prompts used by Hybrid, Character Film, diagrams and Long Form.
+        let key=crate::asset_library::asset_key_full(query,prompt,width,height,scene as u32,mode,style_key);
         if let Some(existing)=crate::asset_library::get(&root,&key)?{
             if Path::new(&existing.path).extension().and_then(|v|v.to_str())==Some("png"){
                 return Ok(VisualAsset{scene,part:0,model:format!("local:{render_mode}"),path:existing.path,cached:true,
