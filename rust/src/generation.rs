@@ -59,6 +59,8 @@ pub(crate) fn visual_asset_usable(asset:&VisualAsset)->bool{
         && model!="offline"&&!model.starts_with("offline-")&&!model.contains("placeholder")
 }
 pub(crate) fn visual_asset_relevance(asset:&VisualAsset,query:&str)->f64{
+    // Python deliberately excludes authored gradient beats from adaptive media reuse.
+    if asset.model=="generated-gradient"{return 0.0;}
     let query_terms=stock_terms(query);
     if query_terms.is_empty(){return 0.0;}
     let prompt_terms=stock_terms(&asset.prompt);
