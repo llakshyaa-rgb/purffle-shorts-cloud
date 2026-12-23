@@ -107,6 +107,8 @@ pub struct SpeechEngine {
     // A single resident worker serializes local inference and keeps Kokoro/Coqui
     // model objects alive across synthesis calls and cloned engine handles.
     local_tts_worker: Arc<Mutex<Option<LocalTtsWorker>>>,
+    #[cfg(feature="native-kokoro")]
+    native_kokoro: Arc<tokio::sync::OnceCell<kokoro_en::KokoroTts>>,
 }
 
 async fn detect_silences(path:&Path,_duration:f64)->Vec<(f64,f64)>{
@@ -251,7 +253,9 @@ impl SpeechEngine {
     pub fn new(config: EngineConfig) -> Result<Self> {
         let client = Client::builder().connect_timeout(Duration::from_secs(12))
             .timeout(config.http_timeout()).pool_max_idle_per_host(8).build()?;
-        Ok(Self { config, client, local_tts_worker: Arc::new(Mutex::new(None)) })
+        Ok(Self { config, client, local_tts_worker: Arc::new(Mutex::new(None)),
+            #[cfg(feature="native-kokoro")]
+            native_kokoro: Arc::new(tokio::sync::OnceCell::new()) })
     }
 
     pub async fn synthesize(&self, req: SpeechRequest, out_dir: &Path) -> Result<SpeechResult> {
