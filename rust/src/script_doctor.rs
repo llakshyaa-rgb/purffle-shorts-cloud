@@ -33,7 +33,7 @@ fn opens_with_python_greeting(value:&str)->bool{
  let text=value.trim().to_lowercase();
  for prefix in ["hi","hey","hello","welcome","what's up","whats up","in this video","today we","today i","let's talk","lets talk"]{
   if let Some(rest)=text.strip_prefix(prefix){
-   if rest.chars().next().is_none_or(|ch|!ch.is_alphanumeric()&&ch!='_'){return true;}
+   if rest.chars().next().map_or(true,|ch|!ch.is_alphanumeric()&&ch!='_'){return true;}
   }
  }
  false
