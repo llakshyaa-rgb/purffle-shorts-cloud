@@ -95,8 +95,10 @@ fn normalized_speaker(value:&str)->String{
  if ('A'..='F').contains(&first){first.to_string()}else{"A".into()}
 }
 fn reddit_handle(name:&str,prefix:&str)->String{
- let core=name.trim().trim_start_matches('/').trim_start_matches("r/").trim_start_matches("u/")
-  .split_whitespace().collect::<Vec<_>>().join("_").trim_matches('_').to_owned();
+ let mut raw=name.trim();
+ if let Some(rest)=raw.strip_prefix('/'){raw=rest;}
+ if raw.as_bytes().get(1)==Some(&b'/')&&raw.as_bytes().first().is_some_and(|c|matches!(c.to_ascii_lowercase(),b'r'|b'u')){raw=&raw[2..];}
+ let core=raw.split_whitespace().collect::<Vec<_>>().join("_").trim_matches(&['_','/'][..]).to_owned();
  let core=if core.is_empty(){"anonymous"}else{core.as_str()};
  format!("{prefix}{}",core.chars().take(22).collect::<String>())
 }
@@ -331,6 +333,11 @@ impl ScriptDocument {
  #[test] fn accepts_string_scenes(){
   let mut d=ScriptDocument::from_json(r#"{"scenes":["A spoken line"]}"#).unwrap();
   d.normalize("topic","hybrid","en",30).unwrap();assert_eq!(d.scenes[0].narration,"A spoken line");
+ }
+ #[test] fn reddit_handles_match_case_insensitive_python_cleanup(){
+  assert_eq!(reddit_handle("/R/confessions","r/"),"r/confessions");
+  assert_eq!(reddit_handle("U/Throw Away","u/"),"u/Throw_Away");
+  assert_eq!(reddit_handle("///","r/"),"r/anonymous");
  }
  #[test] fn character_film_alias_uses_fantasy_continuity_rules(){
   let mut d=ScriptDocument::from_json(r#"{"title":"The voyage","cast":["Mira","Kael"],"scenes":[{"speaker":"B","narration":"The explorer opens the ancient gate."}]}"#).unwrap();
