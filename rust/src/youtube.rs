@@ -341,6 +341,11 @@ pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::
 }
 
 
+fn ypp_report_dates(today:chrono::NaiveDate)->(chrono::NaiveDate,chrono::NaiveDate,chrono::NaiveDate){
+ let end=today-chrono::Days::new(2);
+ (end-chrono::Days::new(364),end-chrono::Days::new(89),end)
+}
+
 pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>{
  let updated_at=Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true);
  let bearer=match access_token(config).await{
@@ -377,9 +382,7 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
 
  // YouTube Analytics reports are delayed by two days. The inclusive windows
  // are 365 and 90 days, matching analytics.sync_growth_metrics in Python.
- let end=Utc::now().date_naive()-chrono::Days::new(2);
- let start_365=end-chrono::Days::new(364);
- let start_90=end-chrono::Days::new(89);
+ let (start_365,start_90,end)=ypp_report_dates(Utc::now().date_naive());
  let start_365_text=start_365.to_string();
  let start_90_text=start_90.to_string();
  let end_text=end.to_string();
@@ -458,5 +461,18 @@ mod retention_report_tests {
   assert!(!retention_columns_complete(&complete[..3]));
   let mut wrong=complete.clone();wrong[1]="views".into();
   assert!(!retention_columns_complete(&wrong));
+ }
+}
+
+#[cfg(test)]
+mod ypp_window_tests{
+ use super::*;
+ #[test]
+ fn ypp_windows_match_python_inclusive_365_and_90_day_ranges(){
+  let today=chrono::NaiveDate::from_ymd_opt(2026,12,23).unwrap();
+  let (long_start,short_start,end)=ypp_report_dates(today);
+  assert_eq!((end-long_start).num_days(),364);
+  assert_eq!((end-short_start).num_days(),89);
+  assert_eq!((today-end).num_days(),2);
  }
 }
