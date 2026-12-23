@@ -299,7 +299,7 @@ pub fn aspect_resolution(aspect:&str)->Option<(u32,u32)> {
 }
 /// Resolve the per-video aspect ratio first, then apply the independent 1080p/4K export multiplier.
 pub fn export_resolution(aspect:Option<&str>,base:&str,quality:&str)->(u32,u32){
- let (w,h)=match aspect.unwrap_or("9:16"){
+ let (w,h)=match aspect.unwrap_or(""){
   "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
   "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(parse_resolution(base))
  };
@@ -334,6 +334,8 @@ mod tests {
   assert_eq!(export_resolution(Some("9:16"),"1080x1920","4k"),(2160,3840));
   assert_eq!(export_resolution(Some("16:9"),"1080x1920","4k"),(3840,2160));
   assert_eq!(export_resolution(Some("1:1"),"1080x1920","4K"),(2160,2160));
+  assert_eq!(export_resolution(None,"1920x1080","1080p"),(1920,1080));
+  assert_eq!(export_resolution(None,"1920x1080","4k"),(3840,2160));
  }
     #[test] fn list_parser_accepts_semicolons(){assert_eq!(parse_value("NICHES","one; two,three"),json!(["one","two","three"]));}
     #[test] fn boolean_parser_is_case_insensitive(){assert_eq!(parse_value("UPLOAD","YES"),json!(true));}
