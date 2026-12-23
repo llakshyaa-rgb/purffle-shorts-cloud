@@ -312,7 +312,8 @@ impl SpeechEngine {
             let duration=probe_duration(&path).await.unwrap_or_else(|_|estimate_duration(&req.text));
             let tokens=tokenize(&req.text,&language);
             let aligned=fs::read(&cache_words).await.ok().and_then(|raw|serde_json::from_slice::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
-            let words=aligned.unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
+            let words=aligned.map(|timed|crate::timing::transfer_timings(&tokens,&timed,duration))
+                .unwrap_or_else(||estimate_timings(&tokens,duration,0.02,0.04));
             let timing=fs::read_to_string(&cache_timing).await.unwrap_or_else(|_|"estimated".into());
             let _=fs::write(&cache_access,chrono::Utc::now().timestamp().to_string()).await;
             let _=fs::write(&output_words,serde_json::to_vec(&words).unwrap_or_default()).await;
@@ -344,9 +345,9 @@ impl SpeechEngine {
             align_audio_words(&path, &language, &req.text, &self.config).await
         } else { None };
         let (words,timing)=if let Some(native)=provider_words{
-            (native,"native".to_owned())
+            (crate::timing::transfer_timings(&tokens,&native,duration),"native".to_owned())
         }else if let Some(aligned)=local_words{
-            (aligned,"aligned".to_owned())
+            (crate::timing::transfer_timings(&tokens,&aligned,duration),"aligned".to_owned())
         }else if engine=="silent"{
             (estimate_timings(&tokens,duration,0.02,0.04),"estimated".to_owned())
         }else{
