@@ -32,7 +32,7 @@ fn local_hour(row:&Value,timezone:&str)->Option<u32>{
 use chrono::Timelike;
 
 fn is_mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
- row.get("publish_at").or_else(||row.get("uploaded_at")).and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
+ row.get("publish_at").filter(|v|!v.is_null()).or_else(||row.get("uploaded_at")).and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
   .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
 fn creative(row:&Value,history:&History)->Value{
@@ -187,6 +187,7 @@ pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
  #[test]fn maturity_prefers_publish_at_over_uploaded_at_like_python_sql_coalesce(){
   let now=chrono::Utc::now();let old=(now-chrono::Duration::hours(72)).to_rfc3339();let recent=(now-chrono::Duration::hours(24)).to_rfc3339();
   assert!(is_mature(&json!({"publish_at":old,"uploaded_at":recent}),&now));
+  assert!(is_mature(&json!({"publish_at":null,"uploaded_at":old}),&now));
   let future=(now+chrono::Duration::hours(2)).to_rfc3339();
   assert!(!is_mature(&json!({"publish_at":future,"uploaded_at":old}),&now));
  }
