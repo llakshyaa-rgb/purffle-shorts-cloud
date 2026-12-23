@@ -8,6 +8,10 @@ const NOTES_KEY:&str="learning_notes";
 
 fn num(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|n|n as f64)).unwrap_or(0.0)}
 fn text(v:&Value,k:&str)->String{v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()}
+fn comma_count(value:u64)->String{
+ let mut digits=value.to_string();let mut index=digits.len() as isize-3;
+ while index>0{digits.insert(index as usize,',');index-=3;}digits
+}
 fn median(mut values:Vec<f64>)->Option<f64>{if values.is_empty(){return None;}values.sort_by(f64::total_cmp);let n=values.len();Some(if n%2==1{values[n/2]}else{(values[n/2-1]+values[n/2])/2.0})}
 fn ranks(values:&[f64])->Vec<f64>{
  let mut order=(0..values.len()).collect::<Vec<_>>();order.sort_by(|a,b|values[*a].total_cmp(&values[*b]));
@@ -130,16 +134,28 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
  let verdict=match score_views{None=>format!("needs at least 5 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
  let creative_notes=creative_insights(&mature.iter().copied().collect::<Vec<_>>(),history,3);
  let prompt_insights=crate::analytics::prompt_insights(&mature,5);
- let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.{}",
-  uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
-  score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict,
-  if creative_notes.is_empty(){String::new()}else{format!("\n\n{creative_notes}")});
- let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"stats_updated":stats_updated,"tracked_videos":uploaded.len(),
-  "mature_videos":mature.len(),
-  "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
-  "videos_with_retention":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())&&r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
+ let with_stats=uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count();
+ let with_retention=uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())&&r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count();
+ let updated_at=chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,false);
+ let mut note_lines=vec![
+  format!("Last refreshed: {updated_at}"),
+  format!("Channel evidence: {} uploaded videos tracked; {} have view counts; {} have average-view percentage; {} videos have mature (48+ hour) stats.",uploaded.len(),with_stats,with_retention,mature.len())
+ ];
+ if !prompt_insights.is_empty(){note_lines.push(prompt_insights.clone());}
+ else if with_stats<3{note_lines.push("Early-learning stage: not enough mature performance data yet. Keep topics varied and gather more uploads; do not overfit to one video's views.".into());}
+ else{note_lines.push("Performance comparisons are available, but there are not yet enough mature videos for reliable pattern notes. Treat early signals as tentative.".into());}
+ if !creative_notes.is_empty(){note_lines.push(creative_notes.clone());}
+ else{note_lines.push("Creative-pattern learning is waiting for at least three mature videos with saved scripts and performance data.".into());}
+ let mut style_signal=style_rows.clone();style_signal.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));
+ if !style_signal.is_empty(){note_lines.push(format!("Format signal (median views, descriptive only): {}",style_signal.iter().take(4).map(|row|format!("{} ({} videos, median {} views)",row["style"].as_str().unwrap_or("unknown"),row["videos"].as_u64().unwrap_or(0),comma_count(num(row,"median_views").round().max(0.0) as u64))).collect::<Vec<_>>().join("; ")));}
+ if !topic_rows.is_empty(){note_lines.push(format!("Repeated-topic signal: {}",topic_rows.iter().take(4).map(|row|format!("{} ({} videos, median {} views)",row["topic"].as_str().unwrap_or("unknown"),row["videos"].as_u64().unwrap_or(0),comma_count(num(row,"median_views").round().max(0.0) as u64))).collect::<Vec<_>>().join("; ")));}
+ note_lines.push("Next-video rules: choose a fresh topic automatically from configured niches/topic sources; avoid recent titles and duplicate angles; use repeated performance patterns as hypotheses, not guarantees; never sacrifice factual accuracy or story clarity for views. Use visual examples as relevance guidance, not a requirement to copy their asset mix or editing.".into());
+ let notes=note_lines.join("\n\n");
+ let calibration=json!({"score_vs_views":score_views,"score_vs_retention":score_retention,"styles":style_rows,"topics":topic_rows,"hours":hour_rows});
+ let payload=json!({"updated_at":updated_at,"stats_updated":stats_updated,"tracked_videos":uploaded.len(),
+  "mature_videos":mature.len(),"videos_with_stats":with_stats,"videos_with_retention":with_retention,
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
-  "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"prompt_insights":prompt_insights,"notes":notes});
+  "hours":hour_rows,"calibration":calibration,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"prompt_insights":prompt_insights,"notes":notes});
  let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
 }
 pub fn read(history:&History)->Value{
