@@ -2613,7 +2613,7 @@ async fn tts_status(State(state):State<AppState>)->Json<Value>{
   Json(json!({"engine":engine,"voice":config.string("TTS_VOICE").unwrap_or(""),"language":config.string("LANGUAGE").unwrap_or("en"),
    "model":model,"ready":active&&key_ready,"credential_ready":key_ready,"engines":engines,
    "model_cache_dir":model_cache.display().to_string(),"model_cache_present":cache_exists,
-   "notes":"Kokoro/Coqui use configured local HTTP inference endpoints when set; otherwise the compatibility Python worker remains available."}))
+   "notes":"Kokoro uses native Rust ONNX when model/voice packs exist, then a local HTTP endpoint or compatibility Python worker; Coqui uses a local HTTP endpoint or compatibility Python worker."}))
 }
 
 async fn asset_library_delete(State(state):State<AppState>,axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
