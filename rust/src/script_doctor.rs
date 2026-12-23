@@ -51,7 +51,6 @@ fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
   if title.len()>=3&&!opening.is_empty()&&overlap(&title,&opening)<0.20{
    out.push("Title and spoken opening may promise different subjects; align the title with what the first line actually delivers.".into());
   }
-  let last=script.scenes.last().map(|s|s.narration.as_str()).unwrap_or("").trim();
   if matches!(script.style.as_str(),"story"|"reddit"|"chat")&&script.scenes.len()>=3{
    let ending=content_words(&script.scenes.iter().rev().take(2).map(|s|s.narration.as_str()).collect::<Vec<_>>().join(" "));
    if !opening.is_empty()&&ending.is_disjoint(&opening){
@@ -212,5 +211,23 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 #[cfg(test)]mod tests{
  use super::*;
  #[test]fn rubric_uses_python_weighted_six_dimension_score(){let value=json!({"hook":10.0,"curiosity":10.0,"pacing":10.0,"specificity":10.0,"payoff":10.0,"accuracy":10.0});assert_eq!(rubric_score(&value),Some(100));}
+ #[test]fn parity_lint_flags_unexplained_fiction_barrier_and_word_echo(){
+  let mut script=ScriptDocument::default();script.style="story".into();script.language="en".into();script.title="The hidden kitten".into();
+  script.scenes=vec![
+   crate::story::Scene{narration:"A tiny kitten is trapped behind a sealed door. It knocks softly.".into(),search_query:"kitten sealed door".into(),visual_prompt:"A tiny kitten trapped behind a sealed wooden door in a dark hallway".into(),..Default::default()},
+   crate::story::Scene{narration:"The animal waits there for months.".into(),search_query:"kitten behind door".into(),visual_prompt:"A kitten waiting behind the old wooden door for months".into(),..Default::default()},
+   crate::story::Scene{narration:"The hidden secret finally appears.".into(),search_query:"hidden secret reveal".into(),visual_prompt:"A close-up reveals the hidden secret in the old house".into(),..Default::default()}
+  ];
+  let checks=lint(&script,40);
+  assert!(checks.iter().any(|v|v.contains("never explains how it entered")));
+  assert!(checks.iter().any(|v|v.contains("knocking is not physically connected")));
+ }
+ #[test]fn parity_lint_detects_morphology_echo_and_long_sentences(){
+  let mut script=ScriptDocument::default();script.style="facts".into();script.language="en".into();script.title="A bustling city".into();
+  script.scenes=vec![crate::story::Scene{narration:"The bustling city bustles through the night while people keep walking along the streets and looking at every bright sign.".into(),search_query:"bustling city streets".into(),visual_prompt:"A bustling city street filled with people walking under bright neon signs at night".into(),..Default::default()}];
+  let checks=lint(&script,40);
+  assert!(checks.iter().any(|v|v.contains("word-echo")));
+  assert!(checks.iter().any(|v|v.contains("word sentence")));
+ }
  #[test]fn lint_is_advisory_and_finds_repeated_visuals(){let mut s=ScriptDocument::default();s.title="Why birds migrate".into();s.style="facts".into();s.language="en".into();s.scenes=vec![crate::story::Scene{narration:"Birds travel across continents each season.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()},crate::story::Scene{narration:"They follow changing weather and food.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()}];assert!(lint(&s,40).iter().any(|v|v.contains("same visual search")));}
 }
