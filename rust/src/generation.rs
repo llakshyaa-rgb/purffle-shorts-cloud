@@ -605,7 +605,6 @@ impl GenerationEngine {
                 let scene_number=index.to_string();
                 let preference_key=ContentCache::key(&[script.topic.as_bytes(),scene_number.as_bytes(),scene.search_query.as_bytes()]);
                 let preference=u64::from_str_radix(&preference_key[..8],16).unwrap_or_default()%100<78;
-                let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
                 let local_first=local_assets&&scene_sources.is_empty()&&!character_film
                     &&(matches!(visual_mode,"illustration"|"diagram"|"symbolic")
                         ||(visual_mode.is_empty()&&visual_kind=="diagram")
