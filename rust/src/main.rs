@@ -111,7 +111,7 @@ fn load_environment_from_args(args:&[std::ffi::OsString])->Result<()>{
   let current=args[index].to_string_lossy();
   if current=="--env-file"{
    let path=args.get(index+1).context("--env-file requires a path")?;
-   dotenvy::from_path_override(PathBuf::from(path)).context("could not load --env-file")?;
+   dotenvy::from_path_override(PathBuf::from(path.as_os_str())).context("could not load --env-file")?;
    return Ok(());
   }
   if let Some(path)=current.strip_prefix("--env-file="){
