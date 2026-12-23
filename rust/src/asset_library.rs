@@ -86,9 +86,14 @@ pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->
  let mut out=Vec::new();for (name,query,prompt) in characters{
   let key=asset_key(query,prompt,width,height,0,name);
   if let Some(existing)=get(root,&key)?{out.push(existing);continue;}
-  out.push(AssetRecord{key,query:query.into(),prompt:prompt.into(),width,height,variation:0,path:String::new(),
+  let spec=crate::visual_library::VisualSpec{query:query.into(),prompt:prompt.into(),style:"character".into(),mode:"character".into(),
+   style_key:name.into(),variation:0,width,height,seed:0};
+  let filename=format!("{key}.svg");
+  let artwork=crate::visual_library::make_visual(&spec);
+  fs::write(root.join(&filename),artwork).with_context(||format!("write native character artwork {filename}"))?;
+  out.push(AssetRecord{key,query:query.into(),prompt:prompt.into(),width,height,variation:0,path:filename,
    created_at:chrono::Utc::now().to_rfc3339(),character:name.into(),style_key:name.into(),visual_type:"character".into(),
-   uses:0,last_used_at:String::new(),metadata:BTreeMap::from([("state".into(),"pending_generation".into())])});
+   uses:0,last_used_at:String::new(),metadata:BTreeMap::new()});
  }
  let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
  for record in &out{index.entry(record.key.clone()).or_insert_with(||record.clone());}
