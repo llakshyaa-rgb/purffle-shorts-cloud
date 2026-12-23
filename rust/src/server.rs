@@ -2051,7 +2051,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
       tracing::warn!("Clip {} remains private because its source is marked private-only or mature.",index+1);
      }
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
-     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":measured_duration,"start":start,"ok":true,"privacy":if upload_blocked{"private"}else{config.string("YOUTUBE_PRIVACY").unwrap_or("private")},"upload_blocked":upload_requested&&upload_blocked,"upload_job":upload_job}));
+     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":measured_duration,"start":start,"ok":true,"privacy":if upload_blocked{"private"}else{config.string("YT_PRIVACY").unwrap_or("private")},"upload_blocked":upload_requested&&upload_blocked,"upload_job":upload_job}));
     },
     Ok(o)=>{
      let detail=String::from_utf8_lossy(&o.stderr).chars().rev().take(1200).collect::<String>().chars().rev().collect::<String>();
