@@ -488,7 +488,7 @@ impl GenerationEngine {
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 
                 
-                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,local_mode,style_key);
+                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,local_mode,&style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 let upper_prompt=prompt.to_ascii_uppercase();
                 let is_character_scene=character_film||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
@@ -660,7 +660,7 @@ impl GenerationEngine {
                     }else{shot_prompt.clone()};
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
-                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,local_mode,style_key);
+                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,local_mode,&style_key);
                     let visual=if shot_prompt.to_ascii_uppercase().contains("ABSTRACT GRADIENT BACKGROUND:"){
                         self.generate_intentional_gradient(&shot_prompt,index+1+part*1000).await
                     }else if character_film&&scene_sources.is_empty(){
