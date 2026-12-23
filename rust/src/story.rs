@@ -66,6 +66,12 @@ fn strip_emoji_text(value:&str)->String{
    &&n!=0x200D&&n!=0x20E3&&!(0xE0020..=0xE007F).contains(&n)
  }).collect()
 }
+fn emphasis_key_compat(value:&str)->String{
+ let mut chars=value.chars().collect::<Vec<_>>();
+ while chars.first().is_some_and(|c|!c.is_alphanumeric()&&*c!='_'){chars.remove(0);}
+ while chars.last().is_some_and(|c|!c.is_alphanumeric()&&*c!='_'){chars.pop();}
+ chars.into_iter().collect::<String>().to_lowercase()
+}
 fn clean_narration_text(value:&str)->String{
  let plain=strip_emoji_text(value);let mut stripped=String::new();let chars=plain.chars().collect::<Vec<_>>();let mut i=0usize;
  while i<chars.len(){
@@ -86,7 +92,8 @@ fn clean_narration_text(value:&str)->String{
    }
   }
   if chars[i]=='#'&&(i==0||!chars[i-1].is_alphanumeric()&&chars[i-1]!='_'){
-   i+=1;while i<chars.len()&&(chars[i].is_alphanumeric()||chars[i]=='_'){i+=1;}stripped.push(' ');continue;
+   let mut end=i+1;while end<chars.len()&&(chars[end].is_alphanumeric()||chars[end]=='_'){end+=1;}
+   if end>i+1{i=end;stripped.push(' ');continue;}
   }
   let ch=chars[i];if matches!(ch,'*'|'_'|'~'|'>'|'|')||(ch as u32)==96{stripped.push(' ');}
   else if ch=='—'||ch=='–'{stripped.push_str(", ");}
@@ -99,7 +106,10 @@ fn clean_narration_text(value:&str)->String{
   for label in ["narrator:","voice over:","voiceover:","vo:","host:","hook:","cta:"]{
    if lower.starts_with(label){line=line[label.len()..].trim().to_owned();break;}
   }
-  if lower.starts_with("scene ")&&line.find(':').is_some(){let pos=line.find(':').unwrap();line=line[pos+1..].trim().to_owned();}
+  if let Some(rest)=lower.strip_prefix("scene "){
+   let number=rest.chars().take_while(|c|c.is_ascii_digit()).count();
+   if number>0&&rest[number..].starts_with(':'){let pos=line.find(':').unwrap();line=line[pos+1..].trim().to_owned();}
+  }
   if !line.is_empty(){output.push(line);}
  }
  let mut text=output.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
@@ -233,12 +243,11 @@ impl ScriptDocument {
             }
             scene.search_query=truncate_words_compat(&clean_search_text(&scene.search_query),60);
             let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
-                .map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
-                .filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
+                .map(emphasis_key_compat).filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
             let stop=["the","and","but","for","with","that","this","was","are","you","your","its","his","her","they","them","their","from","have","has","had","not","all","can","will","just","into","is","it","a","an","to","of","in","on","at","as","or","be","by"];
             let mut seen_emphasis=std::collections::HashSet::new();
-            scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
-                .filter(|v|v.chars().count()>1&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
+            scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|emphasis_key_compat(v))
+                .filter(|v|!v.is_empty()&&v.chars().any(|ch|ch.is_alphanumeric()||ch=='_')&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
             scene.emoji=first_emoji(&scene.emoji);
             if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"){scene.speaker=normalized_speaker(&scene.speaker);}
             else{scene.speaker="A".into();}
@@ -350,6 +359,9 @@ impl ScriptDocument {
             .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ")
     }
 }
+#[cfg(test)] mod narration_edge_parity_tests{use super::*;#[test]fn emphasis_keeps_internal_hyphens_and_underscores(){assert_eq!(emphasis_key_compat("—Well-known!"),"well-known");assert_eq!(emphasis_key_compat("_hidden_"),"_hidden_");}
+#[test]fn bare_hash_is_not_removed_as_a_hashtag(){assert_eq!(clean_narration_text("C# is a language"),"C# is a language");}
+#[test]fn only_numbered_scene_labels_are_removed(){assert_eq!(clean_narration_text("Scene 12: Hello there"),"Hello there");assert_eq!(clean_narration_text("Scene setting: Hello there"),"Scene setting: Hello there");}}
 #[cfg(test)] mod truncate_parity_tests{use super::*;#[test]fn truncates_by_characters_on_word_boundaries(){
  assert_eq!(truncate_words_compat("one two three four",9),"one two");
  assert_eq!(truncate_words_compat("supercalifragilistic",5),"super");
