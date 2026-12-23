@@ -1997,7 +1997,10 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      fields.insert("folder".into(),json!(temp_folder.display().to_string()));fields.insert("video_path".into(),json!(temp_output.display().to_string()));
      fields.insert("duration".into(),json!(measured_duration));fields.insert("status".into(),json!("rendered"));
      fields.insert("mature_tone".into(),json!(source_mature));
-     if source_private{fields.insert("approval_status".into(),json!("private-only"));}
+     if source_private||source_mature{
+      fields.insert("privacy".into(),json!("private"));
+      fields.insert("approval_status".into(),json!("private-only"));
+     }
      let video_id=match history.add_video(&fields){Ok(v)=>v,Err(e)=>{tracing::warn!("Clip {} could not be saved; continuing batch: {e:#}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Could not save clip in library: {e:#}")}));continue;}};
      let library_folder=output_root.join(video_id.to_string());
      if let Err(e)=tokio::fs::create_dir_all(&library_folder).await{let _=history.delete_video(video_id);tracing::warn!("Clip {} library folder could not be created; continuing batch: {e}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Could not create clip library folder: {e}")}));continue;}
@@ -2041,9 +2044,14 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
       continue;
      }
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
-     let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
+     let upload_requested=body.get("upload").and_then(Value::as_bool).unwrap_or_else(||config.boolean("UPLOAD"));
+     let upload_blocked=source_private||source_mature;
+     let upload_job=if upload_requested&&!upload_blocked{spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
+     if upload_requested&&upload_blocked{
+      tracing::warn!("Clip {} remains private because its source is marked private-only or mature.",index+1);
+     }
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
-     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":measured_duration,"start":start,"ok":true,"upload_job":upload_job}));
+     results.push(json!({"id":video_id,"path":output.display().to_string(),"duration":measured_duration,"start":start,"ok":true,"privacy":if upload_blocked{"private"}else{config.string("YOUTUBE_PRIVACY").unwrap_or("private")},"upload_blocked":upload_requested&&upload_blocked,"upload_job":upload_job}));
     },
     Ok(o)=>{
      let detail=String::from_utf8_lossy(&o.stderr).chars().rev().take(1200).collect::<String>().chars().rev().collect::<String>();
