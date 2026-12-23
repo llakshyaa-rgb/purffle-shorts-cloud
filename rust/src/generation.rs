@@ -76,7 +76,9 @@ fn spoken_units(text:&str,language:&str)->usize{
 fn strip_metadata_emoji(value:&str)->String{
  value.chars().filter(|ch|{
   let n=*ch as u32;
-  !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)&&!(0xFE00..=0xFE0F).contains(&n)
+  !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)
+   &&n!=0xFE0F&&n!=0x200D&&!(0x2190..=0x21FF).contains(&n)
+   &&!(0x2B00..=0x2BFF).contains(&n)
  }).collect()
 }
 fn clean_localized_title(value:&str)->String{
