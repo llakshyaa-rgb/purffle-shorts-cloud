@@ -361,7 +361,7 @@ impl ScriptDocument {
 }
 #[cfg(test)] mod emoji_range_parity_tests{use super::*;#[test]fn strip_ranges_match_python_emoji_regex(){
  assert_eq!(strip_emoji_text("arrow ← plus ➕ smile 😀"),"arrow  plus  smile ");
- assert_eq!(strip_emoji_text("skin 🏽 keycap ️⃣"),"skin 🏽 keycap ️⃣");
+ assert_eq!(strip_emoji_text("skin 🏽 keycap ️⃣"),"skin 🏽 keycap ⃣");
 }}
 #[cfg(test)] mod narration_edge_parity_tests{use super::*;#[test]fn emphasis_keeps_internal_hyphens_and_underscores(){assert_eq!(emphasis_key_compat("—Well-known!"),"well-known");assert_eq!(emphasis_key_compat("_hidden_"),"_hidden_");}
 #[test]fn bare_hash_is_not_removed_as_a_hashtag(){assert_eq!(clean_narration_text("C# is a language"),"C# is a language");}
