@@ -794,6 +794,7 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
     // Alignment is optional: never download multi-GB Whisper weights as a side effect
     // of rendering. An explicit path must exist; named models must already be cached.
     let model=configured;
+    if let Some(words)=align_with_whisper_cpp(path,language,configured,local_model).await{return Some(words);}
     let cache_root=config.cache_dir.join("models").join("faster-whisper");
     let model_path=std::path::Path::new(model);
     let cached_named=if model=="auto" {
@@ -803,7 +804,6 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
     };
     if local_model.is_empty() && !cached_named{return None;}
     if !local_model.is_empty() && !std::path::Path::new(local_model).exists(){return None;}
-    if let Some(words)=align_with_whisper_cpp(path,language,configured,local_model).await{return Some(words);}
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
     let script=r#"import json,sys,os,subprocess
 audio,model,language,prompt,local_model,mode,cache=sys.argv[1:]
