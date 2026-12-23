@@ -2538,7 +2538,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     if overlays.iter().filter(|v|v.kind=="emoji").count()>=8{break;}
    }
   }
-  let (w,h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+  let (default_w,default_h)=crate::config::parse_resolution(config.string("RESOLUTION").unwrap_or("1080x1920"));
+  let (w,h)=metadata.get("resolution").and_then(Value::as_str).map(crate::config::parse_resolution)
+   .unwrap_or((default_w,default_h));
   let music_path={
    let music_dir=Path::new(config.string("MUSIC_DIR").unwrap_or("music"));
    let mut tracks=std::fs::read_dir(music_dir).ok().into_iter().flatten().filter_map(std::result::Result::ok).map(|e|e.path())
@@ -2592,6 +2594,8 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     let mut fields=serde_json::Map::new();
     fields.insert("created_at".into(),json!(chrono::Utc::now().to_rfc3339()));
     fields.insert("subject".into(),source["subject"].clone());fields.insert("source".into(),json!("translated_variant"));
+    fields.insert("resolution".into(),json!(format!("{w}x{h}")));
+    fields.insert("resolution_quality".into(),json!(if w>=2160||h>=2160{"4k"}else{"1080p"}));
     fields.insert("topic".into(),json!(script.topic));fields.insert("style".into(),json!(script.style));
     fields.insert("language".into(),json!(language));fields.insert("title".into(),json!(final_title(&script.title,w<=h)));
     let mut extra=Vec::new();
