@@ -2369,9 +2369,16 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
  Json(json!(items.into_iter().take(limit).collect::<Vec<_>>()))
 }
 async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
- let lang=q.get("lang").map(String::as_str).unwrap_or("en").to_lowercase();
- // Curated Microsoft Edge Neural voice catalogue; synthesis itself is native Rust.
- let voices=[
+ static CATALOG:std::sync::OnceLock<tokio::sync::OnceCell<Vec<Value>>>=std::sync::OnceLock::new();
+ const URL:&str="https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/voices/list?trustedclienttoken=6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+ let catalog=CATALOG.get_or_init(tokio::sync::OnceCell::new);
+ let fetched=catalog.get_or_try_init(||async{
+  let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).build()?;
+  let rows=client.get(URL).header("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0")
+   .header("Accept","*/*").send().await?.error_for_status()?.json::<Vec<Value>>().await?;
+  Ok::<Vec<Value>,reqwest::Error>(rows)
+ }).await;
+ let fallback=[
   ("en-US-AriaNeural","female","en-US"),("en-US-GuyNeural","male","en-US"),("en-US-JennyNeural","female","en-US"),("en-US-DavisNeural","male","en-US"),
   ("en-GB-SoniaNeural","female","en-GB"),("en-GB-RyanNeural","male","en-GB"),("en-AU-NatashaNeural","female","en-AU"),("en-AU-WilliamNeural","male","en-AU"),
   ("hi-IN-SwaraNeural","female","hi-IN"),("hi-IN-MadhurNeural","male","hi-IN"),
@@ -2388,8 +2395,17 @@ async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::H
   ("bn-IN-TanishaaNeural","female","bn-IN"),("bn-IN-BashkarNeural","male","bn-IN"),
   ("ta-IN-PallaviNeural","female","ta-IN"),("ta-IN-ValluvarNeural","male","ta-IN"),
  ];
- let filtered=voices.into_iter().filter(|(_,_,locale)|lang.is_empty()||locale.to_lowercase().starts_with(&lang))
-  .map(|(name,gender,locale)|json!({"name":name,"gender":gender,"locale":locale,"full_name":name})).collect::<Vec<_>>();
+ let fallback_rows=fallback.into_iter().map(|(name,gender,locale)|json!({"ShortName":name,"Gender":gender,"Locale":locale,"FriendlyName":name})).collect::<Vec<_>>();
+ let rows=fetched.as_ref().map(|rows|rows.as_slice()).unwrap_or(fallback_rows.as_slice());
+ let lang=q.get("lang").map(|v|v.to_ascii_lowercase());
+ let filtered=rows.iter().filter_map(|row|{
+  let name=row.get("ShortName").or_else(||row.get("Name"))?.as_str()?;
+  let locale=row.get("Locale").and_then(Value::as_str).unwrap_or("");
+  if lang.as_ref().is_some_and(|lang|!lang.is_empty()&&!locale.to_ascii_lowercase().starts_with(lang)){return None;}
+  let gender=row.get("Gender").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+  let friendly=row.get("FriendlyName").and_then(Value::as_str).unwrap_or(name);
+  Some(json!({"name":name,"gender":gender,"locale":locale,"full_name":friendly}))
+ }).collect::<Vec<_>>();
  Json(json!(filtered))
 }
 
