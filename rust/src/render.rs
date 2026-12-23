@@ -827,6 +827,22 @@ mod tests {
 #[cfg(test)]
 mod native_timeline_caption_tests{
  use super::*;
+ #[test]fn caption_presets_are_distinct_and_auto_font_scales_with_resolution(){
+  assert_eq!(caption_ass_preset("boxed").5,3);
+  assert_eq!(caption_ass_preset("boxed").6,5);
+  assert_eq!(caption_ass_preset("minimal").6,0);
+  assert!(caption_ass_preset("neon").2.contains("FF00FF"));
+  let request:RenderRequest=serde_json::from_value(serde_json::json!({
+   "scenes":[],"audio_path":"","output_path":"","width":1080,"height":1920,
+   "caption_style":"boxed","caption_words":[{"text":"Test","start":0.0,"end":0.5,"speaker":"A"}]
+  })).unwrap();
+  let ass=timeline_caption_ass(&request,1.0);
+  assert!(ass.contains("&H90000000"));
+  assert!(ass.contains(",67,"));
+  let mut large=request.clone();large.height=3840;
+  let large_ass=timeline_caption_ass(&large,1.0);
+  assert!(large_ass.contains(",134,"));
+ }
  #[test]fn timeline_ass_keeps_native_word_timing_and_emphasis(){
   let request:RenderRequest=serde_json::from_value(serde_json::json!({
    "scenes":[],"audio_path":"","output_path":"","width":1080,"height":1920,
