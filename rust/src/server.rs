@@ -134,7 +134,7 @@ async fn list_videos(State(state):State<AppState>,axum::extract::Query(filter):a
   .filter(|v|video_filter_match(v,&filter,&q)).collect::<Vec<_>>();
  let total=rows.len();
  let offset=filter.offset.unwrap_or(0).min(total);
- let limit=filter.limit.unwrap_or(10000).clamp(1,500);
+ let limit=filter.limit.unwrap_or(10000).clamp(1,10000);
  let rows=rows.drain(offset..).take(limit).map(decorate_video).collect::<Vec<_>>();
  Json(json!(rows))
 }
