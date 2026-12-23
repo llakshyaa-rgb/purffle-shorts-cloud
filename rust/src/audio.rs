@@ -298,7 +298,7 @@ impl SpeechEngine {
             "system" => { self.system_tts(&req.text, &path).await?; None },
             "silent" => { self.silence(&req.text,&language,&path).await?; None },
             "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
-            "kokoro" | "coqui" => { self.python_tts(&engine,&req.text,&language,&voice,&path).await?; None },
+            "kokoro" | "coqui" => { self.local_model_tts(&engine,&req.text,&language,&voice,&path).await?; None },
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
         };
         if cache_enabled {
@@ -376,6 +376,41 @@ impl SpeechEngine {
             }
         }
         Err(last_error.unwrap_or_else(||anyhow::anyhow!("No speech engine was available")))
+    }
+
+
+    /// Prefer a configured local HTTP inference server so Rust can use Kokoro/Coqui
+    /// without spawning Python. Keep the resident worker as a compatibility fallback.
+    async fn local_model_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
+        let key=if engine=="kokoro"{"KOKORO_TTS_URL"}else{"COQUI_TTS_URL"};
+        if let Some(endpoint)=self.config.string(key).filter(|v|!v.trim().is_empty()) {
+            let request=if engine=="kokoro" {
+                json!({"model":"kokoro","input":text,"voice":if voice.is_empty(){default_kokoro_voice(language)}else{voice},
+                    "response_format":"wav","speed":1.0})
+            } else {
+                json!({"text":text,"speaker":voice,"language":language.split('-').next().unwrap_or("en")})
+            };
+            let response=self.client.post(endpoint).json(&request).send().await
+                .with_context(||format!("{engine} local inference endpoint request failed"))?;
+            let status=response.status();
+            if !status.is_success() {
+                let body=response.text().await.unwrap_or_default();
+                anyhow::bail!("{engine} local inference endpoint returned {status}: {}",body.chars().take(500).collect::<String>());
+            }
+            let bytes=response.bytes().await.context("could not read local TTS audio response")?;
+            anyhow::ensure!(!bytes.is_empty(),"{engine} local inference endpoint returned empty audio");
+            let wav=path.with_extension("local.wav");
+            fs::write(&wav,&bytes).await.context("could not save local TTS response")?;
+            let encoded=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(||PathBuf::from("ffmpeg")))
+                .kill_on_drop(true).args(["-y","-i"]).arg(&wav)
+                .args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
+                .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+                .context("ffmpeg is required to encode local model speech")?;
+            let _=fs::remove_file(&wav).await;
+            anyhow::ensure!(encoded.success(),"{engine} local response could not be encoded to MP3");
+            return Ok(());
+        }
+        self.python_tts(engine,text,language,voice,path).await
     }
 
     async fn python_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
