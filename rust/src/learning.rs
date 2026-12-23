@@ -30,7 +30,7 @@ fn spearman(x:&[f64],y:&[f64])->Option<f64>{
  let ma=a.iter().sum::<f64>()/n;let mb=b.iter().sum::<f64>()/n;
  let cov=a.iter().zip(&b).map(|(x,y)|(x-ma)*(y-mb)).sum::<f64>();
  let sx=a.iter().map(|v|(v-ma).powi(2)).sum::<f64>().sqrt();let sy=b.iter().map(|v|(v-mb).powi(2)).sum::<f64>().sqrt();
- if sx==0.0||sy==0.0{None}else{Some((cov/(sx*sy)*1000.0).round()/1000.0)}
+ if sx==0.0||sy==0.0{None}else{Some(python_round(cov/(sx*sy),3))}
 }
 fn local_hour(row:&Value,timezone:&str)->Option<u32>{
  let raw=row.get("uploaded_at").or_else(||row.get("publish_at"))?.as_str()?;
