@@ -64,6 +64,9 @@ fn python_round_usize(value:f64)->usize{
  let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as u64)%2==0{floor}else{floor+1.0};
  rounded.max(0.0) as usize
 }
+fn python_narration_only(script:&ScriptDocument)->String{
+ script.scenes.iter().map(|scene|scene.narration.trim()).filter(|text|!text.is_empty()).collect::<Vec<_>>().join(" ")
+}
 fn spoken_count(value:&str,language:&str)->usize{
  let language=language.split('-').next().unwrap_or("en");
  if language=="zh"||language=="ja"{python_round_usize(value.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2)}
@@ -122,14 +125,14 @@ fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
   }
   let topic=ascii_words(&script.topic).into_iter().collect::<HashSet<_>>();
   let mut counts=std::collections::HashMap::<String,usize>::new();
-  for word in ascii_words(&script.narration_text()){
+  for word in ascii_words(&python_narration_only(script)){
    if word.len()>4&&!topic.contains(&word)&&!["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will"].contains(&word.as_str()){
     *counts.entry(word).or_default()+=1;
    }
   }
   if let Some((word,count))=counts.into_iter().max_by_key(|(_,n)|*n){if count>=4{out.push(format!("'{word}' is said {count} times; vary the wording."));}}
   let filler=["basically","actually","literally","really","very","just","kind of","sort of","you know","honestly"];
-  let narration=script.narration_text().to_ascii_lowercase();
+  let narration=python_narration_only(script).to_ascii_lowercase();
   let fillers=filler.iter().map(|w|narration.matches(w).count()).sum::<usize>();
   if fillers>3{out.push(format!("{fillers} filler words (basically, really, just...) slow the pace."));}
  }
@@ -177,7 +180,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  if language=="en"&&opens_with_python_greeting(first){
   out.push("The hook opens with a greeting or generic intro; consider starting closer to the subject.".into());
  }
- let total=spoken_count(&script.narration_text(),&script.language);
+ let total=spoken_count(&python_narration_only(script),&script.language);
  let expected=(target_seconds.max(1) as f64*3.8) as usize;
  let scene_cap=match script.style.as_str(){"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
  let ideal=match script.style.as_str(){"longform"=>python_round_usize(target_seconds as f64/8.0),"chat"=>python_round_usize(target_seconds as f64/2.8),_=>python_round_usize(target_seconds as f64/3.5)}.clamp(3,scene_cap);
@@ -229,7 +232,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
   if !line.is_empty()&&line==previous{out.push(format!("Scenes {} and {} repeat the same narration; remove the duplicate.",i,i+1));break;}
   previous=line;
  }
- if matches!(script.style.as_str(),"facts"|"listicle"|"myth"|"news"|"explainer"|"quiz")&&!contains_python_number(&script.narration_text()){
+ if matches!(script.style.as_str(),"facts"|"listicle"|"myth"|"news"|"explainer"|"quiz")&&!contains_python_number(&python_narration_only(script)){
   out.push("No concrete number appears in the script; a precise figure can help when it is relevant and verified, but is not mandatory.".into());
  }
  out.extend(python_parity_checks(script));
