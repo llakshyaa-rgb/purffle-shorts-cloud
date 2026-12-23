@@ -71,7 +71,7 @@ fn spoken_count(value:&str,language:&str)->usize{
 }
 fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
  let mut out=Vec::new();let lang=script.language.split('-').next().unwrap_or("en");let english=lang=="en";
- if script.scenes.len()>1{
+ if !script.scenes.is_empty(){
   let normalized=script.scenes.iter().map(|sc|sc.search_query.to_ascii_lowercase().chars().filter(|c|c.is_ascii_alphanumeric()||*c==' ').collect::<String>().trim().to_owned()).collect::<Vec<_>>();
   let mut seen=std::collections::HashMap::<String,usize>::new();
   for (i,q) in normalized.iter().enumerate(){
