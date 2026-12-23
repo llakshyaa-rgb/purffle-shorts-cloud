@@ -14,7 +14,7 @@ const TOOLS:&str=r#"[
  {"name":"plan_ideas","description":"Generate ideas and add them to the Studio idea queue.","inputSchema":{"type":"object","properties":{"count":{"type":"integer","minimum":1,"maximum":50},"niche":{"type":"string"},"niches":{"type":"array","items":{"type":"string"}}}}},
  {"name":"list_videos","description":"List recent videos from the Studio library.","inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100},"status":{"type":"string"},"q":{"type":"string"}}}},
  {"name":"upload_video","description":"Publish a rendered video to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
- {"name":"upload_pending","description":"Queue all rendered, queued or failed videos for publishing to configured destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"upload_pending","description":"Queue rendered, queued, scheduled, uploaded or cross-posted videos for publishing or retrying incomplete destinations. Only call when the user explicitly requests publishing.","inputSchema":{"type":"object","properties":{}}},
  {"name":"translate_video","description":"Create a translated video variant with localized narration/dialogue and reused source visuals.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"language":{"type":"string"}},"required":["id","language"]}},
  {"name":"make_next","description":"Run one Auto Creator cycle using queued ideas or configured topic sources. Supports the same generation overrides as the CLI Run command.","inputSchema":{"type":"object","properties":{"upload":{"type":"boolean"},"topic":{"type":"string"},"source":{"type":"string"},"niche":{"type":"string"},"niches":{"type":"array","items":{"type":"string"}},"style":{"type":"string"},"language":{"type":"string"},"duration":{"type":"integer"},"duration_seconds":{"type":"integer"},"provider":{"type":"string"},"model":{"type":"string"},"tts":{"type":"string"},"voice":{"type":"string"},"voice_b":{"type":"string"},"no_review":{"type":"boolean"},"also_languages":{"type":"array","items":{"type":"string"}},"visual_sources":{"type":"array","items":{"type":"string"}},"caption_style":{"type":"string"},"caption_position":{"type":"string"},"grade":{"type":"string"},"transition":{"type":"string"},"aspect":{"type":"string"},"resolution":{"type":"string"},"fps":{"type":"integer"},"encoder":{"type":"string"},"music":{"type":"boolean"},"clip_jump_cuts":{"type":"boolean"},"clip_zoom":{"type":"boolean"},"background_video":{"type":"string"},"background_layout":{"type":"string"},"sound_effects":{"type":"boolean"},"no_emoji":{"type":"boolean"},"privacy":{"type":"string"},"publish_times":{"type":"array","items":{"type":"string"}},"publish_to":{"type":"array","items":{"type":"string"}},"workers":{"type":"integer"}}}},
  {"name":"job_status","description":"Get the current state and result of a queued video job.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
@@ -79,6 +79,13 @@ mod tests{
   let tools=tool_definitions();
   let names=tools.as_array().unwrap().iter().filter_map(|v|v["name"].as_str()).collect::<Vec<_>>();
   for required in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video","upload_pending","translate_video","make_next","stats","providers","voices","ideas","auth_status","get_video","delete_video","approve_video","schedule_video","cancel_job","list_assets","add_idea","delete_idea","clear_ideas","save_learning_notes","growth_report","doctor","effects","search_media","download_media","synthesize_audio","direct_visual_plan"]{assert!(names.contains(&required));}
+  let make=tools.as_array().unwrap().iter().find(|v|v["name"]=="make_short").unwrap();
+  assert!(make.pointer("/inputSchema/properties/niches").is_some());
+  assert!(make.pointer("/inputSchema/properties/clip_jump_cuts").is_some());
+  let next=tools.as_array().unwrap().iter().find(|v|v["name"]=="make_next").unwrap();
+  for key in ["topic","niches","duration","publish_to","publish_times","workers"]{
+   assert!(next.pointer(&format!("/inputSchema/properties/{key}")).is_some());
+  }
  }
  #[test]fn cli_and_mcp_duration_names_are_both_accepted(){
   assert_eq!(arg_duration(&json!({"duration":45})),json!(45));
