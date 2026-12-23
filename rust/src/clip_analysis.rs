@@ -76,7 +76,7 @@ fn parse_json(raw:&str)->Option<Value>{
 }
 
 async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,
- clip_len:f64,count:usize,sentences:&[crate::clipper_parity::SentenceSpan],brief:&str,token:&CancellationToken)->Result<Option<Vec<f64>>>{
+ clip_len:f64,min_seconds:f64,max_seconds:f64,count:usize,sentences:&[crate::clipper_parity::SentenceSpan],brief:&str,token:&CancellationToken)->Result<Option<Vec<f64>>>{
  if token.is_cancelled()||duration<=0.0{return Ok(None);}
  let provider=match providers::resolve_provider(config){Ok(v)=>v,Err(_)=>return Ok(None)};
  let folder=work.join("vision-storyboard");let _=tokio::fs::remove_dir_all(&folder).await;
@@ -102,7 +102,7 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  let system="You are a precise short-form video editor. Use only visible storyboard evidence and the supplied transcript. Never invent events. Return only valid JSON.";
  let transcript=if sentences.is_empty(){"No transcript available; choose only visually clear action or scene changes.".to_owned()}
  else{sentences.iter().take(180).map(|s|format!("[{:.1}-{:.1}] {}",s.start,s.end,s.text)).collect::<Vec<_>>().join("\n")};
- let prompt=format!("Creator brief: {}\nStoryboard frames are chronological; adjacent images are approximately {:.1} seconds apart. Select up to {count} distinct clips from a source lasting {duration:.1}s. Each should be approximately {clip_len:.1}s (acceptable range {:.1}-{:.1}s), with a visible hook/action or meaningful spoken beat and a complete payoff. Avoid intros, repeated sections and overlaps. Align to complete transcript sentences where possible. Transcript:\n{transcript}\nReturn {{\"clips\":[{{\"start\":0.0,\"end\":30.0,\"score\":0-100,\"title\":\"...\",\"reason\":\"...\"}}]}}.",if brief.trim().is_empty(){"(none)"}else{brief},interval,(clip_len*0.75).max(5.0),clip_len*1.25);
+ let prompt=format!("Creator brief: {}\nStoryboard frames are chronological; adjacent images are approximately {:.1} seconds apart. Select up to {count} distinct clips from a source lasting {duration:.1}s. Each should be approximately {clip_len:.1}s (acceptable range {:.1}-{:.1}s), with a visible hook/action or meaningful spoken beat and a complete payoff. Avoid intros, repeated sections and overlaps. Align to complete transcript sentences where possible. Transcript:\n{transcript}\nReturn {{\"clips\":[{{\"start\":0.0,\"end\":30.0,\"score\":0-100,\"title\":\"...\",\"reason\":\"...\"}}]}}.",if brief.trim().is_empty(){"(none)"}else{brief},interval,min_seconds,max_seconds);
  let client=ProviderClient::new(config.http_timeout(),8)?;
  let raw=tokio::select!{_=token.cancelled()=>return Ok(None),r=client.complete_vision(&provider,system,&prompt,&images,0.2,2400)=>match r{
   Ok(v)=>v,Err(e)=>{tracing::debug!("Storyboard vision selection unavailable: {e:#}");return Ok(None);}
@@ -112,9 +112,9 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  for item in parsed["clips"].as_array().into_iter().flatten(){
   let (Some(start),Some(end))=(item["start"].as_f64(),item["end"].as_f64())else{continue;};
   if start<0.0||end>duration||end<=start{continue;}let length=end-start;
-  if length<(clip_len*0.65).max(5.0)||length>clip_len*1.4{continue;}
+  if length<min_seconds||length>max_seconds{continue;}
   let (start,end)=if sentences.is_empty(){(start,end)}else{crate::clipper_parity::snap_to_sentences(start,end,duration,sentences,1.5)};
-  if end<=start||end-start<(clip_len*0.65).max(5.0)||end-start>clip_len*1.4{continue;}
+  if end<=start||end-start<min_seconds||end-start>max_seconds{continue;}
   if selected.iter().any(|(a,b,_)|start<*b&&end>*a){continue;}
   selected.push((start,end,item["score"].as_f64().unwrap_or(0.0)));if selected.len()>=count{break;}
  }
@@ -123,35 +123,35 @@ async fn vision_storyboard_starts(config:&EngineConfig,source:&Path,work:&Path,d
  Ok(Some(starts))
 }
 
-pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,clip_len:f64,count:usize,brief:&str,token:&CancellationToken)->Result<Option<Vec<f64>>>{
+pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,duration:f64,clip_len:f64,min_seconds:f64,max_seconds:f64,count:usize,brief:&str,token:&CancellationToken)->Result<Option<Vec<f64>>>{
  if token.is_cancelled(){return Ok(None);}
  let srt=source.with_extension("srt");
  let transcript=if srt.is_file(){Some(srt)}else{
   let Some(model)=model_path(config)else{
-   if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await?{if !vision.is_empty(){return Ok(Some(vision));}}
+   if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await?{if !vision.is_empty(){return Ok(Some(vision));}}
    return Ok(None);
   };
   let help=Command::new("whisper-cli").arg("--help").output().await;
-  if help.is_err(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
+  if help.is_err(){return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;}
   tokio::fs::create_dir_all(work).await?;
   let audio=work.join("transcript-audio.wav");let output=work.join("transcript");
   let extracted=tokio::select!{_=token.cancelled()=>return Ok(None),r=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source).args(["-vn","-ac","1","-ar","16000","-c:a","pcm_s16le"]).arg(&audio).output()=>r};
-  let Ok(extracted)=extracted else{return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;};
-  if !extracted.status.success(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
+  let Ok(extracted)=extracted else{return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;};
+  if !extracted.status.success(){return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;}
   let mut whisper=Command::new("whisper-cli");whisper.args(["-m"]).arg(model).arg("-f").arg(&audio).args(["-osrt","-of"]).arg(&output).arg("-ng");
   let result=tokio::select!{_=token.cancelled()=>return Ok(None),r=whisper.output()=>r};
-  let Ok(result)=result else{return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;};
-  if !result.status.success(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
-  let path=output.with_extension("srt");if !path.is_file(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}Some(path)
+  let Ok(result)=result else{return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;};
+  if !result.status.success(){return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;}
+  let path=output.with_extension("srt");if !path.is_file(){return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;}Some(path)
  };
  let Some(transcript)=transcript else{return Ok(None);};
  let raw=tokio::fs::read_to_string(transcript).await.context("read Whisper transcript")?;
  let segments=parse_srt(&raw);
- if segments.len()<2{return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
+ if segments.len()<2{return vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&[],brief,token).await;}
  let sentence_spans=segments.iter().enumerate().map(|(i,s)|crate::clipper_parity::SentenceSpan{start:s.start,end:s.end,text:s.text.clone(),word_start:i,word_end:i+1}).collect::<Vec<_>>();
  // Match Python's multimodal-first clip selection: vision sees the storyboard and the timed transcript,
  // then transcript-only semantic ranking is the fallback if visual analysis cannot return candidates.
- if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&sentence_spans,brief,token).await?{
+ if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&sentence_spans,brief,token).await?{
   if !vision.is_empty(){return Ok(Some(vision));}
  }
  let mut starts=Vec::<f64>::new();
@@ -167,7 +167,7 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
   let text=segments.iter().filter(|s|s.end>=*start&&s.start<=end).map(|s|s.text.as_str()).collect::<Vec<_>>().join(" ");
   json!({"index":i,"start":(start*100.0).round()/100.0,"transcript":text.chars().take(700).collect::<String>()})
  }).collect::<Vec<_>>();
- if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&sentence_spans,brief,token).await?{
+ if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&sentence_spans,brief,token).await?{
   if !vision.is_empty(){return Ok(Some(vision));}
  }
  let provider=match providers::resolve_provider(config){Ok(p)=>p,Err(_)=>return Ok(None)};
