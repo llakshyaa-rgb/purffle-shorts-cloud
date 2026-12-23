@@ -107,3 +107,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Clip overlay generation no longer shells out to Python/Pillow: Rust writes timed ASS captions plus hook/CTA overlays for FFmpeg/libass. The helper script has been removed.
 
 - Narrator mascot pose overlays now render their distinct pose expressions in the Rust FFmpeg graph instead of the placeholder kind label.
+
+- Edge neural speech synthesis now uses a native Rust websocket adapter rather than invoking Python `edge_tts`; streamed audio and word-boundary metadata are parsed in Rust.
