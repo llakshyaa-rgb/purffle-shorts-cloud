@@ -235,12 +235,7 @@ impl ScriptDocument {
             scene.dialogue=clean_narration_text(&scene.dialogue);
             if self.style=="fantasy"&&!scene.dialogue.is_empty(){scene.narration=scene.dialogue.clone();}
             if scene.narration.is_empty()&&scene.dialogue.is_empty(){continue;}
-            if scene.search_query.trim().is_empty(){
-                let source=if scene.narration.is_empty(){&scene.dialogue}else{&scene.narration};
-                scene.search_query=source.split_whitespace().filter(|w|w.chars().count()>2)
-                    .take(6).collect::<Vec<_>>().join(" ");
-                if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
-            }
+            if scene.search_query.trim().is_empty(){scene.search_query=subject.to_owned();}
             scene.search_query=truncate_words_compat(&clean_search_text(&scene.search_query),60);
             let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
                 .map(emphasis_key_compat).filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
@@ -251,9 +246,7 @@ impl ScriptDocument {
             scene.emoji=first_emoji(&scene.emoji);
             if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"){scene.speaker=normalized_speaker(&scene.speaker);}
             else{scene.speaker="A".into();}
-            if scene.visual_prompt.trim().is_empty(){
-                scene.visual_prompt=format!("A clear, specific cinematic shot showing {} in a relevant real-world setting, vertical composition, no text.",scene.search_query);
-            }
+            if scene.visual_prompt.trim().is_empty(){scene.visual_prompt=scene.search_query.clone();}
             clean.push(scene);
         }
         self.scenes=clean;
