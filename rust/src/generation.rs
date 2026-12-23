@@ -778,10 +778,10 @@ impl GenerationEngine {
             .await.context("native artwork rasterizer task failed")??;
         let now=chrono::Utc::now().to_rfc3339();
         let record=crate::asset_library::AssetRecord{
-            key:key.clone(),query:query.to_owned(),prompt:prompt.to_owned(),width,height,variation,
+            key:key.clone(),query:query.chars().take(240).collect(),prompt:prompt.chars().take(800).collect(),width,height,variation,
             path:png_path.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned(),
-            created_at:now.clone(),character:character.clone(),style_key:style_key.to_owned(),
-            visual_type:render_mode.to_owned(),uses:1,last_used_at:now,metadata:std::collections::BTreeMap::new()
+            created_at:now.clone(),character:character.clone(),style_key:style_key.chars().take(160).collect(),
+            visual_type:mode.to_owned(),uses:1,last_used_at:now,metadata:std::collections::BTreeMap::new()
         };
         let saved=crate::asset_library::register(&root,record)?;
         let _=tokio::fs::remove_file(svg_path).await;
