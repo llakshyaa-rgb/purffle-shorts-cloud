@@ -2004,7 +2004,19 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let output=library_folder.join("video.mp4");
      if let Err(e)=tokio::fs::copy(&temp_output,&output).await{let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;tracing::warn!("Clip {} could not be copied into library; continuing batch: {e}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Could not copy clip into library: {e}")}));continue;}
      if has_captions{let _=tokio::fs::copy(&captions_path,library_folder.join("captions.srt")).await;}
+     // Keep a deterministic hook-frame cover alongside each clip, matching Python's
+     // cover.jpg artifact even when optional Pillow frame-quality ranking is unavailable.
+     let cover_path=library_folder.join("cover.jpg");
+     let cover_at=0.8_f64.min((measured_duration/3.0).max(0.0));
+     let cover_result=tokio::select!{
+      _=token.cancelled()=>{let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;},
+      result=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg"))).kill_on_drop(true)
+       .args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{cover_at:.3}")).arg("-i").arg(&output)
+       .args(["-frames:v","1","-q:v","2"]).arg(&cover_path).output()=>result,
+     };
+     let has_cover=cover_result.is_ok_and(|result|result.status.success()&&cover_path.is_file());
      let mut patch=serde_json::Map::new();patch.insert("folder".into(),json!(library_folder.display().to_string()));patch.insert("video_path".into(),json!(output.display().to_string()));
+     if has_cover{patch.insert("cover_path".into(),json!(cover_path.display().to_string()));}
      if let Err(e)=history.update_video(video_id,&patch){let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;tracing::warn!("Clip {} library record update failed; continuing batch: {e}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Clip rendered but library record update failed: {e}")}));continue;}
      let ideas_path=library_folder.join("clip_ideas.json");
      let _=tokio::fs::write(&ideas_path,serde_json::to_vec_pretty(&clip_ideas).unwrap_or_default()).await;
@@ -2012,7 +2024,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let metadata=json!({"title":clip_title,"description":description,"tags":tags,"category_id":"24","clip_ideas":clip_ideas.clone(),
       "clip_analysis":analysis_mode,"edit_style":clip_style,
       "native_vision":{"frames_scanned":native_features.len(),"scene_changes":native_context["scene_changes"],"face_frames":native_context["face_frames"],"face_tracks":native_context["face_tracks"],"eye_frames":native_context["eye_frames"],"ocr_frames":native_context["ocr_frames"],"detected_text":native_context["texts"]},
-      "clipper":{"source":source,"start":start,"end":start+clip_duration,"duration":measured_duration,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},
+      "cover_at":if has_cover{json!(cover_at)}else{Value::Null},"cover_path":if has_cover{json!("cover.jpg")}else{Value::Null},"clipper":{"source":source,"start":start,"end":start+clip_duration,"duration":measured_duration,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},
        "look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"word_timing_available":transcript_words.is_some(),
        "jump_cut_method":if transcript_words.is_some(){"word_level_filler_and_pause_edl"}else{"no_transcript_no_speculative_cuts"},
        "analysis":analysis_mode,"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),
