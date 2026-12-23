@@ -43,7 +43,7 @@ These are the remaining differences identified by the source comparison; they ar
 - Twemoji sprites are fetched from the pinned 17.0.2 release, PNG-validated, cached and composited as timed FFmpeg overlays.
 - Non-Edge word alignment supports OpenAI Whisper word timestamps, faster-whisper on CPU/CUDA with FFmpeg-decoded PCM, and a configured local whisper_timestamped fallback; models use the Rust cache directory.
 - Kokoro and Coqui runtimes place their Hugging Face, Torch and Coqui model caches under the Rust engine model directory.
-- Face tracking prefers cached OpenCV YuNet, then MediaPipe, then Haar, with half-second sampling, median smoothing, frame-relative shot thresholds, corrected pixel-space crop coordinates and a real Python executable fallback.
+- Face tracking now uses native FFmpeg RGB sampling and Rust-side skin-region connected components, median smoothing and pixel-space crop coordinates; it is a heuristic rather than a neural face detector.
 - Provider routing includes transient retries, 90-second cooldowns, automatic/configured fallback, Cloudflare GPT-OSS Responses support, and disabled thinking parameters for Gemma/GLM.
 - CLI supports make no-upload and clip-edit overrides, run batch/worker/delay controls, and repeatable niche pools for make, run and plan.
 - Script response parsing extracts JSON from surrounding prose and repairs trailing commas.
