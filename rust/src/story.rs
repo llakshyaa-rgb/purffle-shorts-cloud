@@ -62,8 +62,8 @@ fn strip_emoji_text(value:&str)->String{
  value.chars().filter(|ch|{
   let n=*ch as u32;
   !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)
-   &&!(0x2B00..=0x2BFF).contains(&n)&&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
-   &&n!=0x200D&&n!=0x20E3&&!(0xE0020..=0xE007F).contains(&n)
+   &&n!=0xFE0F&&n!=0x200D&&!(0x2190..=0x21FF).contains(&n)
+   &&!(0x2B00..=0x2BFF).contains(&n)
  }).collect()
 }
 fn emphasis_key_compat(value:&str)->String{
@@ -359,6 +359,10 @@ impl ScriptDocument {
             .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ")
     }
 }
+#[cfg(test)] mod emoji_range_parity_tests{use super::*;#[test]fn strip_ranges_match_python_emoji_regex(){
+ assert_eq!(strip_emoji_text("arrow ← plus ➕ smile 😀"),"arrow  plus  smile ");
+ assert_eq!(strip_emoji_text("skin 🏽 keycap ️⃣"),"skin 🏽 keycap ️⃣");
+}}
 #[cfg(test)] mod narration_edge_parity_tests{use super::*;#[test]fn emphasis_keeps_internal_hyphens_and_underscores(){assert_eq!(emphasis_key_compat("—Well-known!"),"well-known");assert_eq!(emphasis_key_compat("_hidden_"),"_hidden_");}
 #[test]fn bare_hash_is_not_removed_as_a_hashtag(){assert_eq!(clean_narration_text("C# is a language"),"C# is a language");}
 #[test]fn only_numbered_scene_labels_are_removed(){assert_eq!(clean_narration_text("Scene 12: Hello there"),"Hello there");assert_eq!(clean_narration_text("Scene setting: Hello there"),"Scene setting: Hello there");}}
