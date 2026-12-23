@@ -1,5 +1,7 @@
 //! Deterministic procedural visual library for scenes that benefit from custom diagrams or illustrations.
+use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
+use std::path::Path;
 use sha2::{Digest,Sha256};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -121,9 +123,31 @@ pub fn make_visual(spec:&VisualSpec)->String{
 
  format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="g"><stop stop-color="{accent}" stop-opacity=".22"/><stop offset="1" stop-color="{bg}"/></radialGradient></defs><rect width="100%" height="100%" fill="{bg}"/><rect width="100%" height="100%" fill="url(#g)"/><rect x="4%" y="3%" width="92%" height="94%" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"/>{art}<text x="50%" y="91%" fill="#ffffff" font-family="sans-serif" font-size="{}" text-anchor="middle" opacity=".92">{title}</text></svg>"#,(w.min(h) as f64*0.045).clamp(18.0,64.0) as u32)
 }
+
+/// Rasterize a generated SVG into a real PNG using the pure-Rust resvg/tiny-skia stack.
+/// Output dimensions are bounded to the same 4096px maximum used by the SVG generator.
+pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Result<()>{
+ let width=width.clamp(128,4096);let height=height.clamp(128,4096);
+ let options=resvg::usvg::Options::default();
+ let tree=resvg::usvg::Tree::from_str(svg,&options)
+  .map_err(|e|anyhow::anyhow!("native SVG parse failed: {e}"))?;
+ let mut pixmap=resvg::tiny_skia::Pixmap::new(width,height)
+  .ok_or_else(||anyhow::anyhow!("could not allocate {width}x{height} local artwork"))?;
+ resvg::render(&tree,resvg::tiny_skia::Transform::default(),&mut pixmap.as_mut());
+ pixmap.save_png(path.as_ref()).with_context(||format!("could not rasterize native artwork to {}",path.as_ref().display()))?;
+ Ok(())
+}
+
 #[cfg(test)]mod tests{use super::*;#[test]fn picks_diagrams_for_mechanisms(){assert_eq!(visual_type("gravity mechanism",""),"diagram");}#[test]fn detects_python_visual_library_scene_types(){assert_eq!(visual_type("How the water cycle works",""),"diagram");assert_eq!(subject_kind("A wardrobe door opens in a haunted bedroom"),"wardrobe");assert_eq!(subject_kind("The planet orbiting a star"),"planet");assert_eq!(diagram_kind("neuron signal pathway").0,"SIGNAL PATHWAY");}#[test]fn character_archetypes_are_recognized(){assert_eq!(character_kind("A hooded narrator"),"hooded_narrator");assert_eq!(character_kind("A detective investigates"),"detective");assert_eq!(character_kind("A mysterious ghost"),"mysterious_figure");assert_eq!(character_kind("A person"),"human_silhouette");assert_eq!(character_kind("Purffle mascot"),"hooded_narrator");}
  #[test]fn story_prompts_are_not_misclassified_as_diagrams(){assert_eq!(visual_type("A haunted room and a mysterious door","how the ghost appeared"),"illustration");assert_eq!(visual_type("How the water cycle works",""),"diagram");}
- #[test]fn subject_library_covers_more_python_archetypes(){assert_eq!(subject_kind("a satellite above a volcano"),"satellite");assert_eq!(subject_kind("a microscope in a laboratory"),"lab");assert_eq!(subject_kind("a wolf in a forest"),"forest");}#[test]fn svg_escapes_user_text(){let s=make_visual(&VisualSpec{query:"A < B".into(),prompt:String::new(),style:String::new(),mode:String::new(),style_key:String::new(),variation:0,width:512,height:512,seed:1});assert!(s.contains("A &lt; B"));}}
+ #[test]fn subject_library_covers_more_python_archetypes(){assert_eq!(subject_kind("a satellite above a volcano"),"satellite");assert_eq!(subject_kind("a microscope in a laboratory"),"lab");assert_eq!(subject_kind("a wolf in a forest"),"forest");}#[test]fn svg_escapes_user_text(){let s=make_visual(&VisualSpec{query:"A < B".into(),prompt:String::new(),style:String::new(),mode:String::new(),style_key:String::new(),variation:0,width:512,height:512,seed:1});assert!(s.contains("A &lt; B"));}
+ #[test]fn native_svg_rasterizer_writes_png(){
+  let root=std::env::temp_dir().join(format!("purffle-svg-raster-{}.png",std::process::id()));
+  let svg=make_visual(&VisualSpec{query:"A neuron pathway".into(),prompt:"diagram".into(),style:String::new(),mode:"diagram".into(),style_key:String::new(),variation:0,width:256,height:384,seed:7});
+  rasterize_png(&svg,&root,256,384).unwrap();
+  let bytes=std::fs::read(&root).unwrap();assert!(bytes.starts_with(b"\\x89PNG\\r\\n\\x1a\\n"));
+  let _=std::fs::remove_file(root);
+ }}
 
 #[cfg(test)]mod native_subject_art_tests{
  use super::*;
