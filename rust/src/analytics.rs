@@ -35,8 +35,9 @@ pub fn prompt_insights(rows:&[&Value],limit:usize)->String{
  let describe=|row:&&Value|{
   let views=n(row,"views").max(0.0);let likes=n(row,"likes").max(0.0);let comments=n(row,"comments").max(0.0);
   let rate=if views>0.0{100.0*(likes+comments)/views}else{0.0};
-  let topic=row.get("topic").or_else(||row.get("subject")).and_then(Value::as_str).unwrap_or("topic not recorded");
-  let style=row.get("style").and_then(Value::as_str).unwrap_or("?");
+  let topic=row.get("topic").and_then(Value::as_str).filter(|v|!v.trim().is_empty())
+   .or_else(||row.get("subject").and_then(Value::as_str).filter(|v|!v.trim().is_empty())).unwrap_or("topic not recorded");
+  let style=row.get("style").and_then(Value::as_str).filter(|v|!v.is_empty()).unwrap_or("?");
   let title=row.get("title").and_then(Value::as_str).unwrap_or("Untitled");
   let retention=match (row.get("average_view_percentage").and_then(Value::as_f64),row.get("average_view_duration").and_then(Value::as_f64)){
    (Some(p),Some(d))=>format!(" | avg viewed: {p:.1}% | avg view duration: {d:.1}s"),
@@ -51,7 +52,8 @@ pub fn prompt_insights(rows:&[&Value],limit:usize)->String{
  if !worst.is_empty(){out.push("Lower performers:".into());out.extend(worst.iter().map(describe));}
  let mut topics:BTreeMap<String,Vec<f64>>=BTreeMap::new();
  for row in &recent{
-  let topic=row.get("topic").or_else(||row.get("subject")).and_then(Value::as_str).unwrap_or("").trim();
+  let topic=row.get("topic").and_then(Value::as_str).filter(|v|!v.trim().is_empty())
+   .or_else(||row.get("subject").and_then(Value::as_str).filter(|v|!v.trim().is_empty())).unwrap_or("").trim();
   if !topic.is_empty(){topics.entry(topic.to_lowercase()).or_default().push(score(row));}
  }
  let mut repeated=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(name,v)|(name,v.len(),v.iter().sum::<f64>()/v.len() as f64)).collect::<Vec<_>>();
