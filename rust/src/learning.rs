@@ -88,11 +88,12 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
 
 /// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
 pub fn refresh(history:&History,timezone:&str)->Value{
- let rows=history.all_videos().unwrap_or_default();
+ // Python refresh_learning counts only the latest 1,000 uploads, but its mature
+ // performance sample comes from History.results() across the complete database.
+ let rows=history.recent(1000).unwrap_or_default();
  let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
- let now=chrono::Utc::now();
- let mature=uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())
-  &&r.get("parent_id").is_none_or(Value::is_null)&&is_mature(r,&now)).collect::<Vec<_>>();
+ let mature_rows=history.results(48).unwrap_or_default();
+ let mature=mature_rows.iter().collect::<Vec<_>>();
  let scored=mature.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let score_views=if scored.len()>=5{spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>())}else{None};
