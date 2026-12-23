@@ -32,7 +32,7 @@ fn local_hour(row:&Value,timezone:&str)->Option<u32>{
 use chrono::Timelike;
 
 fn is_mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
- row.get("uploaded_at").and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
+ row.get("publish_at").or_else(||row.get("uploaded_at")).and_then(Value::as_str).and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
   .is_some_and(|t|now.signed_duration_since(t.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
 fn creative(row:&Value,history:&History)->Value{
@@ -91,7 +91,8 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let rows=history.all_videos().unwrap_or_default();
  let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
  let now=chrono::Utc::now();
- let mature=uploaded.iter().filter(|r|is_mature(r,&now)).collect::<Vec<_>>();
+ let mature=rows.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())
+  &&r.get("parent_id").is_none_or(Value::is_null)&&is_mature(r,&now)).collect::<Vec<_>>();
  let scored=mature.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let score_views=if scored.len()>=5{spearman(&scored.iter().map(|r|num(r,"score")).collect::<Vec<_>>(),&scored.iter().map(|r|num(r,"views")).collect::<Vec<_>>())}else{None};
