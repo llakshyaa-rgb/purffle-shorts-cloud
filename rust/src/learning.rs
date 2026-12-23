@@ -117,7 +117,7 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
  }
  let mut style_rows=styles.into_iter().map(|(name,items)|{
   let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
-  let engagement=items.iter().filter(|r|num(r,"views")>0.0).map(|r|100.0*(num(r,"likes")+num(r,"comments"))/num(r,"views")).collect::<Vec<_>>();
+  let engagement=items.iter().map(|r|crate::analytics::engagement(r)).collect::<Vec<_>>();
   let retention=items.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>();
   json!({"style":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0).max(0.0) as u64,
    "median_engagement_percent":median(engagement).map(|v|python_round(v,2)),"median_average_view_percentage":median(retention).map(|v|python_round(v,2))})
@@ -125,7 +125,7 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
  style_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));
  let mut topic_rows=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(name,items)|{
   let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
-  let engagement=items.iter().filter(|r|num(r,"views")>0.0).map(|r|100.0*(num(r,"likes")+num(r,"comments"))/num(r,"views")).collect::<Vec<_>>();
+  let engagement=items.iter().map(|r|crate::analytics::engagement(r)).collect::<Vec<_>>();
   let retention=items.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>();
   json!({"topic":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0).max(0.0) as u64,
    "median_engagement_percent":median(engagement).map(|v|python_round(v,2)),"median_average_view_percentage":median(retention).map(|v|python_round(v,2))})
