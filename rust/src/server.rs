@@ -986,20 +986,20 @@ fn clean_article_html(input:&str)->String{
  // Mirror Python's article extractor: prefer OpenGraph/title metadata and retain
  // readable editorial blocks instead of flattening navigation and page chrome.
  let without_comments=regex::Regex::new(r"(?is)<!--.*?-->").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
- let without_chrome=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|aside|form|noscript|svg|button)\\b[^>]*>.*?</(script|style|nav|footer|header|aside|form|noscript|svg|button)\\s*>")
+ let without_chrome=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|aside|form|noscript|svg|button)\b[^>]*>.*?</(script|style|nav|footer|header|aside|form|noscript|svg|button)\s*>")
   .map(|r|r.replace_all(&without_comments," ").into_owned()).unwrap_or(without_comments);
- let meta_title=regex::Regex::new(r#"(?is)<meta\\b[^>]*(?:property|name)\\s*=\\s*["'](?:og:title|twitter:title)["'][^>]*content\\s*=\\s*["']([^"']+)["'][^>]*>"#)
+ let meta_title=regex::Regex::new(r#"(?is)<meta\b[^>]*(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["'][^>]*content\s*=\s*["']([^"']+)["'][^>]*>"#)
   .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
   .filter(|s|!s.is_empty());
- let reverse_meta=regex::Regex::new(r#"(?is)<meta\\b[^>]*content\\s*=\\s*["']([^"']+)["'][^>]*(?:property|name)\\s*=\\s*["'](?:og:title|twitter:title)["'][^>]*>"#)
+ let reverse_meta=regex::Regex::new(r#"(?is)<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["'][^>]*>"#)
   .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
   .filter(|s|!s.is_empty());
- let page_title=regex::Regex::new(r"(?is)<title\\b[^>]*>(.*?)</title\\s*>").ok()
+ let page_title=regex::Regex::new(r"(?is)<title\b[^>]*>(.*?)</title\s*>").ok()
   .and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
   .unwrap_or_default();
  let mut title=meta_title.or(reverse_meta).unwrap_or(page_title);
- if let Ok(suffix)=regex::Regex::new(r"\\s+[|–—-]\\s+.*$"){title=suffix.replace(&title,"").trim().to_owned();}
- let block_re=regex::Regex::new(r"(?is)<(p|h1|h2|h3|li|blockquote)\\b[^>]*>(.*?)</(p|h1|h2|h3|li|blockquote)\\s*>").unwrap();
+ if let Ok(suffix)=regex::Regex::new(r"\s+[|–—-]\s+.*$"){title=suffix.replace(&title,"").trim().to_owned();}
+ let block_re=regex::Regex::new(r"(?is)<(p|h1|h2|h3|li|blockquote)\b[^>]*>(.*?)</(p|h1|h2|h3|li|blockquote)\s*>").unwrap();
  let mut blocks=Vec::<String>::new();
  for cap in block_re.captures_iter(&without_chrome){
   let tag=cap.get(1).map(|m|m.as_str().to_ascii_lowercase()).unwrap_or_default();
@@ -1007,11 +1007,11 @@ fn clean_article_html(input:&str)->String{
   if (text.chars().count()>30||tag.starts_with('h'))&&!blocks.iter().any(|v|v==&text){blocks.push(text);}
  }
  let body=if blocks.is_empty(){
-  let no_head=regex::Regex::new(r"(?is)<head\\b[^>]*>.*?</head\\s*>").map(|r|r.replace_all(&without_chrome," ").into_owned()).unwrap_or(without_chrome);
+  let no_head=regex::Regex::new(r"(?is)<head\b[^>]*>.*?</head\s*>").map(|r|r.replace_all(&without_chrome," ").into_owned()).unwrap_or(without_chrome);
   clean(&no_head)
- }else{blocks.join("\\n")};
+ }else{blocks.join("\n")};
  let body=body.chars().take(12000).collect::<String>();
- if title.trim().is_empty(){body}else{format!("Article title: {}\\n\\nArticle content: {}",title.trim(),body)}
+ if title.trim().is_empty(){body}else{format!("Article title: {}\n\nArticle content: {}",title.trim(),body)}
 }
 
 async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
@@ -1024,8 +1024,30 @@ async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
    std::net::IpAddr::V6(v)=>v.is_loopback()||v.is_unspecified()||v.is_multicast()||v.to_string().starts_with("fc")||v.to_string().starts_with("fd")||v.to_string().starts_with("fe80")};
   anyhow::ensure!(!blocked,"local network URLs are not accepted");
  }
- let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(25)).connect_timeout(std::time::Duration::from_secs(10)).build()?;
- let response=client.get(parsed).header("User-Agent","PurffleRustEngine/0.1 article-reader").send().await?.error_for_status()?;
+ let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).connect_timeout(std::time::Duration::from_secs(10)).user_agent("PurffleRustEngine/0.1 article-reader").build()?;
+ // Reddit's public HTML is a JavaScript shell; its per-post Atom feed is the
+ // supported anonymous source, matching the Python implementation.
+ if (host=="reddit.com"||host.ends_with(".reddit.com"))&&regex::Regex::new(r"(?i)/r/[^/]+/comments/[^/]+").unwrap().is_match(parsed.path()){
+  let rss_url=format!("{}/.rss",url.trim_end_matches('/'));
+  let response=client.get(&rss_url).send().await?;
+  if response.status()==reqwest::StatusCode::TOO_MANY_REQUESTS{anyhow::bail!("Reddit is rate-limiting anonymous requests. Try again later or use --from-file with the post text.");}
+  let response=response.error_for_status()?;
+  if let Some(size)=response.content_length(){anyhow::ensure!(size<=1024*1024,"Reddit post feed exceeds the 1 MB limit");}
+  let xml=response.text().await?;
+  anyhow::ensure!(xml.len()<=1024*1024,"Reddit post feed exceeds the 1 MB limit");
+  let entry=regex::Regex::new(r"(?is)<(?:[\\w.-]+:)?entry\\b[^>]*>(.*?)</(?:[\\w.-]+:)?entry\\s*>")?.captures(&xml).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())).ok_or_else(||anyhow::anyhow!("Reddit returned no post entry"))?;
+  let field=|name:&str|->String{
+   regex::Regex::new(&format!(r"(?is)<(?:[\\w.-]+:)?{name}\\b[^>]*>(.*?)</(?:[\\w.-]+:)?{name}\\s*>")).ok()
+    .and_then(|r|r.captures(&entry).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())))
+    .map(|v|clean(&v)).unwrap_or_default()
+  };
+  let title=field("title");
+  let mut body=field("content");
+  if let Ok(author)=regex::Regex::new(r"(?is)\\s*submitted by\\s+/u/\\S+.*$"){body=author.replace(&body,"").trim().to_owned();}
+  anyhow::ensure!(!title.is_empty(),"Could not read the Reddit post title");
+  return Ok(format!("Create a video in the Reddit story format based on this post. Preserve its details and do not invent claims.\\nSource URL: {url}\\n\\n{title}\\n\\n{body}").chars().take(7000).collect());
+ }
+ let response=client.get(parsed).header("Accept","text/html,application/xhtml+xml").send().await?.error_for_status()?;
  if let Some(size)=response.content_length(){anyhow::ensure!(size<=5*1024*1024,"article page exceeds the 5 MB extraction limit");}
  let bytes=response.bytes().await?;anyhow::ensure!(bytes.len()<=5*1024*1024,"article page exceeds the 5 MB extraction limit");
  let html=String::from_utf8_lossy(&bytes);
@@ -2837,6 +2859,12 @@ mod caption_format_tests {
   assert!(!text.contains("Menu item"));
   assert!(!text.contains("Related links"));
   assert!(!text.contains("Copyright"));
+ }
+ #[test]fn article_extraction_handles_meta_attribute_order_and_heading_only_pages(){
+  let html=r#"<html><head><meta content="Metadata title" property="og:title"></head><body><h2>Section heading</h2><p>Enough readable article text that belongs in the page and explains the section.</p></body></html>"#;
+  let text=clean_article_html(html);
+  assert!(text.starts_with("Article title: Metadata title"));
+  assert!(text.contains("Section heading"));
  }
  #[test]fn article_extraction_does_not_duplicate_repeated_blocks(){
   let html="<html><body><p>This is a repeated article paragraph that contains enough readable words to be included.</p><p>This is a repeated article paragraph that contains enough readable words to be included.</p></body></html>";
