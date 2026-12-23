@@ -527,3 +527,20 @@ These are implementation-level parity improvements. They do not establish that e
 - Added an optional native `whisper-cli`/whisper.cpp alignment adapter ahead of the Python faster-whisper fallback. It uses only an already-present GGML model, requests full JSON, groups token timestamps into word timings, and never downloads weights. Explicit model paths and common local GGML paths are recognized.
 - Updated the System Doctor to recognize the native whisper.cpp + model combination and to stop requiring the Python `edge_tts` package or Pillow for native Rust overlay rendering.
 - Added source tests for token-to-word grouping and timestamp parsing. Device/runtime compatibility is still unverified; Python faster-whisper remains as a fallback and the optional Kokoro/Coqui engines still use their Python model packages.
+
+
+## Final native-runtime follow-through
+
+- Removed the Python/Pillow clip-cover scoring script. Clip covers are now selected by FFmpeg's native `thumbnail` filter over a bounded sample of the finished clip.
+- Replaced the Python/Pillow visual-preview path with the native Rust SVG renderer. Expanded the Rust subject-art library with native vector scenes for fire, ocean, mountain, forest, house/door/room, phone, letter/book, key, stairs and city, plus additional subject-specific shape families. Added source regression tests.
+- Replaced the Python character-library generation/list bridge with the Rust asset library. Canonical reusable narrator characters are generated as local SVG files and indexed directly by Rust; added an asset-generation regression test.
+- Replaced the `edge_tts.list_voices()` Python dependency with a curated Rust voice catalogue across English, Hindi, Spanish, French, German, Italian, Portuguese, Japanese, Korean, Chinese, Arabic, Russian, Bengali and Tamil.
+- Removed the Python/Pillow overlay-builder invocation from the Rust renderer. Full-timeline captions are now emitted as timed ASS by Rust and rendered with FFmpeg/libass; overlay text/cards use the native FFmpeg filter graph. The legacy empty asset slots remain only as compatibility scaffolding and do not invoke Python.
+- These are source changes and added tests, not passing test claims. The full `cargo fmt --check`, `cargo check`, and `cargo test` suite has still not been run in a Rust toolchain.
+
+### Remaining Python/model-runtime dependencies that are not falsely marked as ported
+
+- Kokoro and Coqui neural synthesis still use their existing Python model runtimes. A real native replacement requires the actual ONNX/PyTorch model formats, tokenizer/front-end, voice packs and device execution path; swapping in a different voice would not be feature parity.
+- faster-whisper remains an optional Python fallback after the new native whisper.cpp adapter. Face-tracked clipping still has an optional OpenCV Python path when the native visual analysis cannot provide a face track.
+- The Rust Studio still includes Python compatibility probes for these optional runtimes. The Rust generation, rendering, visual asset, voice catalog, Edge speech and clip-cover paths no longer need the removed Pillow/edge_tts helper scripts.
+- Live provider handshakes, local model inference, Android/Termux builds, FFmpeg renders, YouTube/Instagram publishing and Studio/MCP contract tests remain unverified until run on the target environment.
