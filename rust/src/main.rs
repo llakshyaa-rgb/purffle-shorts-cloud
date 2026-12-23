@@ -86,7 +86,7 @@ enum CommandKind {
     /// List configured model providers.
     Providers,
     /// List neural voices for a language.
-    Voices { #[arg(long,default_value="en")] lang:String },
+    Voices { #[arg(long)] lang:Option<String> },
     /// Run an MCP stdio server; the Rust Studio HTTP service must already be running.
     Mcp {
         #[arg(long, env = "PURFFLE_ENGINE_URL", default_value = "http://127.0.0.1:8766")]
@@ -327,7 +327,7 @@ async fn main() -> Result<()> {
         CommandKind::Stats { limit } => { let mut value=run_api("stats",json!({})).await?;let limit=limit.clamp(1,1000);for key in ["top_videos","lower_performers"]{if let Some(rows)=value.get_mut(key).and_then(serde_json::Value::as_array_mut){rows.truncate(limit);}}print_json(&value,false)?; }
         CommandKind::Auth => { let value=run_api("auth",json!({})).await?;println!("Open this URL to connect YouTube:\n{}",value["url"].as_str().unwrap_or("")); }
         CommandKind::Providers => { let value=run_api("providers",json!({})).await?;print_json(&value,false)?; }
-        CommandKind::Voices { lang } => { let value=run_api("voices",json!({"lang":lang})).await?;print_json(&value,false)?; }
+        CommandKind::Voices { lang } => { let params=lang.map(|lang|json!({"lang":lang})).unwrap_or_else(||json!({}));let value=run_api("voices",params).await?;print_json(&value,false)?; }
         CommandKind::Mcp { url, token } => { purffle_engine::mcp::serve(url, token).await?; }
         CommandKind::Version => println!("purffle-engine {VERSION}"),
         CommandKind::Doctor { json } => {
