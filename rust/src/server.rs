@@ -982,6 +982,15 @@ mod supplied_script_tests{
  }
 }
 
+fn clean_article_fragment(input:&str)->String{
+ // Decode the common HTML entities before stripping tags: Atom's HTML
+ // content is entity-escaped, unlike ordinary article-page markup.
+ let decoded=input.replace("&nbsp;"," ").replace("&#160;"," ").replace("&lt;","<")
+  .replace("&gt;",">").replace("&quot;","\\\"").replace("&apos;","'")
+  .replace("&#39;","'").replace("&amp;","&");
+ let plain=regex::Regex::new(r"(?is)<[^>]+>").map(|r|r.replace_all(&decoded," ").into_owned()).unwrap_or(decoded);
+ plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 fn clean_article_html(input:&str)->String{
  // Mirror Python's article extractor: prefer OpenGraph/title metadata and retain
  // readable editorial blocks instead of flattening navigation and page chrome.
@@ -989,13 +998,13 @@ fn clean_article_html(input:&str)->String{
  let without_chrome=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|aside|form|noscript|svg|button)\b[^>]*>.*?</(script|style|nav|footer|header|aside|form|noscript|svg|button)\s*>")
   .map(|r|r.replace_all(&without_comments," ").into_owned()).unwrap_or(without_comments);
  let meta_title=regex::Regex::new(r#"(?is)<meta\b[^>]*(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["'][^>]*content\s*=\s*["']([^"']+)["'][^>]*>"#)
-  .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
+  .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean_article_fragment(m.as_str()))))
   .filter(|s|!s.is_empty());
  let reverse_meta=regex::Regex::new(r#"(?is)<meta\b[^>]*content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["'](?:og:title|twitter:title)["'][^>]*>"#)
-  .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
+  .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean_article_fragment(m.as_str()))))
   .filter(|s|!s.is_empty());
  let page_title=regex::Regex::new(r"(?is)<title\b[^>]*>(.*?)</title\s*>").ok()
-  .and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
+  .and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean_article_fragment(m.as_str()))))
   .unwrap_or_default();
  let mut title=meta_title.or(reverse_meta).unwrap_or(page_title);
  if let Ok(suffix)=regex::Regex::new(r"\s+[|–—-]\s+.*$"){title=suffix.replace(&title,"").trim().to_owned();}
@@ -1003,12 +1012,12 @@ fn clean_article_html(input:&str)->String{
  let mut blocks=Vec::<String>::new();
  for cap in block_re.captures_iter(&without_chrome){
   let tag=cap.get(1).map(|m|m.as_str().to_ascii_lowercase()).unwrap_or_default();
-  let text=clean(cap.get(2).map(|m|m.as_str()).unwrap_or(""));
+  let text=clean_article_fragment(cap.get(2).map(|m|m.as_str()).unwrap_or(""));
   if (text.chars().count()>30||tag.starts_with('h'))&&!blocks.iter().any(|v|v==&text){blocks.push(text);}
  }
  let body=if blocks.is_empty(){
   let no_head=regex::Regex::new(r"(?is)<head\b[^>]*>.*?</head\s*>").map(|r|r.replace_all(&without_chrome," ").into_owned()).unwrap_or(without_chrome);
-  clean(&no_head)
+  clean_article_fragment(&no_head)
  }else{blocks.join("\n")};
  let body=body.chars().take(12000).collect::<String>();
  if title.trim().is_empty(){body}else{format!("Article title: {}\n\nArticle content: {}",title.trim(),body)}
@@ -1021,7 +1030,7 @@ fn parse_reddit_atom(xml:&str,url:&str)->anyhow::Result<String>{
  let field=|name:&str|->String{
   regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{name}\b[^>]*>(.*?)</(?:[\w.-]+:)?{name}\s*>")).ok()
    .and_then(|r|r.captures(&entry).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())))
-   .map(|v|clean(&v)).unwrap_or_default()
+   .map(|v|clean_article_fragment(&v)).unwrap_or_default()
  };
  let title=field("title");
  let mut body=field("content");
@@ -2880,6 +2889,13 @@ mod caption_format_tests {
   assert!(prompt.contains("TIL a surprising fact"));
   assert!(prompt.contains("useful post body"));
   assert!(!prompt.contains("submitted by"));
+ }
+ #[test]fn reddit_atom_html_entities_are_decoded_and_tags_removed(){
+  let xml=r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Example &amp; test</title><content type="html">&lt;p&gt;A useful &amp; readable post body.&lt;/p&gt;</content></entry></feed>"#;
+  let prompt=parse_reddit_atom(xml,"https://reddit.com/r/x/comments/a").unwrap();
+  assert!(prompt.contains("Example & test"));
+  assert!(prompt.contains("useful & readable post body"));
+  assert!(!prompt.contains("&lt;p&gt;"));
  }
  #[test]fn reddit_atom_without_entry_returns_clear_error(){
   assert!(parse_reddit_atom("<feed></feed>","https://reddit.com/r/x/comments/a").unwrap_err().to_string().contains("no post entry"));
