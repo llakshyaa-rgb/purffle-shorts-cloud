@@ -983,13 +983,35 @@ mod supplied_script_tests{
 }
 
 fn clean_article_html(input:&str)->String{
- let without_blocks=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|noscript)[^>]*>.*?</(?:script|style|nav|footer|header|noscript)>").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
- let title=regex::Regex::new(r"(?is)<title[^>]*>(.*?)</title>").ok().and_then(|r|r.captures(&without_blocks).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).unwrap_or_default();
- let text=regex::Regex::new(r"(?s)<[^>]+>").map(|r|r.replace_all(&without_blocks," ").into_owned()).unwrap_or(without_blocks);
- let text=text.replace("&nbsp;"," ").replace("&amp;","&").replace("&lt;","<").replace("&gt;",">").replace("&quot;","\"").replace("&#39;","'");
- let body=regex::Regex::new(r"\s+").map(|r|r.replace_all(&text," ").trim().to_owned()).unwrap_or(text);
+ // Mirror Python's article extractor: prefer OpenGraph/title metadata and retain
+ // readable editorial blocks instead of flattening navigation and page chrome.
+ let without_comments=regex::Regex::new(r"(?is)<!--.*?-->").map(|r|r.replace_all(input," ").into_owned()).unwrap_or_else(|_|input.to_owned());
+ let without_chrome=regex::Regex::new(r"(?is)<(script|style|nav|footer|header|aside|form|noscript|svg|button)\\b[^>]*>.*?</(script|style|nav|footer|header|aside|form|noscript|svg|button)\\s*>")
+  .map(|r|r.replace_all(&without_comments," ").into_owned()).unwrap_or(without_comments);
+ let meta_title=regex::Regex::new(r#"(?is)<meta\\b[^>]*(?:property|name)\\s*=\\s*["'](?:og:title|twitter:title)["'][^>]*content\\s*=\\s*["']([^"']+)["'][^>]*>"#)
+  .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
+  .filter(|s|!s.is_empty());
+ let reverse_meta=regex::Regex::new(r#"(?is)<meta\\b[^>]*content\\s*=\\s*["']([^"']+)["'][^>]*(?:property|name)\\s*=\\s*["'](?:og:title|twitter:title)["'][^>]*>"#)
+  .ok().and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
+  .filter(|s|!s.is_empty());
+ let page_title=regex::Regex::new(r"(?is)<title\\b[^>]*>(.*?)</title\\s*>").ok()
+  .and_then(|r|r.captures(&without_chrome).and_then(|c|c.get(1).map(|m|clean(m.as_str()))))
+  .unwrap_or_default();
+ let mut title=meta_title.or(reverse_meta).unwrap_or(page_title);
+ if let Ok(suffix)=regex::Regex::new(r"\\s+[|–—-]\\s+.*$"){title=suffix.replace(&title,"").trim().to_owned();}
+ let block_re=regex::Regex::new(r"(?is)<(p|h1|h2|h3|li|blockquote)\\b[^>]*>(.*?)</(p|h1|h2|h3|li|blockquote)\\s*>").unwrap();
+ let mut blocks=Vec::<String>::new();
+ for cap in block_re.captures_iter(&without_chrome){
+  let tag=cap.get(1).map(|m|m.as_str().to_ascii_lowercase()).unwrap_or_default();
+  let text=clean(cap.get(2).map(|m|m.as_str()).unwrap_or(""));
+  if (text.chars().count()>30||tag.starts_with('h'))&&!blocks.iter().any(|v|v==&text){blocks.push(text);}
+ }
+ let body=if blocks.is_empty(){
+  let no_head=regex::Regex::new(r"(?is)<head\\b[^>]*>.*?</head\\s*>").map(|r|r.replace_all(&without_chrome," ").into_owned()).unwrap_or(without_chrome);
+  clean(&no_head)
+ }else{blocks.join("\\n")};
  let body=body.chars().take(12000).collect::<String>();
- if title.trim().is_empty(){body}else{format!("Article title: {}\n\nArticle content: {}",title.trim(),body)}
+ if title.trim().is_empty(){body}else{format!("Article title: {}\\n\\nArticle content: {}",title.trim(),body)}
 }
 
 async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
@@ -2806,4 +2828,20 @@ mod caption_format_tests {
         assert!(srt.contains("First second."));
         assert!(srt.contains("00:00:00,000 --> 00:00:00,800"));
     }
+ #[test]fn article_extraction_prefers_og_title_and_editorial_blocks(){
+  let html=r#"<html><head><title>Old title | Publisher</title><meta property="og:title" content="Better article title"></head><body><header>Site header</header><nav>Menu item</nav><aside>Related links</aside><h1>A useful heading</h1><p>This is a sufficiently long paragraph explaining the main idea with details that belong in the article body.</p><footer>Copyright</footer></body></html>"#;
+  let text=clean_article_html(html);
+  assert!(text.starts_with("Article title: Better article title"));
+  assert!(text.contains("A useful heading"));
+  assert!(text.contains("main idea"));
+  assert!(!text.contains("Menu item"));
+  assert!(!text.contains("Related links"));
+  assert!(!text.contains("Copyright"));
+ }
+ #[test]fn article_extraction_does_not_duplicate_repeated_blocks(){
+  let html="<html><body><p>This is a repeated article paragraph that contains enough readable words to be included.</p><p>This is a repeated article paragraph that contains enough readable words to be included.</p></body></html>";
+  let text=clean_article_html(html);
+  assert_eq!(text.matches("repeated article paragraph").count(),1);
+ }
+
 }
