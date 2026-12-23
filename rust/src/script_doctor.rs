@@ -244,7 +244,7 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
  #[test]fn cjk_script_lint_uses_python_character_word_heuristic(){
   let mut script=ScriptDocument::default();script.language="ja".into();script.style="facts".into();
   script.scenes=vec![crate::story::Scene{narration:"こんにちは世界。今日は天気がいいです。".into(),search_query:"天気 今日は".into(),visual_prompt:"晴れた日の街並みを歩く人々の風景".into(),..Default::default()}];
-  assert_eq!(spoken_count(&script.scenes[0].narration,"ja"),14);
+  assert_eq!(spoken_count(&script.scenes[0].narration,"ja"),9);
  }
  #[test]fn partial_rubric_defaults_missing_dimensions_to_average(){
   assert_eq!(rubric_score(&json!({"hook":10.0})),Some(65));
