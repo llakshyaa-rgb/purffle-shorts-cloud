@@ -49,9 +49,14 @@ fn sentence_parts(value:&str)->Vec<&str>{
  }
  let tail=value[start..].trim();if !tail.is_empty(){out.push(tail);}out
 }
+fn python_round_usize(value:f64)->usize{
+ let floor=value.floor();let fraction=value-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as u64)%2==0{floor}else{floor+1.0};
+ rounded.max(0.0) as usize
+}
 fn spoken_count(value:&str,language:&str)->usize{
  let language=language.split('-').next().unwrap_or("en");
- if language=="zh"||language=="ja"{(value.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2).round() as usize}
+ if language=="zh"||language=="ja"{python_round_usize(value.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2)}
  else{value.split_whitespace().count()}
 }
 fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
@@ -163,9 +168,9 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
   out.push("The hook opens with a greeting or generic intro; consider starting closer to the subject.".into());
  }
  let total=spoken_count(&script.narration_text(),&script.language);
- let expected=(target_seconds.max(1) as f64*3.8).round() as usize;
+ let expected=(target_seconds.max(1) as f64*3.8) as usize;
  let scene_cap=match script.style.as_str(){"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
- let ideal=match script.style.as_str(){"longform"=>(target_seconds as f64/8.0).round() as usize,"chat"=>(target_seconds as f64/2.8).round() as usize,_=>(target_seconds as f64/3.5).round() as usize}.clamp(3,scene_cap);
+ let ideal=match script.style.as_str(){"longform"=>python_round_usize(target_seconds as f64/8.0),"chat"=>python_round_usize(target_seconds as f64/2.8),_=>python_round_usize(target_seconds as f64/3.5)}.clamp(3,scene_cap);
  let min_scenes=ideal.saturating_sub(2).max(3);let max_scenes=(ideal+3).min(scene_cap);
  if script.scenes.len()<min_scenes||script.scenes.len()>max_scenes{
   out.push(format!("{} scenes for this runtime; about {ideal} distinct visual beats is a useful target, not a hard limit.",script.scenes.len()));
@@ -232,7 +237,7 @@ pub fn rubric_score(rubric:&Value)->Option<u8>{
   let value=if let Some(value)=supplied{seen+=1;value.clamp(0.0,10.0)}else{5.0};
   total+=*weight*value;
  }
- if seen==0{None}else{Some((total*10.0).round().clamp(0.0,100.0) as u8)}
+ if seen==0{None}else{Some(python_round_usize(total*10.0).min(100) as u8)}
 }
 
 pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
