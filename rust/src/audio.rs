@@ -200,7 +200,8 @@ async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(
  request.headers_mut().insert("Origin","chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold".parse()?);
  request.headers_mut().insert("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36".parse()?);
  request.headers_mut().insert("Cache-Control","no-cache".parse()?);
- let (mut socket,_)=tokio_tungstenite::connect_async(request).await
+ let (mut socket,_)=tokio::time::timeout(Duration::from_secs(15),tokio_tungstenite::connect_async(request)).await
+  .context("Edge speech websocket connection timed out")?
   .context("could not connect to the Edge speech websocket")?;
  let config=r#"{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":true},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"#;
  let config_message=format!("X-Timestamp:{}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{config}",edge_timestamp());
@@ -725,7 +726,7 @@ fn parse_whisper_cpp_words(raw:&str)->Option<Vec<Word>>{
  let mut words=Vec::<Word>::new();
  let mut current=String::new();let mut start=0.0;let mut end=0.0;
  for (piece,a,b) in pieces{
-  let begins_word=piece.chars().next().is_some_and(char::is_whitespace);
+  let begins_word=piece.chars().next().is_some_and(|ch|ch.is_whitespace());
   if begins_word&&!current.trim().is_empty(){
    words.push(Word::new(current.trim().to_owned(),start,end));
    current.clear();
