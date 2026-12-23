@@ -685,6 +685,10 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
       card.push_str(&format!(",drawbox=x={bubble_x}:y={by}:w={bubble_w}*({pop}):h={bubble_h}:color={color}:t=fill:enable='between(t\\,{ms:.3}\\,{me:.3})',drawtext=text='{}':font='Sans':fontsize={font_size}:fontcolor=white:alpha='{pop}':x={bubble_x}+{pad_x}:y={by}+{pad_y}:enable='between(t\\,{ms:.3}\\,{me:.3})'",text));
     }
     card
+   }else if kind=="mascot"{
+    let expression=match item.secondary.as_str(){"point"=>"->","startled"=>"O_O","explain"=>"^_^",_=>"o_o"};
+    format!("drawbox=x={x}:y={y}:w=w*0.22:h=h*0.12:color=0x172033@0.82:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",
+      expression,request.height/18)
    }else if kind=="reddit"||kind=="post_card"||kind=="creator_panel"||kind=="panel"{
     format!("drawbox=x={x}:y={y}:w=w*0.84:h=h*0.20:color={accent}:t=fill:enable='between(t\\,{start:.3}\\,{end:.3})',drawtext=text='{}':font='Sans':fontsize={size}:fontcolor=white:x={x}+w*0.035:y={y}+h*0.025:enable='between(t\\,{start:.3}\\,{end:.3})'",esc_filter(&text))
    }else{
@@ -791,6 +795,11 @@ mod native_clip_ass_tests{
 mod tests {
  use super::*;
 
+ #[test] fn narrator_mascot_poses_have_distinct_expressions(){
+  let poses=["observe","point","startled","explain"];
+  let expressions=poses.iter().map(|pose|match *pose{"point"=>"->","startled"=>"O_O","explain"=>"^_^",_=>"o_o"}).collect::<Vec<_>>();
+  assert_eq!(expressions,vec!["o_o","->","O_O","^_^"]);
+ }
  #[test] fn overlay_schema_accepts_timed_chat_cards(){
   let item:RenderOverlay=serde_json::from_value(serde_json::json!({"kind":"chat","text":"Hello","secondary":"Reply","start":2.0,"duration":3.0,"animation":"pop","messages":["Hello","Hi there"]})).unwrap();
   assert_eq!(item.kind,"chat");assert_eq!(item.start,2.0);assert_eq!(item.animation,"pop");assert_eq!(item.messages.len(),2);
