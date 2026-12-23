@@ -18,7 +18,7 @@ pub fn score(row:&Value)->f64{
 }
 fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
  row.get("parent_id").is_none_or(Value::is_null)
-  &&row.get("publish_at").or_else(||row.get("uploaded_at")).and_then(Value::as_str)
+  &&row.get("publish_at").filter(|v|!v.is_null()).or_else(||row.get("uploaded_at")).and_then(Value::as_str)
    .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
    .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
