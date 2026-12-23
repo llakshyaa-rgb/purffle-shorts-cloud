@@ -287,8 +287,15 @@ impl SpeechEngine {
         let path = out_dir.join(format!("{stem}.mp3"));
         let cache_enabled=self.config.boolean("VOICE_CACHE") && ["edge","openai","elevenlabs","kokoro","coqui"].contains(&engine.as_str()) && !configured_voice.contains(',');
         let cache_instructions=if engine=="openai"{self.config.string("TTS_INSTRUCTIONS").unwrap_or("")}else{""};
+        let cache_model=if engine=="kokoro"{
+            let model=self.config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty()).map(PathBuf::from)
+                .unwrap_or_else(||self.config.cache_dir.join("models/kokoro/model_quantized.onnx"));
+            let voices=self.config.string("KOKORO_VOICES_DIR").filter(|v|!v.trim().is_empty()).map(PathBuf::from)
+                .unwrap_or_else(||self.config.cache_dir.join("models/kokoro/voices"));
+            format!("{}|{}",model.display(),voices.display())
+        }else{self.config.string("TTS_MODEL").unwrap_or("").to_owned()};
         let cache_key=voice_cache_key(&req.text,&engine,&language,configured_voice,
-            self.config.string("TTS_MODEL").unwrap_or(""),
+            &cache_model,
             self.config.string("TTS_RATE").unwrap_or(""),
             cache_instructions,
             self.config.string("ALIGN").unwrap_or("auto"));
