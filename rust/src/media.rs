@@ -88,7 +88,11 @@ fn director_search_query(prompt:&str)->String{
  if p.to_ascii_uppercase().starts_with("OPENING HOOK FRAME:"){
   if let Some(pos)=p.find(". "){p=p[pos+2..].to_owned();}
  }
- let first=p.split_inclusive(['.','!','?']).next().unwrap_or(&p);
+ let mut sentence_end=None;
+ for (index,ch) in p.char_indices(){
+  if matches!(ch,'.'|'!'|'?')&&p[index+ch.len_utf8()..].chars().next().is_some_and(char::is_whitespace){sentence_end=Some(index+ch.len_utf8());break;}
+ }
+ let first=sentence_end.map(|end|&p[..end]).unwrap_or(&p);
  let generic=Regex::new(r"(?i)\b(cinematic|documentary-style|real-world|realistic|editorial|photograph|portrait|vertical|framing|no text|no letters|no watermark|clear|specific|visible|action|lighting|composition|illustration|footage|photography)\b").unwrap();
  let cleaned=generic.replace_all(first," ");
  let token_re=Regex::new(r"[A-Za-z0-9'-]+").unwrap();
