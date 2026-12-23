@@ -750,7 +750,6 @@ impl GenerationEngine {
         let root=tokio::fs::canonicalize(&root).await.context("could not resolve local asset library directory")?;
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let query=if query.trim().is_empty(){prompt}else{query};
-        let visual_type=crate::visual_library::visual_type(query,prompt);
         let is_character=mode.eq_ignore_ascii_case("character");
         let render_mode=if is_character{"character"}else if mode=="diagram"{"diagram"}else if mode=="symbolic"{"symbol"}else{"illustration"};
         let character=crate::visual_library::character_kind(&format!("{} {}",query,prompt)).to_owned();
