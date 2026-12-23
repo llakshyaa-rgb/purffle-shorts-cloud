@@ -139,6 +139,8 @@ fn command_check(name: &str, args: &[&str]) -> (bool, String) {
     }
 }
 
+fn autopilot_should_stop(once:bool,count:Option<usize>,produced:usize,empty_batches:usize)->bool{ once || count.is_some_and(|n|produced>=n) || empty_batches>=3 }
+
 fn print_json(value: &serde_json::Value, compact: bool) -> Result<()> {
     if compact { println!("{}", serde_json::to_string(value)?); }
     else { println!("{}", serde_json::to_string_pretty(value)?); }
@@ -263,13 +265,11 @@ async fn main() -> Result<()> {
             let concurrency=workers.unwrap_or_else(||info.pointer("/settings/WORKERS").and_then(serde_json::Value::as_u64).unwrap_or(1) as usize).clamp(1,8);
             let pause=delay.unwrap_or_else(||info.pointer("/settings/BATCH_DELAY").and_then(serde_json::Value::as_u64).unwrap_or(60));
             let mut made=0usize;
-            let mut attempted=0usize;
+            let mut empty_batches=0usize;
             loop {
-                if count.is_some_and(|n|attempted>=n){break;}
-                let target=batch_size;
-                let target=count.map(|n|target.min(n.saturating_sub(made))).unwrap_or(target);
+                if autopilot_should_stop(once,count,made,empty_batches){break;}
+                let target=count.map(|n|batch_size.min(n.saturating_sub(made))).unwrap_or(batch_size);
                 if target==0{break;}
-                attempted=attempted.saturating_add(target);
                 let mut launches=tokio::task::JoinSet::new();
                 for _ in 0..target {
                     let mut request=overrides.clone();
@@ -318,7 +318,9 @@ async fn main() -> Result<()> {
                     }
                 }
                 made+=succeeded;
-                if once||count.is_some_and(|n|attempted>=n){break;}
+                empty_batches=if succeeded==0{empty_batches+1}else{0};
+                if empty_batches>=3{eprintln!(\"Three batches in a row produced nothing; stopping Auto Creator. Check the preceding job errors.\");}
+                if autopilot_should_stop(once,count,made,empty_batches){break;}
                 tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }
         }
@@ -386,4 +388,21 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod autopilot_parity_tests {
+ use super::*;
+ #[test] fn count_means_successful_videos_not_attempts(){
+  assert!(!autopilot_should_stop(false,Some(3),1,0));
+  assert!(!autopilot_should_stop(false,Some(3),2,0));
+  assert!(autopilot_should_stop(false,Some(3),3,0));
+ }
+ #[test] fn once_stops_after_one_batch(){
+  assert!(autopilot_should_stop(true,None,0,0));
+ }
+ #[test] fn three_empty_batches_stop_a_failing_autopilot(){
+  assert!(!autopilot_should_stop(false,None,0,2));
+  assert!(autopilot_should_stop(false,None,0,3));
+ }
 }
