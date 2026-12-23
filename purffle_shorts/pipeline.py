@@ -770,13 +770,12 @@ class Studio:
                 media = _media_for(shots, media_map)
                 credits = set(credits or ())
             else:
-                # Generate one keyframe per narrated scene for every format. Character Film
-                # keeps its continuity prompts and speaker-focused coverage, while extra camera
-                # cuts reuse that scene's keyframe with a new camera move instead of another
-                # expensive image-generation request.
+                # Character Film keeps one continuity-anchored keyframe per scene and uses
+                # camera coverage for extra cuts. Other formats get a distinct visual brief
+                # for each timed shot, avoiding one still image carrying an entire scene.
                 character_film = script.style == "fantasy"
-                wanted = [st for st in shots if st.part == 0]
-                coverage = (
+                wanted = [st for st in shots if st.part == 0] if character_film else shots
+                character_coverage = (
                     "medium close-up, speaker face clearly visible, natural eye-line",
                     "tight expressive face close-up, mouth unobstructed",
                     "over-the-shoulder angle with the active speaker in sharp foreground focus",
@@ -784,14 +783,26 @@ class Studio:
                     "medium shot showing the speaker gesturing and upper body",
                     "slightly low camera angle, same speaker and same continuous action",
                 )
+                visual_coverage = (
+                    "wide establishing composition showing the real setting and scale",
+                    "tight detail insert of the exact object or evidence being discussed",
+                    "side-angle action composition showing the process in progress",
+                    "top-down evidence or object detail with a clearly different layout",
+                    "consequence or reaction composition showing what changed",
+                    "alternate three-quarter perspective with foreground and background depth",
+                )
                 jobs = []
                 for st in wanted:
                     scene = script.scenes[st.index]
                     prompt = scene.image_prompt
                     if character_film:
-                        angle = coverage[st.part % len(coverage)]
+                        angle = character_coverage[st.part % len(character_coverage)]
                         prompt = (prompt.rstrip() + "\n\nSHOT COVERAGE: " + angle
                                   + ". This is a new camera setup for the same continuous scene. Preserve the exact established cast, face, hairstyle, costume, props, location, lighting and screen direction. Do not introduce anyone new. Keep the active speaker visibly speaking; do not change the dialogue or invent a different action.")
+                    else:
+                        angle = visual_coverage[st.part % len(visual_coverage)]
+                        prompt = (prompt.rstrip() + "\n\nSHOT VARIATION: " + angle
+                                  + ". This is a distinct cut within the same narrated scene, not a duplicate frame. Preserve the exact narrated subject, event, period and factual details, but change camera position, framing and visible action to fit this shot. Avoid repeating the previous composition or generic symbolic wallpaper unless that exact subject is required by the narration. No text, labels or watermark.")
                     jobs.append((scene.search_query, prompt, st.duration + T))
                 # split layout: the footage fills the top half, so search for the shape of that half
                 visuals = Visuals(replace(s, resolution=split_sizes(s)[0]) if split else s,
