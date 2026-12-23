@@ -752,7 +752,8 @@ impl GenerationEngine {
         let query=if query.trim().is_empty(){prompt}else{query};
         let is_character=mode.eq_ignore_ascii_case("character");
         let render_mode=if is_character{"character"}else if mode=="diagram"{"diagram"}else{"illustration"};
-        let character=crate::visual_library::character_kind(&format!("{} {}",query,prompt)).to_owned();
+        let character_source=if style_key.trim().is_empty(){format!("{} {}",query,prompt)}else{style_key.to_owned()};
+        let character=crate::visual_library::character_kind(&character_source).to_owned();
         let variation=scene.saturating_sub(1) as u32;
         // Scene IDs are one-based in the renderer; Python's visual-library variation is zero-based.
         let key=crate::asset_library::asset_key_full(query,prompt,width,height,variation,mode,style_key);
