@@ -191,13 +191,16 @@ async fn main() -> Result<()> {
     match cli.command {
         CommandKind::Make { topic, url, from_file, script, style, language, duration, aspect, count, also_lang, no_music, no_review, tts, voice, voice_b, grade, caption_style, caption_position, transition, resolution, fps, no_sfx, no_emoji, upload, no_upload, no_jump_cuts, no_zoom, no_ken_burns, no_progress, no_hook, watermark, background_video, background_layout, music_volume, voice_volume, sfx_volume, crf, provider, model, visuals, encoder, source, niche, privacy, publish_to, publish_times } => {
             let script_value=if let Some(path)=script{Some(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(path)?)?)}else{None};
+            let info=run_api("info",json!({})).await?;
+            let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let upload_requested=if no_upload{false}else if upload{true}else{configured_upload};
             for _ in 0..count.clamp(1,20){
                 let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"script":script_value,
                     "style":style,"language":language,"duration":duration,"aspect":aspect,"music":!no_music,
                     "no_review":no_review,"tts":tts,"voice":voice,"voice_b":voice_b,"grade":grade,
                     "caption_style":caption_style,"caption_position":caption_position,"transition":transition,"resolution":resolution,"fps":fps,
                     "sound_effects":!no_sfx,"no_emoji":no_emoji,
-                    "upload":if no_upload{Some(false)}else if upload{Some(true)}else{None},
+                    "upload":upload_requested,
                     "clip_jump_cuts":!no_jump_cuts,"clip_zoom":!no_zoom,
                     "ken_burns":!no_ken_burns,"progress_bar":!no_progress,"hook_overlay":!no_hook,"watermark":watermark,
                     "background_video":background_video,"background_layout":background_layout,"music_volume":music_volume,
