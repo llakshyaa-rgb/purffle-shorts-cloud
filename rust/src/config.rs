@@ -215,7 +215,7 @@ fn defaults() -> BTreeMap<String, Value> {
         ("SCRIPT_REVIEW",json!("rewrite")),("SCRIPT_REVIEW_ROUNDS",json!(1)),("SCRIPT_TARGET_SCORE",json!(80)),
         ("LEARN_FROM_STATS",json!(true)),("SEO_KEYWORDS",json!(true)),
         ("TTS_ENGINE",json!("edge")),("TTS_VOICE",json!("")),("TTS_VOICE_B",json!("")),("TTS_RATE",json!("+8%")),
-        ("TTS_MODEL",json!("")),("KOKORO_TTS_URL",json!("")),("COQUI_TTS_URL",json!("")),("TTS_INSTRUCTIONS",json!("Energetic, curious storyteller voice for a YouTube Short. Natural pacing.")),
+        ("TTS_MODEL",json!("")),("KOKORO_TTS_URL",json!("")),("KOKORO_MODEL_PATH",json!("")),("KOKORO_VOICES_DIR",json!("")),("COQUI_TTS_URL",json!("")),("TTS_INSTRUCTIONS",json!("Energetic, curious storyteller voice for a YouTube Short. Natural pacing.")),
         ("ALIGN",json!("auto")),("ALIGNMENT_MODEL_PATH",json!("")),("VOICE_CACHE",json!(true)),("VOICE_CACHE_LIMIT_MB",json!(400)),("WHISPER_MODEL",json!("auto")),
         ("VISUAL_SOURCES",json!(["commons","pixabay","pexels"])),("MEDIA_DIR",json!("media")),
         ("IMAGE_MODEL",json!("gpt-image-1")),("VISUAL_STYLE",json!("cinematic, dramatic lighting, highly detailed, vertical composition")),
