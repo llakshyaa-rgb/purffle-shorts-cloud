@@ -558,6 +558,10 @@ These are implementation-level parity improvements. They do not establish that e
 - The Rust clip analysis already includes the multimodal storyboard selection path; it was verified in the existing source and retained.
 - The Python `main` branch remains unchanged. These changes are source-level ports; they have not been compiled or exercised in a running Studio.
 
+## Planner autocomplete limit parity
+
+- Added an explicit YouTube autocomplete result limit to the shared Rust topic helper and set the planner path to ten phrases per niche, matching Python's `seo.search_phrases(..., limit=10)`. Other topic-generation callers retain the configured SEO keyword limit.
+
 ## Planner niche-selection parity
 
 - Default planner runs now randomly sample up to three configured niches rather than always using the first three. The same sampled niche set feeds both the planning prompt and autocomplete research, while explicit niche inputs remain intact.
