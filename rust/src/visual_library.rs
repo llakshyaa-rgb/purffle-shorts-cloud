@@ -42,8 +42,11 @@ fn subject_kind(text:&str)->&'static str{
   (&["satellite"],"satellite"),(&["volcano"],"volcano"),(&["desert"],"desert"),(&["snow"],"snow"),
   (&["neuron","synapse","prefrontal","cortex","psychology"],"brain"),(&["lung","lungs","breathing"],"lab"),(&["kidney","liver","organ"],"cell"),(&["blood","vein","artery"],"heart"),(&["muscle","muscles","skeleton","bone"],"person"),(&["microbe","pathogen","bacteria","virus"],"cell"),(&["ecosystem","habitat"],"forest"),(&["voltage","circuitry"],"circuit")
  ];
- for (terms,kind) in map{if w.iter().any(|x|terms.contains(&x.as_str())){return kind;}}
- "eye"
+ for token in text.to_ascii_lowercase().split(|ch:char|!ch.is_ascii_lowercase()){
+  if token.is_empty(){continue;}
+  for (terms,kind) in map{if terms.contains(&token){return kind;}}
+ }
+ if w.iter().any(|x|["someone","stranger","figure","waiting","knocked"].contains(&x.as_str())){"person"}else{"eye"}
 }
 fn diagram_kind(text:&str)->(&'static str,[&'static str;3]){
  let t=text.to_lowercase();
@@ -259,6 +262,11 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
   assert!(explorer.contains("rect"));
  }
 }
+#[cfg(test)]mod subject_order_tests{use super::*;#[test]fn first_python_object_token_controls_the_illustration(){
+ assert_eq!(subject_kind("cat inside a room"),"animal");
+ assert_eq!(subject_kind("room with a cat"),"room");
+ assert_eq!(subject_kind("someone waiting in the dark"),"person");
+}}
 #[cfg(test)]mod composition_tests{
  use super::*;
  #[test]fn local_art_composition_changes_with_shot_variation(){
