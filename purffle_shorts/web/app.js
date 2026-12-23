@@ -1187,7 +1187,7 @@ function closeDrawer() {
 async function startAutoCreator() {
   if (!confirm("Let Purffle refresh performance notes, choose a fresh topic, make a video, and use the current upload setting?")) return;
   try {
-    const r = await post("/api/make-next", payload({ privacy: S.form.privacy === "public" ? "public" : "private" }));
+    const r = await post("/api/make-next", payload());
     S.seen.set(r.job, "queued");
     S.createJob = { id: r.job, kind: "make", session: TOKEN };
     store.set("createJob", S.createJob);
