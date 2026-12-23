@@ -520,3 +520,10 @@ These are implementation-level parity improvements. They do not establish that e
 - Replaced the Edge TTS Python `edge_tts` subprocess with a Rust websocket client using the Edge speech synthesis protocol, request signature, SSML escaping, streamed MP3 frames and native WordBoundary metadata parsing. The adapter retains a bounded retry and synthesis timeout and writes output atomically.
 - Added source tests for word-boundary timestamp conversion, signature shape and SSML escaping. Live service compatibility, network handshake, audio decoding and word-boundary completeness still require runtime testing.
 - Other optional Python-only model adapters (Kokoro/Coqui and local Whisper alignment) remain separate parity gaps; this change does not claim those have been ported.
+
+
+## Native Whisper.cpp alignment path
+
+- Added an optional native `whisper-cli`/whisper.cpp alignment adapter ahead of the Python faster-whisper fallback. It uses only an already-present GGML model, requests full JSON, groups token timestamps into word timings, and never downloads weights. Explicit model paths and common local GGML paths are recognized.
+- Updated the System Doctor to recognize the native whisper.cpp + model combination and to stop requiring the Python `edge_tts` package or Pillow for native Rust overlay rendering.
+- Added source tests for token-to-word grouping and timestamp parsing. Device/runtime compatibility is still unverified; Python faster-whisper remains as a fallback and the optional Kokoro/Coqui engines still use their Python model packages.
