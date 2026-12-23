@@ -507,7 +507,9 @@ impl GenerationEngine {
                 if offline{scene_sources.clear();}
                 let need_seconds=scene.duration.unwrap_or(4.0)+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                 let mut remote=||self.generate_remote_visual(&scene.search_query,&script.topic,prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
-                let visual=if character_film&&scene_sources.is_empty(){
+                let visual=if upper_prompt.contains("ABSTRACT GRADIENT BACKGROUND:"){
+                    self.generate_intentional_gradient(prompt,index+1).await
+                }else if character_film&&scene_sources.is_empty(){
                     Err(anyhow::anyhow!("Character Film requires a configured AI image provider; stock footage and generic local artwork are not valid character substitutes"))
                 }else if offline{
                     self.generate_offline_visual(prompt,index+1).await
@@ -602,7 +604,9 @@ impl GenerationEngine {
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&script.topic,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                     let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
-                    let visual=if character_film&&scene_sources.is_empty(){
+                    let visual=if shot_prompt.to_ascii_uppercase().contains("ABSTRACT GRADIENT BACKGROUND:"){
+                        self.generate_intentional_gradient(&shot_prompt,index+1+part*1000).await
+                    }else if character_film&&scene_sources.is_empty(){
                         Err(anyhow::anyhow!("Character Film requires a configured AI image provider for every shot"))
                     }else if offline{
                         self.generate_offline_visual(&shot_prompt,index+1+part*1000).await
@@ -763,6 +767,13 @@ impl GenerationEngine {
             Ok(asset)=>Ok(asset),
             Err(error)=>Err(anyhow::anyhow!("all recovery visual paths failed: {}; offline fallback: {error:#}",failures.join("; "))),
         }
+    }
+
+    async fn generate_intentional_gradient(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
+        let mut asset=self.generate_offline_visual(prompt,scene).await?;
+        asset.model="generated-gradient".into();
+        asset.credit="Intentional abstract gradient visual".into();
+        Ok(asset)
     }
 
     pub(crate) async fn generate_offline_visual(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
