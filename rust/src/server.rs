@@ -610,7 +610,11 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  if engine=="elevenlabs"&&!voice_ok{add(Some(false),"ElevenLabs key","ELEVENLABS_API_KEY missing".into());}
  add(if engine=="edge"{Some(true)}else{None},"Edge TTS","native Rust websocket adapter; no Python package required".into());
    let kokoro_endpoint=config.string("KOKORO_TTS_URL").filter(|v|!v.trim().is_empty());
-  add(if engine=="kokoro"{Some(kokoro_endpoint.is_some())}else{None},"Kokoro local TTS",if kokoro_endpoint.is_some(){"native Rust HTTP adapter using configured local inference endpoint".into()}else{"KOKORO_TTS_URL not set; compatibility Python worker remains available".into()});
+  let kokoro_model=config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||config.cache_dir.join("models/kokoro/model_quantized.onnx"));
+  let kokoro_voices=config.string("KOKORO_VOICES_DIR").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||config.cache_dir.join("models/kokoro/voices"));
+  let native_kokoro=cfg!(feature="native-kokoro")&&kokoro_model.is_file()&&kokoro_voices.exists();
+  let kokoro_ready=kokoro_endpoint.is_some()||native_kokoro;
+  add(if engine=="kokoro"{Some(kokoro_ready)}else{None},"Kokoro local TTS",if native_kokoro{"native Rust ONNX model and voice packs are available".into()}else if kokoro_endpoint.is_some(){"native Rust HTTP adapter using configured local inference endpoint".into()}else{"Configure KOKORO_MODEL_PATH/KOKORO_VOICES_DIR or KOKORO_TTS_URL; compatibility Python worker remains available".into()});
    let coqui_endpoint=config.string("COQUI_TTS_URL").filter(|v|!v.trim().is_empty());
   add(if engine=="coqui"{Some(coqui_endpoint.is_some())}else{None},"Coqui local TTS",if coqui_endpoint.is_some(){"native Rust HTTP adapter using configured local inference endpoint".into()}else{"COQUI_TTS_URL not set; compatibility Python worker remains available".into()});
  let sources=config.list("VISUAL_SOURCES");let mut usable=0usize;
@@ -2583,8 +2587,13 @@ async fn tts_status(State(state):State<AppState>)->Json<Value>{
   engines.insert("edge".into(),json!({"installed":true,"module":"native-rust-websocket","install_command":Value::Null}));
   for (name,key) in [("kokoro","KOKORO_TTS_URL"),("coqui","COQUI_TTS_URL")] {
    let endpoint=config.string(key).filter(|v|!v.trim().is_empty());
-   engines.insert(name.into(),json!({"installed":endpoint.is_some(),"module":"local-http-inference","endpoint_config":key,
-    "install_command":Value::Null,"note":"Configure a local inference server URL; otherwise the compatibility Python worker is used."}));
+   let native_ready=if name=="kokoro"{
+    let model=config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||config.cache_dir.join("models/kokoro/model_quantized.onnx"));
+    let voices=config.string("KOKORO_VOICES_DIR").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||config.cache_dir.join("models/kokoro/voices"));
+    cfg!(feature="native-kokoro")&&model.is_file()&&voices.exists()
+   }else{false};
+   engines.insert(name.into(),json!({"installed":endpoint.is_some()||native_ready,"native_onnx":native_ready,"module":if native_ready{"native-rust-onnx"}else{"local-http-inference"},
+    "endpoint_config":key,"install_command":Value::Null,"note":"Kokoro supports native ONNX model/voice packs or a local HTTP endpoint; Coqui uses a local HTTP endpoint or the compatibility Python worker."}));
   }
   let model=config.string("TTS_MODEL").unwrap_or(if engine=="coqui"{"tts_models/en/ljspeech/vits"}else{""});
   let model_cache=config.cache_dir.join("models");
