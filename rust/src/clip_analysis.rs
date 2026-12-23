@@ -146,6 +146,11 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
  let raw=tokio::fs::read_to_string(transcript).await.context("read Whisper transcript")?;
  let segments=parse_srt(&raw);if segments.len()<2{return Ok(None);}
  let sentence_spans=segments.iter().enumerate().map(|(i,s)|crate::clipper_parity::SentenceSpan{start:s.start,end:s.end,text:s.text.clone(),word_start:i,word_end:i+1}).collect::<Vec<_>>();
+ // Match Python's multimodal-first clip selection: vision sees the storyboard and the timed transcript,
+ // then transcript-only semantic ranking is the fallback if visual analysis cannot return candidates.
+ if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,count,&sentence_spans,brief,token).await?{
+  if !vision.is_empty(){return Ok(Some(vision));}
+ }
  let mut starts=Vec::<f64>::new();
  for seg in &segments{
   let start=(seg.start-1.0).clamp(0.0,(duration-clip_len).max(0.0));
