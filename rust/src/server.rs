@@ -1722,7 +1722,7 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
    let search_niches=search_niches_override.clone();
    for item in search_niches.iter().take(8){
     if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-    for phrase in crate::topic::youtube_keywords(item,&config).await{
+    for phrase in crate::topic::youtube_keywords_with_limit(item,&config,10).await{
      if searches.len()>=30{break;}
      if !searches.iter().any(|v|v.eq_ignore_ascii_case(&phrase)){searches.push(phrase);}
     }
