@@ -109,7 +109,15 @@ fn clean_narration_text(value:&str)->String{
 }
 fn clean_description_text(value:&str)->String{
  let plain=strip_emoji_text(value);
- regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&plain,"").split_whitespace().collect::<Vec<_>>().join(" ")
+ let chars=plain.chars().collect::<Vec<_>>();let mut out=String::new();let mut i=0usize;
+ while i<chars.len(){
+  if chars[i]=='#'&&(i==0||(!chars[i-1].is_alphanumeric()&&chars[i-1]!='_')){
+   let mut end=i+1;while end<chars.len()&&(chars[end].is_alphanumeric()||chars[end]=='_'){end+=1;}
+   if end>i+1{i=end;continue;}
+  }
+  out.push(chars[i]);i+=1;
+ }
+ out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 fn clean_search_text(value:&str)->String{
  strip_emoji_text(value).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'#')).collect::<String>()
@@ -343,6 +351,9 @@ impl ScriptDocument {
   assert!(d.tags.iter().any(|v|v=="Ocean Animals"));
   assert!(d.tags.iter().any(|v|v=="shorts"));
   assert!(d.hashtags.iter().any(|v|v=="#shorts"));
+ }
+ #[test] fn description_hashtag_cleanup_matches_python_word_boundary(){
+  assert_eq!(clean_description_text("Facts #science and C#Sharp are useful"),"Facts and C#Sharp are useful");
  }
  #[test] fn strips_the_full_python_emoji_ranges_from_spoken_text(){
   assert_eq!(strip_emoji_text("Plus ➕ and star ⭐ and brain 🧠"),"Plus  and star  and brain ");
