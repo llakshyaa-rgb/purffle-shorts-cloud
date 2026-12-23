@@ -82,6 +82,10 @@ fn clean_narration_text(value:&str)->String{
  for punctuation in [".","!","?",";",":"]{text=text.replace(&format!(", {punctuation}"),punctuation);}
  text
 }
+fn clean_description_text(value:&str)->String{
+ let plain=strip_emoji_text(value);
+ regex::Regex::new(r"(?u)#\\w+").unwrap().replace_all(&plain,"").split_whitespace().collect::<Vec<_>>().join(" ")
+}
 fn clean_search_text(value:&str)->String{
  strip_emoji_text(value).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'#')).collect::<String>()
   .split_whitespace().collect::<Vec<_>>().join(" ")
@@ -145,12 +149,12 @@ impl ScriptDocument {
             }else{"story".into()};
         }else{self.style=style.to_owned();}
         self.language=language.to_owned();
-        self.title=strip_emoji_text(&self.title).split_whitespace().filter(|part|!part.starts_with('#')).collect::<Vec<_>>().join(" ")
+        self.title=regex::Regex::new(r"(?u)#\\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
         self.hook_text=strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
         if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(40).collect::<Vec<_>>().join(" ");}
-        self.description=self.description.trim().to_owned();
+        self.description=clean_description_text(&self.description);
         self.category=self.category.to_ascii_lowercase();
         if !["education","science","entertainment","people","howto","news","gaming","autos","sports","travel","comedy","film","music","pets"].contains(&self.category.as_str()){self.category="education".into();}
         let mut cast=Vec::new();let mut cast_seen=std::collections::HashSet::new();
@@ -190,7 +194,7 @@ impl ScriptDocument {
             scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
                 .filter(|v|v.chars().count()>1&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
             scene.emoji=first_emoji(&scene.emoji);
-            if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"|"reddit"){scene.speaker=normalized_speaker(&scene.speaker);}
+            if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"){scene.speaker=normalized_speaker(&scene.speaker);}
             else{scene.speaker="A".into();}
             if scene.visual_prompt.trim().is_empty(){
                 scene.visual_prompt=format!("A clear, specific cinematic shot showing {} in a relevant real-world setting, vertical composition, no text.",scene.search_query);
@@ -251,7 +255,7 @@ impl ScriptDocument {
         tag_candidates.push(subject.to_owned());
         if self.style!="longform"{tag_candidates.push("shorts".into());}
         for tag in tag_candidates{
-            let clean=tag.chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
+            let clean=strip_emoji_text(&tag).chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
                 .chars().take(60).collect::<String>();
             let cost=clean.len()+if clean.contains(' '){3}else{1};
             if !clean.is_empty()&&seen.insert(clean.to_lowercase())&&tag_total+cost<=450{
@@ -327,6 +331,14 @@ impl ScriptDocument {
  #[test] fn accepts_string_scenes(){
   let mut d=ScriptDocument::from_json(r#"{"scenes":["A spoken line"]}"#).unwrap();
   d.normalize("topic","hybrid","en",30).unwrap();assert_eq!(d.scenes[0].narration,"A spoken line");
+ }
+ #[test] fn reddit_is_card_style_not_multi_speaker_and_metadata_is_cleaned(){
+  let mut d=ScriptDocument::from_json(r##"{"title":"A 🧠 test #shorts","description":"A useful 🧠 fact #shorts and #science.","tags":["🧠 brain facts"],"scenes":[{"speaker":"B","narration":"A person posts a strange story."}]}"##).unwrap();
+  d.normalize("topic","reddit","en",40).unwrap();
+  assert_eq!(d.scenes[0].speaker,"A");
+  assert!(!d.title.contains("#shorts")&&!d.title.contains("🧠"));
+  assert!(!d.description.contains("#shorts")&&!d.description.contains("🧠"));
+  assert!(!d.tags[0].contains("🧠"));
  }
  #[test] fn preserves_emphasis_and_scene_emoji(){
   let mut d=ScriptDocument::from_json(r#"{"scenes":[{"narration":"This is absolutely HUGE.","emphasis":["HUGE","HUGE"],"emoji":"🔥"}]}"#).unwrap();
