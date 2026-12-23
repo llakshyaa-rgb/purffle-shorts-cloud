@@ -4,6 +4,8 @@ use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
 use std::{collections::BTreeMap,fs,path::{Path,PathBuf},sync::{Mutex,OnceLock}};
+const MAX_ASSETS:usize=300;
+const CANONICAL_CHARACTERS:&[&str]=&["purffle_narrator","purffle_detective","purffle_scientist","purffle_explorer","purffle_mystery"];
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct AssetRecord {
@@ -65,7 +67,7 @@ pub fn get(root:impl AsRef<Path>,key:&str)->Result<Option<AssetRecord>>{
  Ok(index.get(key).filter(|r|!r.path.is_empty()&&root.join(&r.path).is_file()).cloned().map(|mut r|{r.path=root.join(&r.path).display().to_string();r}))
 }
 pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecord>{
- let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());
+ let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());fs::create_dir_all(root)?;
  let supplied=Path::new(&record.path);
  let absolute=if supplied.is_absolute(){supplied.to_path_buf()}else{root.join(supplied)};
  anyhow::ensure!(absolute.is_file(),"asset file does not exist: {}",absolute.display());
@@ -73,7 +75,19 @@ pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecor
  let canonical_file=fs::canonicalize(&absolute)?;
  anyhow::ensure!(canonical_file.parent()==Some(canonical_root.as_path()),"asset file must be stored directly inside the asset library");
  record.path=canonical_file.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned();
- let mut index=read_index(root)?;index.insert(record.key.clone(),record.clone());write_index(root,&index)?;Ok(record)
+ let mut index=read_index(root)?;index.insert(record.key.clone(),record.clone());
+ // Keep the low-cost device library bounded like Python, but never evict canonical cast assets.
+ if index.len()>MAX_ASSETS{
+  let mut candidates=index.values().filter(|r|r.key!=record.key&&!CANONICAL_CHARACTERS.contains(&r.style_key.as_str()))
+   .cloned().collect::<Vec<_>>();
+  candidates.sort_by(|a,b|a.last_used_at.cmp(&b.last_used_at).then_with(||a.created_at.cmp(&b.created_at)));
+  let remove_count=index.len()-MAX_ASSETS;
+  for old in candidates.into_iter().take(remove_count){
+   index.remove(&old.key);
+   if !old.path.is_empty(){let p=root.join(&old.path);if p.parent()==Some(root)&&p.is_file(){let _=fs::remove_file(p);}}
+  }
+ }
+ write_index(root,&index)?;Ok(record)
 }
 pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());
@@ -118,6 +132,8 @@ pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->
 }
 #[cfg(test)]mod tests{use super::*;
  #[test]fn keys_are_stable_and_dimension_sensitive(){assert_eq!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",512,512,0,""));assert_ne!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",768,512,0,""));}
+ #[test]fn full_key_separates_mode_and_style(){let a=asset_key_full("cat","prompt",512,512,0,"","hybrid");let b=asset_key_full("cat","prompt",512,512,0,"","character");let c=asset_key_full("cat","prompt",512,512,0,"","longform");assert_ne!(a,b);assert_ne!(a,c);assert_ne!(b,c);}
+ #[test]fn asset_path_rejects_invalid_keys(){let root=std::env::temp_dir().join(format!("purffle-assets-path-{}",std::process::id()));let _=fs::remove_dir_all(&root);fs::create_dir_all(&root).unwrap();assert!(asset_path(&root,"../../etc/passwd").unwrap().is_none());assert!(asset_path(&root,"ABCDEF0123456789ABCDEF01").unwrap().is_none());let _=fs::remove_dir_all(root);}
  #[test]fn character_key_matches_python_asset_library(){assert_eq!(asset_key("Purffle hooded narrator","REUSABLE CHARACTER: purffle_narrator",1080,1920,0,"purffle_narrator"),"0a2d78ae144d9888d59a268b");}
  #[test]fn character_collection_writes_native_svg_artwork(){
   let root=std::env::temp_dir().join(format!("purffle-assets-native-{}",std::process::id()));
