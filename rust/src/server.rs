@@ -333,7 +333,7 @@ async fn refresh_all(State(state):State<AppState>)->Json<Value>{
    object.insert("retention_updated".into(),json!(retention));object.insert("errors".into(),json!(errors));
   }
   growth["metrics"]=metrics;
-  let _=history.set_meta("growth_report",&Some(growth.to_string()));
+  let growth_text=growth.to_string();let _=history.set_meta("growth_report",Some(&growth_text));
   let _=history.set_meta("growth_report_updated_at",Some(&timestamp));
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
   jobs.update(id,"running",82,"building_creator_report","Building the creator report from refreshed analytics and local history");
