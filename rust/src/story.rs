@@ -212,15 +212,15 @@ impl ScriptDocument {
         self.description=clean_description_text(&self.description);
         self.category=self.category.to_ascii_lowercase();
         if !["education","science","entertainment","people","howto","news","gaming","autos","sports","travel","comedy","film","music","pets"].contains(&self.category.as_str()){self.category="education".into();}
-        let mut cast=Vec::new();let mut cast_seen=std::collections::HashSet::new();
+        let mut cast=Vec::new();
         for name in self.cast.drain(..){
             let name=strip_emoji_text(&name).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'{'|'}'|'['|']')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
-            let name=name.chars().take(24).collect::<String>();
-            if !name.is_empty()&&cast_seen.insert(name.to_lowercase()){cast.push(name);}
+            let name=truncate_words_compat(&name,24);
+            if !name.is_empty(){cast.push(name);}
         }
         let defaults:Vec<&str>=match self.style.as_str(){"dialogue"=>vec!["Alex","Sam"],"chat"=>vec!["Unknown","Me"],"reddit"=>vec!["r/stories","u/throwaway"],"fantasy"=>vec!["Mira","Kael"],_=>Vec::new()};
         if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"|"reddit"){
-            if self.style=="fantasy"{cast.truncate(6);}
+            if self.style=="fantasy"{let mut unique=std::collections::HashSet::new();cast.retain(|name|unique.insert(name.clone()));cast.truncate(6);}
             else{
                 cast.truncate(2);
                 while cast.len()<2{cast.push(defaults.get(cast.len()).copied().unwrap_or("Character").into());}
@@ -313,9 +313,9 @@ impl ScriptDocument {
             let clean=strip_emoji_text(&tag).chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
                 .to_string();
             let clean=truncate_words_compat(&clean,60);
-            let cost=clean.len()+if clean.contains(' '){3}else{1};
+            let cost=clean.chars().count()+if clean.contains(' '){3}else{1};
             if !clean.is_empty()&&seen.insert(clean.to_lowercase())&&tag_total+cost<=450{
-                tag_total+=cost;tags.push(clean.chars().take(60).collect());
+                tag_total+=cost;tags.push(clean);
             }
         }
         self.tags=tags;
