@@ -278,7 +278,7 @@ pub async fn build_clip_overlay_assets(
  let ass_path=asset_dir.join("captions.ass");
  let font_size=std::env::var("CAPTION_FONTSIZE").ok().and_then(|v|v.parse::<u32>().ok()).filter(|v|*v>0)
   .unwrap_or(match clip_style{"manga"=>68,"hype"=>64,"cinematic"=>58,_=>64}).clamp(20,120);
- let max_words=std::env::var("CAPTION_MAX_WORDS").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(4).clamp(1,6);
+ let max_words=std::env::var("CAPTION_MAX_WORDS").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(4).clamp(1,12);
  let uppercase=std::env::var("CAPTION_UPPERCASE").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true);
  let font=if clip_style=="manga"{"DejaVu Sans"}else{"Arial"};
  let alignment=std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into());
@@ -343,7 +343,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   request.caption_fontsize.max(18),
   if request.caption_style=="manga"{6}else{4},
   if request.caption_style=="manga"{5}else{2});
- let max_words=request.caption_max_words.clamp(1,6);
+ let max_words=request.caption_max_words.clamp(1,12);
  let mut groups=Vec::<Vec<&crate::timing::Word>>::new();
  let mut current=Vec::new();
  for word in request.caption_words.iter().filter(|w|w.end>w.start&&!w.text.trim().is_empty()&&w.start<total){
