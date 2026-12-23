@@ -167,9 +167,6 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
   let text=segments.iter().filter(|s|s.end>=*start&&s.start<=end).map(|s|s.text.as_str()).collect::<Vec<_>>().join(" ");
   json!({"index":i,"start":(start*100.0).round()/100.0,"transcript":text.chars().take(700).collect::<String>()})
  }).collect::<Vec<_>>();
- if let Some(vision)=vision_storyboard_starts(config,source,work,duration,clip_len,min_seconds,max_seconds,count,&sentence_spans,brief,token).await?{
-  if !vision.is_empty(){return Ok(Some(vision));}
- }
  let provider=match providers::resolve_provider(config){Ok(p)=>p,Err(_)=>return Ok(None)};
  let client=ProviderClient::new(config.http_timeout(),8)?;
  let system="You select the strongest short-form video excerpts from timestamped transcripts. Choose moments with a clear hook, self-contained context, useful information or payoff, and a satisfying ending. Avoid intros, repeated points, incomplete sentences, and context-dependent fragments. Do not invent transcript content. Return ONLY JSON: {\"selected\":[{\"index\":0,\"score\":0-100}]} sorted strongest first.";
