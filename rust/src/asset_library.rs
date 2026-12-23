@@ -163,6 +163,13 @@ pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->
   }
   let _=fs::remove_dir_all(root);
  }
+ #[test]fn asset_get_updates_python_lru_usage_metadata(){
+  let root=std::env::temp_dir().join(format!("purffle-assets-touch-{}",std::process::id()));let _=fs::remove_dir_all(&root);fs::create_dir_all(&root).unwrap();
+  fs::write(root.join("asset.png"),b"png").unwrap();
+  register(&root,AssetRecord{key:"asset-key".into(),query:"brain".into(),prompt:"brain diagram".into(),width:512,height:512,variation:0,path:"asset.png".into(),created_at:"2026-01-01T00:00:00Z".into(),character:String::new(),style_key:"style".into(),visual_type:"diagram".into(),uses:2,last_used_at:String::new(),metadata:BTreeMap::new()}).unwrap();
+  let row=get(&root,"asset-key").unwrap().unwrap();assert_eq!(row.uses,3);assert!(!row.last_used_at.is_empty());
+  let _=fs::remove_dir_all(root);
+ }
  #[test]fn python_asset_index_records_deserialize(){let raw=r#"{"abc":{"id":"abc","file":"abc.png","query":"brain","prompt":"diagram","visual_type":"diagram","character":"symbol","style_key":"hybrid","width":1080,"height":1920,"created_at":"2026-01-01T00:00:00+00:00","uses":2,"last_used_at":"2026-01-02T00:00:00+00:00"}} "#;
   let parsed: BTreeMap<String,AssetRecord>=serde_json::from_str(raw.trim()).unwrap();let row=&parsed["abc"];assert_eq!(row.key,"abc");assert_eq!(row.path,"abc.png");assert_eq!(row.uses,2);assert_eq!(row.variation,0);
  }
