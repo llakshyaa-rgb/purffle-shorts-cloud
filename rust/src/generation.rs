@@ -426,18 +426,28 @@ impl GenerationEngine {
             let mut used_media_in_job=std::collections::HashSet::<String>::new();
             for(index,scene)in script.scenes.iter().enumerate(){
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
-                let prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
-                if prompt.trim().is_empty(){continue;}
+                let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
+                if base_prompt.trim().is_empty(){continue;}
+                let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
+                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
+                let duration=scene.duration.unwrap_or(4.0).max(0.1);
+                let max_shot=self.config.number("MAX_SHOT_SECONDS").unwrap_or(3.5).clamp(2.0,12.0);
+                let min_shot=self.config.number("MIN_SHOT_SECONDS").unwrap_or(1.6).clamp(0.8,4.0);
+                let parts=if script.style.eq_ignore_ascii_case("chat"){1}else{((duration/max_shot).ceil() as usize).min((duration/min_shot).floor() as usize).clamp(1,6)};
+                let first_prompt=if !character_film&&parts>1{
+                    let angle="wide establishing composition showing the real setting and scale";
+                    format!("{base_prompt}\n\nSHOT VARIATION: {angle}. This is the first distinct cut within the narrated scene, not a duplicate frame. Preserve the exact narrated subject, event, period and factual details, but establish the real setting and scale. Avoid generic symbolic wallpaper unless that exact subject is required by the narration. No text, labels or watermark.")
+                }else{base_prompt.to_owned()};
+                let prompt=first_prompt.as_str();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
-                let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 let local_first=matches!(visual_mode,"illustration"|"diagram");
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 let upper_prompt=prompt.to_ascii_uppercase();
-                let is_character_scene=script.style.eq_ignore_ascii_case("fantasy")||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
+                let is_character_scene=character_film||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
                     &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))
@@ -458,7 +468,6 @@ impl GenerationEngine {
                     }
                     if sheet_path.is_file(){reference_image=Some(sheet_path);}
                 }
-                let character_film=script.style.eq_ignore_ascii_case("fantasy")||prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let mut scene_sources=visual_sources.to_vec();
                 if character_film{
                     scene_sources.retain(|v|["openai","openai-images","ai","dalle","gpt-image","pollinations","cloudflare"].contains(&v.to_ascii_lowercase().as_str()));
