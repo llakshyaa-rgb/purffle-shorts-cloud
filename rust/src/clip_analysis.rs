@@ -430,9 +430,9 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
    }
   }
   if has_face{face_frames+=1;}if has_eye{eye_frames+=1;}if animation{animation_frames+=1;}if ocr{ocr_frames+=1;}
-  frame_signals.push(json!({"time":index as f64*interval,"face":has_face,"eye":has_eye,"animation":animation,"ocr":ocr}));
+  frame_signals.push(json!({"time":index as f64*interval,"face":has_face,"eye":has_eye,"animation":animation,"ocr":ocr,
+   "center_x":face_centre.map(|v|v.0),"center_y":face_centre.map(|v|v.1)}));
  }
- let n=features.len().max(1) as f64;
  for feature in features.iter_mut(){
   let index=(feature.time/interval).round().max(0.0) as usize;
   if let Some(signal)=frame_signals.get(index){
@@ -442,9 +442,23 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
    feature.ocr_signal=if signal["ocr"].as_bool()==Some(true){1.0}else{0.0};
   }
  }
- result=json!({"face_frames":face_frames,"eye_frames":eye_frames,"face_tracks":if face_tracks>=2{1}else{0},
+ let mut face_track_spans=Vec::<Value>::new();
+ let mut active_span:Option<(f64,f64,Vec<Value>)>=None;
+ for signal in &frame_signals{
+  let time=signal["time"].as_f64().unwrap_or(0.0);
+  if signal["face"].as_bool()==Some(true){
+   let point=json!({"time":time,"x":signal["center_x"],"y":signal["center_y"]});
+   if let Some((_,end,points))=active_span.as_mut(){*end=time+interval;points.push(point);}
+   else{active_span=Some((time,time+interval,vec![point]));}
+  }else if let Some((start,end,points))=active_span.take(){
+   face_track_spans.push(json!({"start":start,"end":end,"samples":points}));
+  }
+ }
+ if let Some((start,end,points))=active_span.take(){face_track_spans.push(json!({"start":start,"end":end,"samples":points}));}
+ let face_track_count=face_track_spans.len();
+ result=json!({"face_frames":face_frames,"eye_frames":eye_frames,"face_tracks":face_track_count.max(if face_tracks>=2{1}else{0}),
   "ocr_frames":ocr_frames,"texts":texts,"animation_like_frames":animation_frames,
-  "face_track_spans":[],"frame_signals":frame_signals});
+  "face_track_spans":face_track_spans,"frame_signals":frame_signals});
 
  Ok(result)
 }
