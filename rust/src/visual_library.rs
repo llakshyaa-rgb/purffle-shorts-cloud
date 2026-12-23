@@ -124,3 +124,14 @@ pub fn make_visual(spec:&VisualSpec)->String{
 #[cfg(test)]mod tests{use super::*;#[test]fn picks_diagrams_for_mechanisms(){assert_eq!(visual_type("gravity mechanism",""),"diagram");}#[test]fn detects_python_visual_library_scene_types(){assert_eq!(visual_type("How the water cycle works",""),"diagram");assert_eq!(subject_kind("A wardrobe door opens in a haunted bedroom"),"wardrobe");assert_eq!(subject_kind("The planet orbiting a star"),"planet");assert_eq!(diagram_kind("neuron signal pathway").0,"SIGNAL PATHWAY");}#[test]fn character_archetypes_are_recognized(){assert_eq!(character_kind("A hooded narrator"),"hooded_narrator");assert_eq!(character_kind("A detective investigates"),"detective");assert_eq!(character_kind("A mysterious ghost"),"mysterious_figure");assert_eq!(character_kind("A person"),"human_silhouette");assert_eq!(character_kind("Purffle mascot"),"hooded_narrator");}
  #[test]fn story_prompts_are_not_misclassified_as_diagrams(){assert_eq!(visual_type("A haunted room and a mysterious door","how the ghost appeared"),"illustration");assert_eq!(visual_type("How the water cycle works",""),"diagram");}
  #[test]fn subject_library_covers_more_python_archetypes(){assert_eq!(subject_kind("a satellite above a volcano"),"satellite");assert_eq!(subject_kind("a microscope in a laboratory"),"lab");assert_eq!(subject_kind("a wolf in a forest"),"forest");}#[test]fn svg_escapes_user_text(){let s=make_visual(&VisualSpec{query:"A < B".into(),prompt:String::new(),style:String::new(),mode:String::new(),style_key:String::new(),variation:0,width:512,height:512,seed:1});assert!(s.contains("A &lt; B"));}}
+
+#[cfg(test)]mod native_subject_art_tests{
+ use super::*;
+ #[test]fn common_subjects_render_nontrivial_native_art(){
+  for (query,kind) in [("a burning fire","fire"),("ocean waves","ocean"),("forest trees","forest"),("a city skyline","city"),("a phone message","phone"),("a key and lock","key")]{
+   let svg=make_visual(&VisualSpec{query:query.into(),prompt:String::new(),style:String::new(),mode:String::new(),style_key:String::new(),variation:0,width:720,height:1280,seed:7});
+   assert!(svg.contains("<svg"));
+   assert!(svg.len()>1200,"{kind} artwork fell back to a trivial placeholder");
+  }
+ }
+}
