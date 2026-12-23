@@ -376,6 +376,7 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
    .args(["-frames:v","1","-vf","scale=160:90:flags=area,format=rgb24","-f","rawvideo","-"])
    .output().await;
   let(mut has_face,mut has_eye,mut animation,mut ocr)=(false,false,false,false);
+  let mut face_centre:Option<(f64,f64)>=None;
   if let Ok(decoded)=decoded{
    let pixels=&decoded.stdout;let w=160usize;let h=90usize;let count=w*h;
    if decoded.status.success()&&pixels.len()>=count*3{
@@ -402,6 +403,7 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
     }
     if let Some((x0,x1,y0,y1,_))=largest{
      has_face=true;let cx=(x0+x1) as f64/(2.0*w as f64);let cy=(y0+y1) as f64/(2.0*h as f64);
+     face_centre=Some((cx,cy));
      if previous_face.is_some_and(|(px,py)|((px-cx).powi(2)+(py-cy).powi(2)).sqrt()<0.25){face_tracks+=1;}
      previous_face=Some((cx,cy));
      let mut dark=0usize;
