@@ -769,6 +769,7 @@ impl GenerationEngine {
         tokio::fs::create_dir_all(&root).await?;
         let root=tokio::fs::canonicalize(&root).await.context("could not resolve local asset library directory")?;
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
+        let (width,height)=(width.max(360).min(4096),height.max(640).min(4096));
         let query=if query.trim().is_empty(){prompt}else{query};
         let is_character=mode.eq_ignore_ascii_case("character");
         let render_mode=if is_character{"character"}else if mode=="diagram"{"diagram"}else{"illustration"};
