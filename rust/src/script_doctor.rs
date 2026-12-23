@@ -39,7 +39,15 @@ fn opens_with_python_greeting(value:&str)->bool{
  false
 }
 fn sentence_parts(value:&str)->Vec<&str>{
- value.split(|c|matches!(c,'.'|'!'|'?'|'。'|'！'|'？')).map(str::trim).filter(|v|!v.is_empty()).collect()
+ let chars=value.char_indices().collect::<Vec<_>>();let mut out=Vec::new();let mut start=0usize;
+ for (i,(index,ch)) in chars.iter().enumerate(){
+  if matches!(ch,'.'|'!'|'?'|'。'|'！'|'？')&&chars.get(i+1).is_some_and(|(_,next)|next.is_whitespace()){
+   let end=*index+ch.len_utf8();let part=value[start..end].trim();if !part.is_empty(){out.push(part);}
+   let mut next=i+1;while next<chars.len()&&chars[next].1.is_whitespace(){next+=1;}
+   start=chars.get(next).map(|(offset,_)|*offset).unwrap_or(value.len());
+  }
+ }
+ let tail=value[start..].trim();if !tail.is_empty(){out.push(tail);}out
 }
 fn spoken_count(value:&str,language:&str)->usize{
  let language=language.split('-').next().unwrap_or("en");
@@ -148,7 +156,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  let first=&script.scenes[0].narration;
  let opening_sentence=sentence_parts(first).first().copied().unwrap_or(first.as_str());
  let hook_words=spoken_count(opening_sentence,&script.language);
- if !matches!(script.style.as_str(),"chat"|"dialogue"|"fantasy")&&hook_words>16{
+ if script.style!="reddit"&&!matches!(script.style.as_str(),"chat"|"dialogue"|"fantasy")&&hook_words>16{
   out.push(format!("The opening scene has {hook_words} words; consider tightening the first spoken sentence."));
  }
  if language=="en"&&opens_with_python_greeting(first){
@@ -173,6 +181,12 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  }
  if expected>0&&total.abs_diff(expected)>expected/4{
   out.push(format!("About {total} spoken words for a {target_seconds}-second video; roughly {expected} is a useful pacing estimate, not a hard limit."));
+ }
+ if script.scenes.len()>=4{
+  let short_scenes=script.scenes.iter().filter(|scene|scene.narration.split_whitespace().count()<=2).count();
+  if short_scenes>=3.max(script.scenes.len()/2){
+   out.push("Too many scenes are only a couple of words; combine beats that do not need their own visual cut.".into());
+  }
  }
  if script.scenes.len()>1{
   let queries=script.scenes.iter().map(|s|s.search_query.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>();
@@ -258,6 +272,15 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
   let checks=lint(&script,40);
   assert!(checks.iter().any(|v|v.contains("word-echo")));
   assert!(checks.iter().any(|v|v.contains("word sentence")));
+ }
+ #[test]fn sentence_splitting_requires_python_whitespace_boundary(){
+  assert_eq!(sentence_parts("Hello.World again"),vec!["Hello.World again"]);
+  assert_eq!(sentence_parts("Hello. World again"),vec!["Hello.","World again"]);
+ }
+ #[test]fn reddit_card_style_is_exempt_from_short_hook_warning(){
+  let mut script=ScriptDocument::default();script.style="reddit".into();script.language="en".into();
+  script.scenes=vec![crate::story::Scene{narration:"This is a deliberately very long opening sentence with more than sixteen words to introduce the Reddit post.".into(),search_query:"reddit post".into(),visual_prompt:"A person reading a dramatic post on a phone at night".into(),..Default::default()}];
+  assert!(!lint(&script,40).iter().any(|v|v.contains("tightening the first spoken sentence")));
  }
  #[test]fn cjk_script_lint_uses_python_character_word_heuristic(){
   let mut script=ScriptDocument::default();script.language="ja".into();script.style="facts".into();
