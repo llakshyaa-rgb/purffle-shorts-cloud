@@ -60,6 +60,7 @@ fn arg_publish_times(args:&Value)->Value{
 fn normalize_make_next(args:&Value)->Value{
  let mut body=args.clone();
  let Some(object)=body.as_object_mut() else{return json!({});};
+ if !object.get("upload").and_then(Value::as_bool).unwrap_or(false){object.insert("upload".into(),json!(false));}
  if !object.contains_key("duration"){
   if let Some(duration)=args.get("duration_seconds"){object.insert("duration".into(),duration.clone());}
  }
@@ -94,6 +95,10 @@ mod tests{
  #[test]fn niche_lists_survive_cli_and_mcp_argument_shapes(){
   assert_eq!(arg_niches(&json!({"niches":["science","history"]})),vec![json!("science"),json!("history")]);
   assert_eq!(arg_niches(&json!({"niche":"science"})),vec![json!("science")]);
+ }
+ #[test]fn mcp_generation_defaults_to_no_publishing(){
+  assert_eq!(normalize_make_next(&json!({"topic":"test"}))["upload"],false);
+  assert_eq!(normalize_make_next(&json!({"topic":"test","upload":true}))["upload"],true);
  }
  #[test]fn make_next_preserves_cli_generation_overrides(){
   let body=normalize_make_next(&json!({"topic":"test","duration":42,"niches":["science"],"upload":false,"publish_times":"09:30,18:45"}));
@@ -167,12 +172,12 @@ async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
 
 async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Result<Value>{
  let (method,path,body)=match name{
-  "make_short"=>("POST","/api/make".to_owned(),json!({"topic":args["topic"],"source":args["source"],"niches":arg_niches(&args),"privacy":args["privacy"],"publish_to":args["publish_to"],"publish_times":arg_publish_times(&args),"style":args["style"],"language":args["language"],"duration":arg_duration(&args),"aspect":args["aspect"],"script":args["script"],"music":args["music"],"grade":args["grade"],"url":args["url"],"from_file":args["from_file"],"creative_brief":args["creative_brief"],"offline_demo":args["offline_demo"].as_bool().unwrap_or(args["demo"].as_bool().unwrap_or(false)),"no_review":args["no_review"],"upload":args["upload"],"also_languages":args["also_languages"],"no_emoji":args["no_emoji"].as_bool().unwrap_or(args["emoji"].as_bool().is_some_and(|v|!v)),"tts":args["tts"],"voice":args["voice"],"voice_b":args["voice_b"],"caption_style":args["caption_style"],"caption_position":args["caption_position"],"caption_font":args["caption_font"],"caption_fontsize":args["caption_fontsize"],"caption_max_words":args["caption_max_words"],"caption_uppercase":args["caption_uppercase"],"caption_emphasis":args["caption_emphasis"],"end_cta":args["end_cta"],"transition":args["transition"],"resolution":args["resolution"],"fps":args["fps"],"sound_effects":args["sound_effects"],"clip_jump_cuts":args["clip_jump_cuts"],"clip_zoom":args["clip_zoom"],
+  "make_short"=>("POST","/api/make".to_owned(),json!({"topic":args["topic"],"source":args["source"],"niches":arg_niches(&args),"privacy":args["privacy"],"publish_to":args["publish_to"],"publish_times":arg_publish_times(&args),"style":args["style"],"language":args["language"],"duration":arg_duration(&args),"aspect":args["aspect"],"script":args["script"],"music":args["music"],"grade":args["grade"],"url":args["url"],"from_file":args["from_file"],"creative_brief":args["creative_brief"],"offline_demo":args["offline_demo"].as_bool().unwrap_or(args["demo"].as_bool().unwrap_or(false)),"no_review":args["no_review"],"upload":args["upload"].as_bool().unwrap_or(false),"also_languages":args["also_languages"],"no_emoji":args["no_emoji"].as_bool().unwrap_or(args["emoji"].as_bool().is_some_and(|v|!v)),"tts":args["tts"],"voice":args["voice"],"voice_b":args["voice_b"],"caption_style":args["caption_style"],"caption_position":args["caption_position"],"caption_font":args["caption_font"],"caption_fontsize":args["caption_fontsize"],"caption_max_words":args["caption_max_words"],"caption_uppercase":args["caption_uppercase"],"caption_emphasis":args["caption_emphasis"],"end_cta":args["end_cta"],"transition":args["transition"],"resolution":args["resolution"],"fps":args["fps"],"sound_effects":args["sound_effects"],"clip_jump_cuts":args["clip_jump_cuts"],"clip_zoom":args["clip_zoom"],
    "ken_burns":args["ken_burns"],"progress_bar":args["progress_bar"],"hook_overlay":args["hook_overlay"],"watermark":args["watermark"],
    "background_video":args["background_video"],"background_layout":args["background_layout"],"music_volume":args["music_volume"],
    "voice_volume":args["voice_volume"],"sfx_volume":args["sfx_volume"],"crf":args["crf"],"provider":args["provider"],"model":args["model"],"visual_sources":args["visual_sources"],"encoder":args["encoder"]})),
   "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"],"url":args["url"],"from_file":args["from_file"],"creative_brief":args["creative_brief"]})),
-  "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"].as_bool().unwrap_or(!args["no_jump_cuts"].as_bool().unwrap_or(false)),"zoom":args["zoom"].as_bool().unwrap_or(!args["no_zoom"].as_bool().unwrap_or(false)),"min_seconds":args["min_seconds"],"max_seconds":args["max_seconds"],"upload":args["upload"]})),
+  "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"].as_bool().unwrap_or(!args["no_jump_cuts"].as_bool().unwrap_or(false)),"zoom":args["zoom"].as_bool().unwrap_or(!args["no_zoom"].as_bool().unwrap_or(false)),"min_seconds":args["min_seconds"],"max_seconds":args["max_seconds"],"upload":args["upload"].as_bool().unwrap_or(false)})),
   "plan_ideas"=>("POST","/api/plan".to_owned(),json!({"count":args["count"],"niches":arg_niches(&args)})),
   "list_videos"|"history"=>("GET","/api/videos".to_owned(),Value::Null),
   "stats"=>("POST","/api/growth/refresh".to_owned(),json!({})),
