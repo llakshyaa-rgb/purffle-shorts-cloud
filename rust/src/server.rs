@@ -248,7 +248,8 @@ async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(Statu
  let timestamp=chrono::Utc::now().to_rfc3339();
  if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!(retention_errors));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
  report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
- if let Some(metric_errors)=report["metrics"]["errors"].as_array(){if let Some(errors)=report["errors"].as_array_mut(){errors.extend(metric_errors.iter().cloned());}}
+ let metric_errors=report["metrics"]["errors"].as_array().cloned().unwrap_or_default();
+ if let Some(errors)=report["errors"].as_array_mut(){errors.extend(metric_errors);}
  let report_text=report.to_string();let _=state.history.set_meta("growth_report",Some(&report_text));
  let _=state.history.set_meta("growth_report_updated_at",Some(&timestamp));
  Ok(Json(report))
@@ -264,9 +265,12 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
   let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
   jobs.update(id,"running",15,"syncing","Refreshing live YouTube video statistics");
   let stats=youtube::sync_stats(&config,&history).await;
-  let retention_result=if stats.is_ok(){youtube::sync_retention_detailed(&config,&history).await.ok()}else{None};
-  let retention=retention_result.as_ref().map(|(count,_)|*count).unwrap_or(0);
-  let retention_errors=retention_result.map(|(_,errors)|errors).unwrap_or_default();
+  let (retention,retention_errors)=if stats.is_ok(){
+   match youtube::sync_retention_detailed(&config,&history).await{
+    Ok((count,errors))=>(count,errors),
+    Err(error)=>(0,vec![format!("Retention analytics refresh failed: {error:#}")])
+   }
+  }else{(0,Vec::new())};
   let report=crate::learning::refresh(&history,config.string("TIMEZONE").unwrap_or(""));
   let updated=chrono::Utc::now().to_rfc3339();
   let _=history.set_meta("learning_report_updated_at",Some(&updated));
