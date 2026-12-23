@@ -159,9 +159,6 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  if script.style=="dialogue"&&script.scenes.windows(2).any(|pair|pair[0].speaker==pair[1].speaker){
   out.push("Dialogue scenes do not alternate speakers consistently; check the conversation turn-taking.".into());
  }
- if script.style=="fantasy"&&script.scenes.iter().any(|s|!s.narration.trim().is_empty()){
-  out.push("Character Film contains narration; convert it to visible character dialogue or a silent visual beat.".into());
- }
  if script.style=="reddit"&&script.scenes.first().is_some_and(|s|s.narration.split_whitespace().count()>16){
   out.push("The Reddit-style opening post title exceeds 16 words; shorten the first scene.".into());
  }
@@ -223,6 +220,11 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 #[cfg(test)]mod tests{
  use super::*;
  #[test]fn rubric_uses_python_weighted_six_dimension_score(){let value=json!({"hook":10.0,"curiosity":10.0,"pacing":10.0,"specificity":10.0,"payoff":10.0,"accuracy":10.0});assert_eq!(rubric_score(&value),Some(100));}
+ #[test]fn character_film_dialogue_lines_are_not_misreported_as_voiceover(){
+  let mut script=ScriptDocument::default();script.style="fantasy".into();script.language="en".into();
+  script.scenes=vec![crate::story::Scene{narration:"Mira says, We have to leave now.".into(),speaker:"A".into(),search_query:"Mira leaves castle".into(),visual_prompt:"Mira speaks urgently beside the castle gate at dusk".into(),..Default::default()}];
+  assert!(!lint(&script,40).iter().any(|v|v.contains("contains narration")));
+ }
  #[test]fn parity_lint_flags_unexplained_fiction_barrier_and_word_echo(){
   let mut script=ScriptDocument::default();script.style="story".into();script.language="en".into();script.title="The hidden kitten".into();
   script.scenes=vec![
