@@ -163,15 +163,15 @@ pub fn read(history:&History)->Value{
  let manual=history.get_meta(NOTES_KEY).ok().flatten().unwrap_or_default();
  let mut evidence=report.get("notes").and_then(Value::as_str).unwrap_or("").to_owned();
  if let Some(insights)=report.get("prompt_insights").and_then(Value::as_str).filter(|v|!v.is_empty()){
-  evidence.push_str("\n\n");evidence.push_str(insights);
+  if !evidence.contains(insights){evidence.push_str("\n\n");evidence.push_str(insights);}
  }
  if let Some(styles)=report.get("styles").and_then(Value::as_array){
   let rows=styles.iter().filter_map(|v|Some(format!("{}: {} mature videos, median {} views",v["style"].as_str()?,v["videos"].as_u64().unwrap_or(0),v["median_views"].as_f64().unwrap_or(0.0).round() as u64))).collect::<Vec<_>>();
-  if !rows.is_empty(){evidence.push_str("\nFormat evidence: ");evidence.push_str(&rows.join("; "));}
+  if !rows.is_empty()&&!evidence.contains("Format signal (median views"){evidence.push_str("\nFormat evidence: ");evidence.push_str(&rows.join("; "));}
  }
  if let Some(topics)=report.get("topics").and_then(Value::as_array){
   let rows=topics.iter().filter_map(|v|Some(format!("{} ({} videos, median {} views)",v["topic"].as_str()?,v["videos"].as_u64().unwrap_or(0),v["median_views"].as_f64().unwrap_or(0.0).round() as u64))).collect::<Vec<_>>();
-  if !rows.is_empty(){evidence.push_str("\nRepeated topic evidence: ");evidence.push_str(&rows.join("; "));}
+  if !rows.is_empty()&&!evidence.contains("Repeated-topic signal:"){evidence.push_str("\nRepeated topic evidence: ");evidence.push_str(&rows.join("; "));}
  }
  for (label,key) in [("Higher performers","higher_performers"),("Lower performers","lower_performers")]{
   if let Some(items)=report.get(key).and_then(Value::as_array){
