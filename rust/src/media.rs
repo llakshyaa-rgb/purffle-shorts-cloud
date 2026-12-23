@@ -79,7 +79,7 @@ fn commons_query_expansions(query:&str)->Vec<String>{
  let mut seen=std::collections::HashSet::new();
  std::iter::once(query.trim().to_owned()).chain(out).filter(|v|!v.is_empty()&&seen.insert(v.to_ascii_lowercase())).collect()
 }
-fn director_search_query(prompt:&str)->String{
+pub(crate) fn director_search_query(prompt:&str)->String{
  let mut p=prompt.trim().to_owned();if p.is_empty(){return String::new();}
  let labels=["DIAGRAM / EXPLANATORY GRAPHIC:","ORIGINAL DRAWN ILLUSTRATION:","SYMBOLIC VISUAL METAPHOR:",
   "REAL-WORLD DOCUMENTARY FOOTAGE:","REALISTIC EDITORIAL PHOTOGRAPH:","FANTASY CINEMATIC FOOTAGE:","GAMEPLAY NATIVE FOOTAGE:"];
