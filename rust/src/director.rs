@@ -234,6 +234,9 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
         };
         let prompt=if i==0&&mode!="gradient"{format!("OPENING HOOK FRAME: begin immediately on the clearest surprising relevant detail or action already in progress; no fade-in. {prompt}. {hint}")}else{format!("{prompt}. {hint}")};
         let prompt=if style=="fantasy"{format!("{prompt}. {fantasy_rules}")}else{prompt};
+        // Python's deterministic director fallback injects the selected format grammar
+        // into the actual image prompt; metadata alone is not consumed by image providers.
+        let prompt=format!("{prompt}. FORMAT-SPECIFIC VISUAL GRAMMAR: {grammar}");
         let framing=if (i==0&&mode!="gradient")||has(&text,&["detail","eye","hand","key","clue"]){"close_up"}else if i==0{"wide"}else{"medium"};
         let angle=if has(&text,&["tower","king","power","towering"]){"low"}else if has(&text,&["small","below","overhead","map"]){"high"}else{"eye_level"};
         let lens=if i==0||has(&text,&["detail","texture","tiny","micro"]){"macro_100mm"}else if i==0{"wide_24mm"}else{"natural_50mm"};
