@@ -116,3 +116,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Kokoro/Coqui and faster-whisper remain explicit optional Python model-runtime dependencies; the native whisper.cpp adapter is attempted first. These have not been represented as complete native model ports.
 
 - System Doctor and TTS status now treat Edge synthesis/voice listing as native Rust and no longer require Python `edge_tts`.
+
+- Ported newer `main` changes: distinct shot-level visual composition prompts, separate 4K export quality selector, persistent Auto Creator publishing visibility, unified asynchronous analytics/creator-report refresh, and clip selector fix. Rust already had multimodal storyboard clip selection and native upload-progress callbacks.
