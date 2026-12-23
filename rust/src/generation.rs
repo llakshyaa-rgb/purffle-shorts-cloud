@@ -689,8 +689,12 @@ impl GenerationEngine {
         let character=if is_character{style_key}else{""};
         let key=crate::asset_library::asset_key(query,prompt,width,height,scene as u32,character);
         if let Some(existing)=crate::asset_library::get(&root,&key)?{
-            return Ok(VisualAsset{scene,part:0,model:format!("local:{render_mode}"),path:existing.path,cached:true,
-                is_image:true,media_key:key,prompt:prompt.to_owned(),credit:String::new()});
+            if Path::new(&existing.path).extension().and_then(|v|v.to_str())==Some("png"){
+                return Ok(VisualAsset{scene,part:0,model:format!("local:{render_mode}"),path:existing.path,cached:true,
+                    is_image:true,media_key:key,prompt:prompt.to_owned(),credit:String::new()});
+            }
+            // The Studio character gallery may have registered the same identity as SVG.
+            // Re-rasterize it below so the production renderer always receives a PNG.
         }
         let spec=crate::visual_library::VisualSpec{query:query.to_owned(),prompt:prompt.to_owned(),
             style:mode.to_owned(),mode:render_mode.to_owned(),style_key:style_key.to_owned(),
