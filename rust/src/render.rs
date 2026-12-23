@@ -779,7 +779,7 @@ mod native_clip_ass_tests{
   ];
   let events=ass_caption_events(&words,4,true,1080,1160);
   assert!(events.contains(r"{\\kf30}HELLO"));
-  assert!(events.contains(r"\\{WORLD\\}"));
+  assert!(events.contains(r"\{WORLD\}"));
   assert!(events.contains("0:00:00.10"));
   assert!(events.contains("0:00:00.80"));
  }
