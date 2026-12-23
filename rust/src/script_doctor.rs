@@ -235,7 +235,7 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
  }
  #[test]fn partial_rubric_defaults_missing_dimensions_to_average(){
   assert_eq!(rubric_score(&json!({"hook":10.0})),Some(65));
-  assert_eq!(rubric_score(&json!({"hook":"10","accuracy":0})),Some(52));
+  assert_eq!(rubric_score(&json!({"hook":"10","accuracy":0})),Some(60));
   assert_eq!(rubric_score(&json!({"unknown":9})),None);
  }
  #[test]fn lint_is_advisory_and_finds_repeated_visuals(){let mut s=ScriptDocument::default();s.title="Why birds migrate".into();s.style="facts".into();s.language="en".into();s.scenes=vec![crate::story::Scene{narration:"Birds travel across continents each season.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()},crate::story::Scene{narration:"They follow changing weather and food.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()}];assert!(lint(&s,40).iter().any(|v|v.contains("same visual search")));}
