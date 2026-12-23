@@ -1986,7 +1986,9 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
       if hashtags.len()>=6{break;}if seen_hashtags.insert(tag.to_owned()){hashtags.push(tag.to_owned());}
      }
      let description=if hashtags.is_empty(){description_base}else{format!("{description_base}\n\n{}",hashtags.join(" "))};
-     let clip_score=planned["score"].as_i64().map(|v|v.clamp(0,100) as f64).unwrap_or_else(||native_context.iter().filter_map(|v|v.get("score").and_then(Value::as_f64)).fold(0.0_f64,f64::max));
+     // Native pixel heuristics belong in clip_ideas.json; do not promote them
+     // into the video's AI/script score when no LLM retention score exists.
+     let clip_score=planned["score"].as_i64().map(|v|v.clamp(0,100) as f64);
      let clip_reason=planned["reason"].as_str().filter(|v|!v.trim().is_empty()).map(str::to_owned).unwrap_or_else(||if semantic_used{"Transcript-semantic selection with visual evidence and complete sentence boundaries".into()}else if native_used{"Native visual activity ranking with scene/silence analysis".into()}else{"Scene-change-assisted fallback selection".into()});
      let mut fields=serde_json::Map::new();
      fields.insert("subject".into(),json!(if brief.is_empty(){clip_title.as_str()}else{brief}));
