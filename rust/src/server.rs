@@ -2584,7 +2584,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    end_cta:config.string("END_CTA").unwrap_or("").to_owned(),
    progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,voice_enhance:config.boolean("VOICE_ENHANCE"),
    music_ducking:config.boolean("MUSIC_DUCKING"),loudness_lufs:config.number("LOUDNESS_LUFS").unwrap_or(-14.0) as f32,overlays,
-   background_path:background_video.clone(),background_layout:"full".into(),
+   background_path:background_video.clone(),background_layout:config.string("BACKGROUND_LAYOUT").unwrap_or("full").into(),
    encoder:config.string("VIDEO_ENCODER").unwrap_or("libx264").into(),preset:config.string("PRESET").unwrap_or("veryfast").into()};
   jobs.update(job_id,"running",68,"rendering","Rendering localized video with the original visual sequence");
   let rendered=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=render_video(request)=>r};
