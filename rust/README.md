@@ -138,7 +138,7 @@ Place an ONNX model and voice pack directory here by default:
 - `[cache_dir]/models/kokoro/model_quantized.onnx`
 - `[cache_dir]/models/kokoro/voices/` (containing the selected `<voice>.bin` files)
 
-Or set `KOKORO_MODEL_PATH` and `KOKORO_VOICES_DIR` to custom paths. Model weights are never downloaded automatically. If the model and voices are not present, the engine tries `KOKORO_TTS_URL`, then retains the Python worker as a compatibility fallback. The selected voice and configured `TTS_RATE` are passed to native inference.
+Or set `KOKORO_MODEL_PATH` and `KOKORO_VOICES_DIR` to custom paths. Native ONNX model weights are never downloaded by the Rust engine. If the model and voices are not present, the engine tries `KOKORO_TTS_URL`, then retains the Python worker as a compatibility fallback. The selected voice and configured `TTS_RATE` are passed to native inference.
 
 Build without the native ONNX dependency only when needed with `cargo build --no-default-features`; this disables in-process Kokoro and leaves the HTTP/Python compatibility paths.
 
@@ -147,6 +147,6 @@ Build without the native ONNX dependency only when needed with `cargo build --no
 The Rust engine can call an already-running local model server directly, without starting a Python subprocess. Configure one of these optional URLs:
 
 - `KOKORO_TTS_URL`: a Kokoro-FastAPI-compatible `POST /v1/audio/speech` endpoint accepting OpenAI-style JSON (`model`, `input`, `voice`, `response_format=wav`, `speed`) and returning WAV audio bytes.
-- `COQUI_TTS_URL`: a Coqui-compatible `POST` endpoint accepting `text`, `speaker`, and `language`, and returning WAV audio bytes.
+- `COQUI_TTS_URL`: a Coqui-compatible `POST` endpoint accepting `text`, `language`, and the configured `TTS_MODEL`, and returning WAV audio bytes. As in the Python reference adapter, the model's default speaker is used.
 
 When the endpoint variable is set, synthesis uses the Rust HTTP client and FFmpeg encoder. When it is absent, the existing resident Python worker remains the compatibility fallback; this is not a claim that Kokoro or Coqui model inference itself has been ported to Rust.
