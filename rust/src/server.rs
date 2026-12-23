@@ -453,7 +453,7 @@ async fn upload_video(State(state):State<AppState>,axum::extract::Path(id):axum:
  match spawn_youtube_upload(state,id){Ok(job)=>Ok(Json(json!({"job":job}))),Err(e)=>Err((StatusCode::BAD_REQUEST,Json(json!({"error":e}))))}
 }
 async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let rows=state.history.pending_uploads(&["rendered","queued","failed"]).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
+ let rows=state.history.pending_uploads(&["rendered","queued","failed","scheduled","uploaded","crossposted"]).map_err(|e|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))?;
  let mut jobs=Vec::new();let mut skipped=Vec::new();
  for row in rows{
   let Some(id)=row["id"].as_i64()else{continue;};
