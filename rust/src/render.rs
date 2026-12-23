@@ -228,77 +228,92 @@ pub struct ClipOverlayAsset{pub path:PathBuf,pub x:i64,pub y:i64,pub start:f64,p
 #[derive(Clone,Debug,Default)]
 pub struct ClipOverlayAssets{pub captions:Option<(PathBuf,i64)>,pub captions_ass:Option<(PathBuf,PathBuf)>,pub overlays:Vec<ClipOverlayAsset>}
 
-/// Build the same Pillow caption, hook and CTA assets used by Python's clipper.
+fn ass_time(seconds:f64)->String{
+ let centis=(seconds.max(0.0)*100.0).round() as u64;
+ format!("{}:{:02}:{:02}.{:02}",centis/360000,(centis/6000)%60,(centis/100)%60,centis%100)
+}
+fn ass_escape(input:&str)->String{
+ input.replace('\\',r"\\").replace('{',r"\{").replace('}',r"\}").replace('\n',r"\N")
+}
+fn ass_caption_events(words:&[crate::clipper_parity::TimedWord],max_words:usize,uppercase:bool)->String{
+ let mut groups=Vec::<Vec<&crate::clipper_parity::TimedWord>>::new();
+ let mut current=Vec::new();
+ for word in words.iter().filter(|w|w.end>w.start&&!w.text.trim().is_empty()){
+  let split=current.last().is_some_and(|prev:&&crate::clipper_parity::TimedWord|{
+   prev.text.trim_end().chars().last().is_some_and(|c|".!?".contains(c))
+    || word.start-prev.end>0.72 || word.end-current[0].start>2.8
+  });
+  if split||current.len()>=max_words.clamp(1,6){
+   if !current.is_empty(){groups.push(std::mem::take(&mut current));}
+  }
+  current.push(word);
+ }
+ if !current.is_empty(){groups.push(current);}
+ let mut out=String::new();
+ for group in groups{
+  let start=group[0].start.max(0.0);
+  let end=group.last().unwrap().end.max(start+0.08);
+  let mut text=String::new();
+  for word in group{
+   let value=if uppercase{word.text.to_uppercase()}else{word.text.clone()};
+   let duration=((word.end-word.start).max(0.04)*100.0).round().clamp(1.0,500.0) as u32;
+   text.push_str(&format!(r"{{\kf{duration}}}{} ",ass_escape(value.trim())));
+  }
+  out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an5\\pos(540,1160)\\fad(60,80)}}{}\n",
+   ass_time(start),ass_time(end),text.trim_end()));
+ }
+ out
+}
+/// Native Rust replacement for the Python/Pillow clip overlay bridge.
+/// It writes ASS captions, hook and CTA events directly; FFmpeg/libass renders them.
 pub async fn build_clip_overlay_assets(
-    words:&[crate::clipper_parity::TimedWord],
-    total:f64,width:u32,height:u32,fps:u32,language:&str,out_dir:&Path,
-    hook_text:&str,cta_text:&str,hook_enabled:bool,clip_style:&str,
+ words:&[crate::clipper_parity::TimedWord],
+ total:f64,width:u32,height:u32,_fps:u32,_language:&str,out_dir:&Path,
+ hook_text:&str,cta_text:&str,hook_enabled:bool,clip_style:&str,
 )->Result<ClipOverlayAssets>{
-    if !total.is_finite()||total<=0.0{return Ok(ClipOverlayAssets::default());}
-    let caption_words=words.iter().filter(|w|w.end>w.start).map(|w|serde_json::json!({
-        "text":w.text,"start":w.start,"end":w.end,"speaker":"A"
-    })).collect::<Vec<_>>();
-    let hook_duration=(total*0.4).min(2.8);
-    let cta_duration=(total*0.16).min(1.6);
-    let cta_start=(total-cta_duration).max(0.0);
-    let mut overlays=Vec::<serde_json::Value>::new();
-    if hook_enabled&&!hook_text.trim().is_empty()&&hook_duration>0.0{
-        overlays.push(serde_json::json!({"kind":"hook","text":hook_text,"start":0.0,"duration":hook_duration,"position":"top","animation":"fade"}));
-    }
-    if !cta_text.trim().is_empty()&&cta_duration>0.0{
-        overlays.push(serde_json::json!({"kind":"callout","text":cta_text,"start":cta_start,"duration":cta_duration,"position":"top","animation":"fade"}));
-    }
-    let payload=serde_json::json!({
-        "width":width,"height":height,"language":language,"total":total,
-        "script_style":"clip","fps":fps,"caption_words":caption_words,"overlays":overlays,
-        "caption_style":match clip_style{"cinematic"=>"clean","hype"=>"karaoke","manga"=>"boxed",_=>std::env::var("CAPTION_STYLE").unwrap_or_else(|_|"auto".into())},
-        "caption_position":std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into()),
-        "caption_font":std::env::var("CAPTION_FONT").unwrap_or_default(),
-        "caption_fontsize":std::env::var("CAPTION_FONTSIZE").ok().and_then(|v|v.parse::<u32>().ok()).unwrap_or(0),
-        "caption_max_words":std::env::var("CAPTION_MAX_WORDS").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(4),
-        "caption_uppercase":std::env::var("CAPTION_UPPERCASE").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true),
-        "caption_emphasis":std::env::var("CAPTION_EMPHASIS").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true),
-        "caption_emphasis_words":[]
-    });
-    let asset_dir=out_dir.join(".purffle-clip-overlays");
-    tokio::fs::create_dir_all(&asset_dir).await?;
-    let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
-    let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
-    if !helper.is_file(){return Ok(ClipOverlayAssets::default());}
-    let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
-    let result=tokio::time::timeout(Duration::from_secs(120),
-        Command::new(python).current_dir(project_root).env("PYTHONPATH",project_root)
-            .arg(&helper).arg(serde_json::to_string(&payload)?).arg(&asset_dir)
-            .kill_on_drop(true).output()
-    ).await;
-    let Ok(Ok(output))=result else{return Ok(ClipOverlayAssets::default());};
-    if !output.status.success(){return Ok(ClipOverlayAssets::default());}
-    let value:serde_json::Value=serde_json::from_slice(&output.stdout).unwrap_or_default();
-    let mut assets=ClipOverlayAssets::default();
-    if let Some(captions)=value.get("captions"){
-        if let (Some(path),Some(y))=(captions.get("path").and_then(serde_json::Value::as_str),captions.get("y").and_then(serde_json::Value::as_i64)){
-            let path=PathBuf::from(path);if path.is_file(){assets.captions=Some((path,y));}
-        }
-    }
-    if let Some(ass)=value.get("captions_ass"){
-        if let (Some(path),Some(fonts))=(ass.get("path").and_then(serde_json::Value::as_str),ass.get("fonts_dir").and_then(serde_json::Value::as_str)){
-            let path=PathBuf::from(path);let fonts=PathBuf::from(fonts);
-            if path.is_file(){assets.captions_ass=Some((path,fonts));}
-        }
-    }
-    for (index,item) in overlays.iter().enumerate(){
-        let Some(asset)=value.get(index.to_string())else{continue;};
-        let Some(path)=asset.get("path").and_then(serde_json::Value::as_str).map(PathBuf::from)else{continue;};
-        if !path.is_file(){continue;}
-        assets.overlays.push(ClipOverlayAsset{
-            path,
-            x:asset.get("x").and_then(serde_json::Value::as_i64).unwrap_or(0),
-            y:asset.get("y").and_then(serde_json::Value::as_i64).unwrap_or(0),
-            start:item.get("start").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
-            duration:item.get("duration").and_then(serde_json::Value::as_f64).unwrap_or(total),
-        });
-    }
-    Ok(assets)
+ if !total.is_finite()||total<=0.0{return Ok(ClipOverlayAssets::default());}
+ tokio::fs::create_dir_all(out_dir).await?;
+ let asset_dir=out_dir.join(".purffle-clip-overlays");
+ tokio::fs::create_dir_all(&asset_dir).await?;
+ let ass_path=asset_dir.join("captions.ass");
+ let font_size=std::env::var("CAPTION_FONTSIZE").ok().and_then(|v|v.parse::<u32>().ok()).filter(|v|*v>0)
+  .unwrap_or(match clip_style{"manga"=>68,"hype"=>64,"cinematic"=>58,_=>64}).clamp(20,120);
+ let max_words=std::env::var("CAPTION_MAX_WORDS").ok().and_then(|v|v.parse::<usize>().ok()).unwrap_or(4).clamp(1,6);
+ let uppercase=std::env::var("CAPTION_UPPERCASE").map(|v|!matches!(v.to_ascii_lowercase().as_str(),"false"|"0"|"no"|"off")).unwrap_or(true);
+ let font=if clip_style=="manga"{"DejaVu Sans"}else{"Arial"};
+ let alignment=std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into());
+ let y=match alignment.as_str(){"top"=>height as i32/4,"bottom"=>height as i32*4/5,_=>height as i32*3/5};
+ let outline=if clip_style=="manga"{6}else{4};
+ let mut ass=format!(r#"[Script Info]
+ScriptType: v4.00+
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+PlayResX: {width}
+PlayResY: {height}
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{font},{font_size},&H00FFFFFF,&H0000FFFF,&H80000000,&H64000000,-1,0,0,0,100,100,0,0,1,{outline},1,5,48,48,80,1
+Style: Hook,Arial,54,&H00FFFFFF,&H0000FFFF,&H90000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,8,50,50,50,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"#);
+ let mut events=ass_caption_events(words,max_words,uppercase);
+ let hook_duration=(total*0.4).min(2.8);
+ if hook_enabled&&!hook_text.trim().is_empty()&&hook_duration>0.05{
+  events.push_str(&format!("Dialogue: 1,0:00:00.00,{},Hook,,0,0,0,,{{\\an8\\pos({},{})\\fad(120,120)}}{}\n",
+   ass_time(hook_duration),width/2,(height as f64*0.105) as u32,ass_escape(hook_text.trim())));
+ }
+ let cta_duration=(total*0.16).min(1.6);
+ let cta_start=(total-cta_duration).max(0.0);
+ if !cta_text.trim().is_empty()&&cta_duration>0.05{
+  events.push_str(&format!("Dialogue: 1,{},{},Hook,,0,0,0,,{{\\an8\\pos({},{})\\fad(120,120)}}{}\n",
+   ass_time(cta_start),ass_time(total),width/2,(height as f64*0.15) as u32,ass_escape(cta_text.trim())));
+ }
+ ass.push_str(&events);
+ tokio::fs::write(&ass_path,ass).await?;
+ Ok(ClipOverlayAssets{captions:None,captions_ass:Some((ass_path,asset_dir)),overlays:Vec::new()})
 }
 
 pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
@@ -751,6 +766,25 @@ mod overlay_wrap_tests {
   let wrapped=wrap_overlay_text("A fairly long overlay message that should wrap cleanly",18);
   assert!(wrapped.contains('\n'));
   assert_eq!(wrapped.replace('\n'," ").split_whitespace().collect::<Vec<_>>().join(" "),"A fairly long overlay message that should wrap cleanly");
+ }
+}
+
+#[cfg(test)]
+mod native_clip_ass_tests{
+ use super::*;
+ #[test]fn ass_caption_events_keep_word_timing_and_escape_text(){
+  let words=vec![
+   crate::clipper_parity::TimedWord{start:0.1,end:0.4,text:"Hello".into()},
+   crate::clipper_parity::TimedWord{start:0.42,end:0.8,text:"{world}".into()},
+  ];
+  let events=ass_caption_events(&words,4,true);
+  assert!(events.contains(r"{\\kf30}HELLO"));
+  assert!(events.contains(r"\\{WORLD\\}"));
+  assert!(events.contains("0:00:00.10"));
+  assert!(events.contains("0:00:00.80"));
+ }
+ #[test]fn ass_time_uses_centiseconds(){
+  assert_eq!(ass_time(61.239),"0:01:01.24");
  }
 }
 #[cfg(test)]
