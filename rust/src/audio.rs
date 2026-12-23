@@ -1050,3 +1050,22 @@ mod whisper_cpp_native_tests{
   assert!(parse_whisper_cpp_words(r#"{"transcription":[{"text":"hello"}]}"#).is_none());
  }
 }
+
+#[cfg(test)]
+mod native_kokoro_wav_tests{
+ use super::*;
+ #[test]fn native_kokoro_samples_are_written_as_24khz_mono_pcm16_wav(){
+  let wav=kokoro_samples_to_wav(&[0.0,0.5,-0.5],24_000).unwrap();
+  assert_eq!(&wav[..4],b"RIFF");
+  assert_eq!(&wav[8..12],b"WAVE");
+  assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()),24_000);
+  assert_eq!(u16::from_le_bytes(wav[22..24].try_into().unwrap()),1);
+  assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()),16);
+  assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()),6);
+  assert_eq!(wav.len(),50);
+ }
+ #[test]fn native_kokoro_sanitizes_non_finite_samples(){
+  let wav=kokoro_samples_to_wav(&[f32::NAN,f32::INFINITY],24_000).unwrap();
+  assert_eq!(&wav[44..48],&[0,0,0,0]);
+ }
+}
