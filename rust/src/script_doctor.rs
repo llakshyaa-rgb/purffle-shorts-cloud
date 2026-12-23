@@ -15,7 +15,7 @@ fn ascii_words(value:&str)->Vec<String>{
   .filter(|v|!v.is_empty()).map(str::to_owned).collect()
 }
 fn content_words(value:&str)->HashSet<String>{
- const COMMON:&[&str]=&["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will","the","and","but","for","you","its","his","her","them","was","are","not","all","can","every","first","thing","things","those","other","still","really"];
+ const COMMON:&[&str]=&["about","after","again","and","are","all","because","before","being","but","can","could","every","first","for","from","had","has","have","her","his","into","its","just","not","other","really","still","that","the","their","them","there","these","they","thing","things","this","those","was","were","what","where","which","while","will","with","would","you","your"];
  ascii_words(value).into_iter().filter(|w|w.len()>3&&!COMMON.contains(&w.as_str())).collect()
 }
 fn contains_word(text:&str,needle:&str)->bool{
