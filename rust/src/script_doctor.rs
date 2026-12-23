@@ -195,12 +195,16 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
 
 /// Weighted 0–100 score; absent dimensions count as average, matching Python's rubric semantics.
 pub fn rubric_score(rubric:&Value)->Option<u8>{
- let object=rubric.as_object()?;let mut total=0.0;
+ let object=rubric.as_object()?;let mut total=0.0;let mut seen=0usize;
  for (key,weight) in RUBRIC{
-  let value=object.get(*key)?.as_f64()?.clamp(0.0,10.0);
+  let supplied=object.get(*key).and_then(|value|{
+   value.as_f64().or_else(||value.as_str().and_then(|v|v.parse::<f64>().ok()))
+    .filter(|v|v.is_finite())
+  });
+  let value=if let Some(value)=supplied{seen+=1;value.clamp(0.0,10.0)}else{5.0};
   total+=*weight*value;
  }
- Some((total*10.0).round().clamp(0.0,100.0) as u8)
+ if seen==0{None}else{Some((total*10.0).round().clamp(0.0,100.0) as u8)}
 }
 
 pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
@@ -228,6 +232,11 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
   let checks=lint(&script,40);
   assert!(checks.iter().any(|v|v.contains("word-echo")));
   assert!(checks.iter().any(|v|v.contains("word sentence")));
+ }
+ #[test]fn partial_rubric_defaults_missing_dimensions_to_average(){
+  assert_eq!(rubric_score(&json!({"hook":10.0})),Some(65));
+  assert_eq!(rubric_score(&json!({"hook":"10","accuracy":0})),Some(52));
+  assert_eq!(rubric_score(&json!({"unknown":9})),None);
  }
  #[test]fn lint_is_advisory_and_finds_repeated_visuals(){let mut s=ScriptDocument::default();s.title="Why birds migrate".into();s.style="facts".into();s.language="en".into();s.scenes=vec![crate::story::Scene{narration:"Birds travel across continents each season.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()},crate::story::Scene{narration:"They follow changing weather and food.".into(),search_query:"birds migration".into(),visual_prompt:"A flock of birds over a wide landscape".into(),..Default::default()}];assert!(lint(&s,40).iter().any(|v|v.contains("same visual search")));}
 }
