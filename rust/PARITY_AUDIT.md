@@ -504,3 +504,10 @@ These are implementation-level parity improvements. They do not establish that e
 - Source tests added only; neither Rust formatting, compilation nor tests have been run in this environment.
 
 - Article and Reddit source text now passes through a shared entity-decoding/HTML-fragment cleaner before prompt construction, so Atom `content type=html` bodies no longer retain escaped markup. Added a regression test for entity decoding and tag removal.
+
+
+## Native clip-overlay implementation
+
+- Replaced the Rust clipper's runtime call to `rust/scripts/build_overlays.py` with native Rust ASS generation. Word-level karaoke timing, caption grouping, configurable caption position/size/case, hook and end-CTA events are written directly by the Rust renderer and consumed by FFmpeg/libass.
+- Removed the obsolete Python overlay helper from the Rust tree. The clipper now retains hook/CTA overlays even when no transcript captions are available.
+- Added source regression tests for ASS word timing, escaping and centisecond timestamps. Execution is still pending an actual Rust toolchain and device run.
