@@ -136,7 +136,7 @@ fn truncate_words_compat(value:&str,limit:usize)->String{
  let chars=text.chars().collect::<Vec<_>>();
  if chars.len()<=limit{return text.to_owned();}
  let prefix=chars.iter().take(limit).collect::<String>();
- let cut=prefix.rsplit_once(char::is_whitespace).map(|(left,_)|left).unwrap_or(&prefix)
+ let cut=prefix.rsplit_once(' ').map(|(left,_)|left).unwrap_or(&prefix)
   .trim_end_matches(|c:char|" ,.;:-".contains(c));
  if cut.is_empty(){prefix}else{cut.to_owned()}
 }
