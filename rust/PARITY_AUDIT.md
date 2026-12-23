@@ -511,3 +511,5 @@ These are implementation-level parity improvements. They do not establish that e
 - Replaced the Rust clipper's runtime call to `rust/scripts/build_overlays.py` with native Rust ASS generation. Word-level karaoke timing, caption grouping, configurable caption position/size/case, hook and end-CTA events are written directly by the Rust renderer and consumed by FFmpeg/libass.
 - Removed the obsolete Python overlay helper from the Rust tree. The clipper now retains hook/CTA overlays even when no transcript captions are available.
 - Added source regression tests for ASS word timing, escaping and centisecond timestamps. Execution is still pending an actual Rust toolchain and device run.
+
+- Corrected the native narrator mascot overlay path: pose metadata now renders a distinct face/expression rather than falling through to a literal `mascot` text label.
