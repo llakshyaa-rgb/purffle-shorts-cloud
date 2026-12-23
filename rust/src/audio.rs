@@ -438,8 +438,9 @@ impl SpeechEngine {
         Ok(())
     }
 
-    /// Prefer a configured local HTTP inference server so Rust can use Kokoro/Coqui
-    /// without spawning Python. Keep the resident worker as a compatibility fallback.
+    /// Prefer a configured local HTTP inference server, then use native Kokoro ONNX
+    /// when its model/voice packs are present. Keep the resident Python worker only as
+    /// a compatibility fallback for missing native assets and Coqui.
     async fn local_model_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
         let key=if engine=="kokoro"{"KOKORO_TTS_URL"}else{"COQUI_TTS_URL"};
         if let Some(endpoint)=self.config.string(key).filter(|v|!v.trim().is_empty()) {
