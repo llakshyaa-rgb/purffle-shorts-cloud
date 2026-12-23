@@ -118,7 +118,7 @@ The clipper always has scene-change-assisted sampling and synchronized long-sile
 - An SRT file with the same basename as the source video exists, or
 - whisper-cli is installed and a model file is available through WHISPER_MODEL_PATH, WHISPER_MODEL, or the supported models/ paths.
 
-Semantic ranking also needs the configured LLM provider. If any optional piece is unavailable, the clipper falls back to scene-change-assisted sampling rather than failing the job. Face-follow framing uses local OpenCV Haar-cascade tracking when opencv-python-headless is installed. It tracks anonymous face centres only; if OpenCV or the cascade is unavailable, it falls back to a centre crop. Silence removal is disabled in face mode so the face timeline stays aligned.
+Semantic ranking also needs the configured LLM provider. If any optional piece is unavailable, the clipper falls back to scene-change-assisted sampling rather than failing the job. Face-follow framing uses native Rust skin-region connected-component heuristics over FFmpeg RGB samples. It tracks anonymous centre points only and falls back to a centre crop when no plausible region is detected. Silence removal is disabled in face mode so the face timeline stays aligned.
 
 ## Renderer additions
 
