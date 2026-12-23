@@ -89,7 +89,7 @@ async function post(url, body) {
 const S = {
   info: null, options: null, jobs: [], view: "create",
   form: store.get("form", {}), draft: store.get("draft", null), createJob: store.get("createJob", null),
-  lib: { status: "", q: "" }, seen: new Map(), voices: {}, live: false,
+  lib: { status: "", q: "", page: 0, pageSize: 40 }, seen: new Map(), voices: {}, live: false,
 };
 
 // ------------------------------------------------------------------ helpers
@@ -1004,16 +1004,16 @@ function viewLibrary() {
   ${head("library", "Library", "Everything you have made. Open a video to watch it, edit and re-render it, publish it or delete it.", '<button class="btn" id="open-assets" type="button">'+I.bulb+'Visual assets</button>')}
   <div class="toolbar">${seg("lib", [["", "All"], ["rendered", "Ready"], ["scheduled", "Scheduled"], ["uploaded", "Uploaded"], ["queued", "Queued"], ["failed", "Failed"]], S.lib.status)}
     <input type="search" id="lib-q" placeholder="Search titles" value="${esc(S.lib.q)}" aria-label="Search"></div>
-  <div class="lib" id="lib"></div>`;
+  <div class="lib" id="lib"></div><div class="lib-pager" id="lib-pager" aria-live="polite"></div>`;
   $(".toolbar").addEventListener("click", e => {
     const b = e.target.closest("[data-seg]");
     if (!b) return;
-    S.lib.status = b.dataset.v;
-    $$("[data-seg=lib]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === S.lib.status)));
+    S.lib.status = b.dataset.v; S.lib.page = 0;
+    $("[data-seg=lib]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === S.lib.status)));
     drawLibrary();
   });
   let t;
-  $("#lib-q").oninput = e => { clearTimeout(t); t = setTimeout(() => { S.lib.q = e.target.value; drawLibrary(); }, 200); };
+  $("#lib-q").oninput = e => { clearTimeout(t); t = setTimeout(() => { S.lib.q = e.target.value; S.lib.page = 0; drawLibrary(); }, 200); };
   $("#open-assets").onclick = viewAssets;
   drawLibrary();
   const deep = +(location.hash.split("/")[1] || 0);  // #library/12 opens video 12: a link to one video
@@ -1023,14 +1023,17 @@ function viewLibrary() {
 async function drawLibrary() {
   const box = $("#lib");
   if (!box) return;
-  let vs;
-  try { vs = await get(`/api/videos?status=${encodeURIComponent(S.lib.status)}&q=${encodeURIComponent(S.lib.q)}`); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  let payload, vs;
+  const offset = S.lib.page * S.lib.pageSize;
+  try {
+    payload = await get(`/api/videos/page?status=${encodeURIComponent(S.lib.status)}&q=${encodeURIComponent(S.lib.q)}&limit=${S.lib.pageSize}&offset=${offset}`);
+    vs = payload.items || [];
+  } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   if (!vs.length) {
     box.innerHTML = S.lib.status || S.lib.q ? empty("NO MATCH", "Nothing matches", "Try another filter or search.")
       : empty("EMPTY REEL", "No videos yet", `<a href="#create">Make your first Short</a> and it shows up here.`);
-    return;
-  }
-  box.innerHTML = vs.map(v => `
+  } else {
+    box.innerHTML = vs.map(v => `
     <button class="vcard" type="button" data-open="${v.id}">
       <div class="thumb">${v.has_cover ? `<img src="/files/${v.id}/cover.jpg" alt="" loading="lazy">` : `<div class="ph">${v.status === "failed" ? "failed" : "no frame"}</div>`}
         <div class="tl"><span class="chip ${STATUS_CHIP[v.status] || ""}">${esc(v.status)}</span>${v.score != null ? `<span class="chip">${v.score}</span>` : ""}</div>
@@ -1039,6 +1042,16 @@ async function drawLibrary() {
         <b>${esc(shortTitle(v.title) || "(untitled)")}</b>
         <span class="sub">${ago(v.created)}${v.parent_id ? " · translation" : ""}${v.views != null ? ` · ${fmtNum(v.views)} views` : ""}</span></div>
     </button>`).join("");
+  }
+  const pager = $("#lib-pager");
+  if (pager) {
+    const pages = Math.max(1, Math.ceil((payload.total || 0) / S.lib.pageSize));
+    pager.innerHTML = `<button class="btn sm" type="button" id="lib-prev" ${S.lib.page <= 0 ? "disabled" : ""}>← Previous</button>
+      <span class="hint">Page ${S.lib.page + 1} of ${pages} · ${fmtNum(payload.total || 0)} videos</span>
+      <button class="btn sm" type="button" id="lib-next" ${!payload.has_more ? "disabled" : ""}>Next →</button>`;
+    $("#lib-prev").onclick = () => { if (S.lib.page > 0) { S.lib.page--; drawLibrary(); } };
+    $("#lib-next").onclick = () => { if (payload.has_more) { S.lib.page++; drawLibrary(); } };
+  }
 }
 
 function publishTo() {
