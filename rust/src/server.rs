@@ -117,6 +117,14 @@ fn decorate_video(mut v:Value)->Value{
  }
  v
 }
+fn should_upload(body:&Value,config_default:bool)->bool{
+ if body.get("_mcp_explicit_upload").and_then(Value::as_bool).unwrap_or(false){
+  body.get("upload").and_then(Value::as_bool).unwrap_or(false)
+ }else{
+  body.get("upload").and_then(Value::as_bool).unwrap_or(false)||config_default
+ }
+}
+
 #[derive(serde::Deserialize,Default)]
 struct VideoFilter {
  q:Option<String>, status:Option<String>, style:Option<String>, language:Option<String>,
@@ -1412,7 +1420,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if !captions_ok{quality_issues.push("A non-empty caption file was not produced.".into());}
         if !duration_ok{quality_issues.push(format!("Long-form duration {:.1}s is outside the target window for {}s.",result.duration,seconds));}
         let publish_ready=script_ok&&visuals_ok&&captions_ok&&duration_ok;
-        let upload_requested=if body.get("_mcp_explicit_upload").and_then(Value::as_bool).unwrap_or(false){body.get("upload").and_then(Value::as_bool).unwrap_or(false)}else{body.get("upload").and_then(Value::as_bool).unwrap_or(false)||config.boolean("UPLOAD")};
+        let upload_requested=should_upload(&body,config.boolean("UPLOAD"));
         let review_required=upload_requested&&!publish_ready;
         let quality_report=json!({"script_score":script_score,"script_ok":script_ok,"visual_coverage":visual_coverage,
             "visual_matches":visual_matches,"visual_total":visual_total,"visuals_ok":visuals_ok,"captions_ok":captions_ok,
@@ -2724,6 +2732,18 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     tracing::info!("Purffle Rust engine listening on http://{address}");
     axum::serve(listener,app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod publishing_intent_tests{
+ use super::*;
+ #[test]
+ fn mcp_generation_never_inherits_global_upload_without_explicit_opt_in(){
+  assert!(!should_upload(&json!({"_mcp_explicit_upload":true,"upload":false}),true));
+  assert!(should_upload(&json!({"_mcp_explicit_upload":true,"upload":true}),false));
+  assert!(should_upload(&json!({}),true));
+  assert!(!should_upload(&json!({}),false));
+ }
 }
 
 #[cfg(test)]
