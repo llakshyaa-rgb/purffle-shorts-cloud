@@ -145,9 +145,9 @@ impl ScriptDocument {
         if style.eq_ignore_ascii_case("auto"){
             let candidate=self.style.trim().to_ascii_lowercase();
             self.style=if matches!(candidate.as_str(),"hybrid"|"story"|"fantasy"|"character_film"|"longform"|"mystery"|"adventure"|"comedy"|"dialogue"|"chat"|"reddit"|"gaming"|"facts"|"explainer"|"quiz"|"myth"|"listicle"|"motivational"|"news"|"whatif"){
-                candidate
+                if candidate=="character_film"{"fantasy".into()}else{candidate}
             }else{"story".into()};
-        }else{self.style=style.to_owned();}
+        }else{let requested=style.trim().to_ascii_lowercase();self.style=if requested=="character_film"{"fantasy".into()}else{requested};}
         self.language=language.to_owned();
         self.title=regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
@@ -331,6 +331,12 @@ impl ScriptDocument {
  #[test] fn accepts_string_scenes(){
   let mut d=ScriptDocument::from_json(r#"{"scenes":["A spoken line"]}"#).unwrap();
   d.normalize("topic","hybrid","en",30).unwrap();assert_eq!(d.scenes[0].narration,"A spoken line");
+ }
+ #[test] fn character_film_alias_uses_fantasy_continuity_rules(){
+  let mut d=ScriptDocument::from_json(r#"{"title":"The voyage","cast":["Mira","Kael"],"scenes":[{"speaker":"B","narration":"The explorer opens the ancient gate."}]}"#).unwrap();
+  d.normalize("The voyage","character_film","en",40).unwrap();
+  assert_eq!(d.style,"fantasy");
+  assert!(d.scenes[0].visual_prompt.contains("CLOSED CAST / SHOT LOCK:"));
  }
  #[test] fn reddit_is_card_style_not_multi_speaker_and_metadata_is_cleaned(){
   let mut d=ScriptDocument::from_json(r##"{"title":"A 🧠 test #shorts","description":"A useful 🧠 fact #shorts and #science.","tags":["🧠 brain facts"],"scenes":[{"speaker":"B","narration":"A person posts a strange story."}]}"##).unwrap();
