@@ -33,11 +33,16 @@ fn format_grammar(style:&str)->(&'static str,&'static str) {
         "comedy"=>("comedic_performance_edit","Use character performance, readable reactions, escalating callbacks, deliberate pauses and punchline reveals."),
         "dialogue"=>("two_character_performance","Alternate speaker coverage, listener reactions, over-shoulders, two-shots and motivated blocking."),
         "chat"=>("messaging_story_interface","Use believable message timing, sender identity, typing rhythm, read states and interface reveals."),
+        "auto"=>("format_selected_per_episode","Select a distinct format suited to this episode before planning visuals. Facts are one possible format, not the default; match the edit to story, comedy, mystery, conversation, adventure, hypothetical or factual material."),
+        "facts"=>("evidence_led_documentary","Use subject-specific evidence, real-world footage, macro details and comparisons. Every visual must substantiate the exact spoken claim; use graphics only when they clarify a mechanism."),
+        "myth"=>("claim_vs_evidence","Contrast the popular claim with available evidence, show what supports or contradicts it, and resolve uncertainty honestly without decorative repeated panels."),
+        "listicle"=>("editorial_countdown","Give each ranked entry a distinct visual identity, escalating stakes and a strong final item; do not reuse one shot or card layout for every number."),
+        "adventure"=>("adventure_action_coverage","Use geographic progression, goal-oriented movement, obstacles, wide establishing shots, action coverage, consequences and a destination payoff; preserve screen direction and props."),
         "explainer"=>("visual_explanation","Use demonstrations and diagrams only for mechanisms; teach through concrete examples rather than oversized text cards."),
         "news"=>("newsroom_visual_report","Use verified locations, objects, documents, context and consequences; distinguish fact from uncertainty."),
-        "longform"=>("chaptered_documentary_or_story","Use chapter-level progression, varied evidence, establishing/detail shots and meaningful transitions."),
+        "longform"=>("chaptered_documentary_or_story","Use chapter-level progression, varied evidence, establishing/detail shots and meaningful transitions; never stretch a Short template to fill long-form runtime."),
         "quiz"=>("interactive_question_reveal","Present a challenge, allow thinking space, reveal the answer and show the reasoning."),
-        "whatif"=>("speculative_visual_simulation","Show a coherent hypothetical unfolding step by step with consistent world rules."),
+        "whatif"=>("speculative_visual_simulation","Show a coherent hypothetical unfolding step by step with visible consequences and consistent world rules; make the hypothetical framing clear."),
         "motivational"=>("human_comeback_profile","Show obstacle, effort, setbacks, turning point and earned outcome through human action."),
         _=>("evidence_led_documentary","Use subject-specific evidence, relevant footage, details and comparisons; graphics only when useful.")
     }
@@ -271,6 +276,19 @@ mod tests{
     #[test]fn animation_style_is_format_aware(){
         let s=ScriptDocument::from_json(r#"{"style":"fantasy","scenes":[{"narration":"A knight enters"}]}"#).unwrap();
         assert_eq!(animation_style(&s).0,"cinematic_fantasy_film");
+    }
+    #[test]fn format_grammar_covers_auto_myth_listicle_and_adventure(){
+        assert!(format_grammar("auto").1.contains("not the default"));
+        assert!(format_grammar("myth").1.contains("popular claim"));
+        assert!(format_grammar("listicle").1.contains("distinct visual identity"));
+        assert!(format_grammar("adventure").1.contains("geographic progression"));
+    }
+    #[test]fn director_keeps_factual_and_story_treatments_distinct(){
+        let factual=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"A satellite measures ocean temperature","search_query":"satellite ocean temperature"}]}"#).unwrap();
+        let story=ScriptDocument::from_json(r#"{"style":"story","scenes":[{"narration":"A stranger knocks at the door","search_query":"stranger knocking door"}]}"#).unwrap();
+        assert_eq!(direct(&factual)[0]["visual_mode"],"footage");
+        assert_eq!(direct(&story)[0]["visual_mode"],"illustration");
+        assert_ne!(direct(&factual)[0]["visual_treatment"],direct(&story)[0]["visual_treatment"]);
     }
     #[test]fn apply_to_script_preserves_authored_prompt_and_adds_advisory_marker(){
         let mut s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"A person opens a door","image_prompt":"Original red door shot"}]}"#).unwrap();
