@@ -88,10 +88,12 @@ fn director_search_query(prompt:&str)->String{
   if let Some(pos)=p.find(". "){p=p[pos+2..].to_owned();}
  }
  let first=p.split_inclusive(['.','!','?']).next().unwrap_or(&p);
- let generic=["cinematic","documentary-style","real-world","realistic","editorial","photograph","portrait","vertical","framing","no text","no letters","no watermark","clear","specific","visible","action","lighting","composition","illustration","footage","photography"];
- let cleaned=generic.iter().fold(first.to_owned(),|text,word|text.replace(word," "));
- let words=cleaned.split(|c:char|!c.is_alphanumeric()&&c!='-'&&c!='\'').filter(|w|!w.is_empty()).take(9).collect::<Vec<_>>();
- if words.len()<2{String::new()}else{words.join(" ")}
+ let generic=Regex::new(r"(?i)\b(cinematic|documentary-style|real-world|realistic|editorial|photograph|portrait|vertical|framing|no text|no letters|no watermark|clear|specific|visible|action|lighting|composition|illustration|footage|photography)\b").unwrap();
+ let cleaned=generic.replace_all(first," ");
+ let token_re=Regex::new(r"[A-Za-z0-9'-]+").unwrap();
+ let words=token_re.find_iter(&cleaned).take(9).map(|m|m.as_str().trim_matches(['-','\''])).filter(|w|!w.is_empty()).collect::<Vec<_>>();
+ let candidate=words.join(" ");
+ if candidate.split_whitespace().count()<2{String::new()}else{candidate}
 }
 fn strip_metadata_html(value:&str)->String{
  let mut out=String::with_capacity(value.len());let mut inside=false;
