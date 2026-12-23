@@ -259,7 +259,7 @@ fn ass_caption_events(words:&[crate::clipper_parity::TimedWord],max_words:usize,
    let duration=((word.end-word.start).max(0.04)*100.0).round().clamp(1.0,500.0) as u32;
    text.push_str(&format!(r"{{\kf{duration}}}{} ",ass_escape(value.trim())));
   }
-  out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an5\\pos(540,1160)\\fad(60,80)}}{}\n",
+  out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an5\\pos({width},{y})\\fad(60,80)}}{}\n",
    ass_time(start),ass_time(end),text.trim_end()));
  }
  out
