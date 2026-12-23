@@ -877,26 +877,36 @@ mod mature_record_tests{
 
 async fn generate_cover(config:&EngineConfig,video:&str,output_dir:&Path,total:f64,until:f64,avoid:&[f64])->Option<(String,f64)>{
  let cover=output_dir.join("cover.jpg");
- let work=output_dir.join(format!(".cover-work-{}-{}",std::process::id(),chrono::Utc::now().timestamp_millis()));
- let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
- let python=config.string("PYTHON").unwrap_or("python3");
- let script=r#"import sys,json
-from pathlib import Path
-from purffle_shorts.render import pick_cover
-video=Path(sys.argv[1]); dest=Path(sys.argv[2]); work=Path(sys.argv[3])
-at=pick_cover(video,dest,work,total=float(sys.argv[4]),until=float(sys.argv[5]),avoid=json.loads(sys.argv[6]))
-print(json.dumps({"path":str(dest),"at":at}))
-"#;
- let result=tokio::time::timeout(std::time::Duration::from_secs(180),tokio::process::Command::new(python)
-  .kill_on_drop(true).current_dir(project_root).env("PYTHONPATH",project_root).arg("-c").arg(script)
-  .arg(video).arg(&cover).arg(&work).arg(format!("{total:.3}")).arg(format!("{until:.3}"))
-  .arg(serde_json::to_string(avoid).ok()?).output()).await.ok()?.ok()?;
- if !result.status.success()||!cover.is_file(){tracing::warn!("Cover-frame extraction failed: {}",String::from_utf8_lossy(&result.stderr));let _=tokio::fs::remove_dir_all(&work).await;return None;}
- let value=serde_json::from_slice::<Value>(&result.stdout).ok()?;
- let path=value.get("path").and_then(Value::as_str)?.to_owned();
- let at=value.get("at").and_then(Value::as_f64)?;
- let _=tokio::fs::remove_dir_all(&work).await;
- Some((path,at))
+ let _=tokio::fs::create_dir_all(output_dir).await;
+ let ffmpeg=config.string("FFMPEG_BIN").unwrap_or("ffmpeg");
+ let limit=if until.is_finite()&&until>0.0{until}else{total};
+ if !limit.is_finite()||limit<=0.0{return None;}
+ // Exclude previously selected cover moments, then let FFmpeg's native thumbnail
+ // filter choose the most representative frame from the remaining interval.
+ let mut terms=vec![format!("lt(t,{limit:.3})")];
+ for timestamp in avoid.iter().copied().filter(|v|v.is_finite()&&*v>=0.0&&*v<limit){
+  let lo=(timestamp-2.0).max(0.0);let hi=(timestamp+2.0).min(limit);
+  terms.push(format!("not(between(t,{lo:.3},{hi:.3}))"));
+ }
+ let selection=terms.join("*");
+ let filter=format!("select='{selection}',thumbnail=300,scale='min(1280,iw)':-2,showinfo");
+ let result=tokio::time::timeout(std::time::Duration::from_secs(180),
+  tokio::process::Command::new(ffmpeg).kill_on_drop(true)
+   .args(["-hide_banner","-loglevel","info","-nostdin","-y","-i",video,"-vf",&filter,
+          "-frames:v","1","-q:v","2","-update","1"])
+   .arg(&cover).output()).await.ok()?.ok()?;
+ if !result.status.success()||!tokio::fs::metadata(&cover).await.is_ok_and(|m|m.len()>0){
+  tracing::warn!("Native cover-frame extraction failed: {}",String::from_utf8_lossy(&result.stderr));
+  return None;
+ }
+ let log=String::from_utf8_lossy(&result.stderr);
+ let at=log.lines().filter_map(|line|{
+  let marker="pts_time:";
+  let start=line.find(marker)?+marker.len();
+  let value=line[start..].split_whitespace().next()?.parse::<f64>().ok()?;
+  value.is_finite().then_some(value)
+ }).last().unwrap_or(0.0).clamp(0.0,limit);
+ Some((cover.display().to_string(),at))
 }
 
 fn srt_timestamp(seconds:f64)->String{
