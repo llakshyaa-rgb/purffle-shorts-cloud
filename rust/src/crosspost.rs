@@ -9,6 +9,11 @@ use tokio::fs;
 
 const API:&str="https://api.upload-post.com/api";
 fn posted_at()->String{chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true)}
+fn relay_platforms(values:Vec<String>)->Vec<String>{
+ let allowed=["tiktok","instagram","facebook","threads","x","linkedin","bluesky","pinterest"];
+ let mut seen=std::collections::HashSet::new();
+ values.into_iter().map(|v|v.trim().to_ascii_lowercase()).filter(|v|allowed.contains(&v.as_str())&&seen.insert(v.clone())).collect()
+}
 fn cap(platform:&str)->usize{match platform{"x"=>280,"bluesky"=>300,"threads"=>500,"pinterest"=>500,_=>2200}}
 fn caption(row:&Value,platform:&str)->String{
  let title_raw=row["title"].as_str().unwrap_or("Purffle video");
@@ -24,7 +29,7 @@ fn caption(row:&Value,platform:&str)->String{
 fn auth(key:&str)->HeaderValue{HeaderValue::from_str(&format!("Apikey {key}")).unwrap_or(HeaderValue::from_static("Apikey"))}
 pub async fn publish(config:&crate::config::EngineConfig,row:&Value,token:&CancellationToken)->Value{
  if token.is_cancelled(){return json!({"error":"Cancelled"});}
- let requested=config.list("PUBLISH_TO").into_iter().filter(|p|p!="youtube").collect::<Vec<_>>();
+ let requested=relay_platforms(config.list("PUBLISH_TO"));
  if requested.is_empty(){return json!({});}
  let mut results=serde_json::Map::new();
  let ig_user=config.string("INSTAGRAM_USER_ID").unwrap_or("").trim();
@@ -169,4 +174,13 @@ fn normalize(results:&serde_json::Map<String,Value>,platforms:&[String])->Value{
    .or(v["job_id"].as_str()).or(v["id"].as_str());
   (p.clone(),json!({"status":status,"url":v["url"],"id":id,"error":error,"at":posted_at()}))
  }).collect())
+}
+
+#[cfg(test)]
+mod platform_tests{
+ use super::*;
+ #[test]fn filters_youtube_unknown_and_duplicate_destinations(){
+  assert_eq!(relay_platforms(vec!["youtube".into(),"Instagram".into(),"x".into(),"instagram".into(),"unknown".into(),"tiktok".into()]),
+   vec!["instagram".to_owned(),"x".to_owned(),"tiktok".to_owned()]);
+ }
 }
