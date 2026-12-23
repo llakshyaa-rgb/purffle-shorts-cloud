@@ -2325,30 +2325,30 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
  Json(json!(items.into_iter().take(limit).collect::<Vec<_>>()))
 }
 async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
- let lang=q.get("lang").map(String::as_str).unwrap_or("en");
- // edge-tts exposes the complete maintained Microsoft voice catalog. Use it
- // when its Python package is present; retain a small useful fallback otherwise.
- let script="import asyncio,json,edge_tts; print(json.dumps(asyncio.run(edge_tts.list_voices())))";
- for python in ["python3","python"] {
-  if let Ok(output)=tokio::process::Command::new(python).arg("-c").arg(script).output().await {
-   if output.status.success() {
-    if let Ok(items)=serde_json::from_slice::<Vec<Value>>(&output.stdout) {
-     let filtered=items.into_iter().filter_map(|v|{
-      let name=v.get("ShortName")?.as_str()?;
-      let locale=v.get("Locale").and_then(Value::as_str).unwrap_or("");
-      if !lang.is_empty()&&!locale.to_lowercase().starts_with(&lang.to_lowercase()){return None;}
-      Some(json!({"name":name,"gender":v.get("Gender").and_then(Value::as_str).unwrap_or("Unknown").to_lowercase(),
-       "locale":locale,"full_name":v.get("FriendlyName").and_then(Value::as_str).unwrap_or(name)}))
-     }).collect::<Vec<_>>();
-     if !filtered.is_empty(){return Json(json!(filtered));}
-    }
-   }
-   break;
-  }
- }
- let voices=if lang.starts_with("hi"){vec![("hi-IN-SwaraNeural","female","hi-IN"),("hi-IN-MadhurNeural","male","hi-IN")]}else{vec![("en-US-AriaNeural","female","en-US"),("en-US-GuyNeural","male","en-US"),("en-GB-SoniaNeural","female","en-GB"),("en-GB-RyanNeural","male","en-GB")]};
- Json(json!(voices.into_iter().map(|(name,gender,locale)|json!({"name":name,"gender":gender,"locale":locale})).collect::<Vec<_>>()))
+ let lang=q.get("lang").map(String::as_str).unwrap_or("en").to_lowercase();
+ // Curated Microsoft Edge Neural voice catalogue; synthesis itself is native Rust.
+ let voices=[
+  ("en-US-AriaNeural","female","en-US"),("en-US-GuyNeural","male","en-US"),("en-US-JennyNeural","female","en-US"),("en-US-DavisNeural","male","en-US"),
+  ("en-GB-SoniaNeural","female","en-GB"),("en-GB-RyanNeural","male","en-GB"),("en-AU-NatashaNeural","female","en-AU"),("en-AU-WilliamNeural","male","en-AU"),
+  ("hi-IN-SwaraNeural","female","hi-IN"),("hi-IN-MadhurNeural","male","hi-IN"),
+  ("es-ES-ElviraNeural","female","es-ES"),("es-ES-AlvaroNeural","male","es-ES"),("es-MX-DaliaNeural","female","es-MX"),("es-MX-JorgeNeural","male","es-MX"),
+  ("fr-FR-DeniseNeural","female","fr-FR"),("fr-FR-HenriNeural","male","fr-FR"),
+  ("de-DE-KatjaNeural","female","de-DE"),("de-DE-ConradNeural","male","de-DE"),
+  ("it-IT-ElsaNeural","female","it-IT"),("it-IT-DiegoNeural","male","it-IT"),
+  ("pt-BR-FranciscaNeural","female","pt-BR"),("pt-BR-AntonioNeural","male","pt-BR"),
+  ("ja-JP-NanamiNeural","female","ja-JP"),("ja-JP-KeitaNeural","male","ja-JP"),
+  ("ko-KR-SunHiNeural","female","ko-KR"),("ko-KR-InJoonNeural","male","ko-KR"),
+  ("zh-CN-XiaoxiaoNeural","female","zh-CN"),("zh-CN-YunxiNeural","male","zh-CN"),
+  ("ar-SA-ZariyahNeural","female","ar-SA"),("ar-SA-HamedNeural","male","ar-SA"),
+  ("ru-RU-SvetlanaNeural","female","ru-RU"),("ru-RU-DmitryNeural","male","ru-RU"),
+  ("bn-IN-TanishaaNeural","female","bn-IN"),("bn-IN-BashkarNeural","male","bn-IN"),
+  ("ta-IN-PallaviNeural","female","ta-IN"),("ta-IN-ValluvarNeural","male","ta-IN"),
+ ];
+ let filtered=voices.into_iter().filter(|(_,_,locale)|lang.is_empty()||locale.to_lowercase().starts_with(&lang))
+  .map(|(name,gender,locale)|json!({"name":name,"gender":gender,"locale":locale,"full_name":name})).collect::<Vec<_>>();
+ Json(json!(filtered))
 }
+
 async fn enqueue_draft(State(state):State<AppState>,Json(mut body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  body["draft_only"]=json!(true);enqueue_make(State(state),Json(body)).await
 }
