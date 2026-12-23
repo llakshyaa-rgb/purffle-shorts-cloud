@@ -44,13 +44,54 @@ pub(crate) fn media_terms(text:&str)->std::collections::HashSet<String>{
 }
 
 fn query_variants(query:&str)->Vec<String>{
- let stop=["the","and","for","with","from","into","about","how","why","what","when","where","show","explain","make","create","video","footage","photo"];
- let words=query.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|w.len()>2&&!stop.contains(w)).collect::<Vec<_>>();
+ // Match Python media.simplify_query/search fallback: keep concrete subject/action
+ // words, not presentation language or instructions to the search engine.
+ let stop=["the","a","an","of","and","in","on","with","for","to","at","by","from","into","about",
+  "how","what","why","when","where","who","show","explain","describe","tell","make","create",
+  "communicate","communicates","communicating","communicated","video","footage","photo","picture",
+  "image","images","illustration","beautiful","amazing","surprising","closeup"];
+ let words=query.to_lowercase().split(|c:char|!c.is_alphanumeric())
+  .filter(|w|w.len()>1&&!stop.contains(w)).map(stem_media_word).collect::<Vec<_>>();
  let mut out=Vec::new();
- if words.len()>=3{out.push(words.iter().take(6).copied().collect::<Vec<_>>().join(" "));}
- if words.len()>=2{out.push(words.iter().take(4).copied().collect::<Vec<_>>().join(" "));}
+ if words.len()>=3{out.push(words.iter().take(6).cloned().collect::<Vec<_>>().join(" "));}
+ if words.len()>=2{out.push(words.iter().take(4).cloned().collect::<Vec<_>>().join(" "));}
  out.retain(|v|!v.is_empty()&&!v.eq_ignore_ascii_case(query));
  out.dedup();out.truncate(2);out
+}
+fn commons_query_expansions(query:&str)->Vec<String>{
+ let q=query.to_ascii_lowercase();let mut out=Vec::new();
+ if ["astrocyte","neuron","microscopy"].iter().any(|w|q.contains(w)){
+  out.extend(["astrocytes neurons microscopy","astrocyte immunofluorescence","neurons glial cells microscopy","brain cells fluorescence microscopy"].map(str::to_owned));
+ }
+ if ["myelin","myelinated","nerve fiber","nerve fibers"].iter().any(|w|q.contains(w)){
+  out.extend(["myelinated nerve fibers microscopy","myelin immunofluorescence","nerve fiber microscopy"].map(str::to_owned));
+ }
+ if q.contains("brain")&&["glowing","neon","light","illustration","visual"].iter().any(|w|q.contains(w)){
+  out.extend(["brain neural network illustration","human brain MRI scan","brain scientific illustration"].map(str::to_owned));
+ }
+ if q.contains("brain")&&["sagittal","anatomy","section","mri"].iter().any(|w|q.contains(w)){
+  out.extend(["human brain sagittal section","brain sagittal MRI","brain anatomy medical illustration"].map(str::to_owned));
+ }
+ if q.contains("black hole"){
+  out.extend(["black hole accretion disk","black hole space astronomy","black hole illustration"].map(str::to_owned));
+ }
+ let mut seen=std::collections::HashSet::new();
+ std::iter::once(query.trim().to_owned()).chain(out).filter(|v|!v.is_empty()&&seen.insert(v.to_ascii_lowercase())).collect()
+}
+fn director_search_query(prompt:&str)->String{
+ let mut p=prompt.trim().to_owned();if p.is_empty(){return String::new();}
+ let labels=["DIAGRAM / EXPLANATORY GRAPHIC:","ORIGINAL DRAWN ILLUSTRATION:","SYMBOLIC VISUAL METAPHOR:",
+  "REAL-WORLD DOCUMENTARY FOOTAGE:","REALISTIC EDITORIAL PHOTOGRAPH:","FANTASY CINEMATIC FOOTAGE:","GAMEPLAY NATIVE FOOTAGE:"];
+ for label in labels{if p.to_ascii_uppercase().starts_with(label){p=p[label.len()..].trim().to_owned();break;}}
+ if let Some(pos)=p.to_ascii_uppercase().find("REUSABLE CHARACTER:"){p.truncate(pos);}
+ if p.to_ascii_uppercase().starts_with("OPENING HOOK FRAME:"){
+  if let Some(pos)=p.find(". "){p=p[pos+2..].to_owned();}
+ }
+ let first=p.split_inclusive(['.','!','?']).next().unwrap_or(&p);
+ let generic=["cinematic","documentary-style","real-world","realistic","editorial","photograph","portrait","vertical","framing","no text","no letters","no watermark","clear","specific","visible","action","lighting","composition","illustration","footage","photography"];
+ let cleaned=generic.iter().fold(first.to_owned(),|text,word|text.replace(word," "));
+ let words=cleaned.split(|c:char|!c.is_alphanumeric()&&c!='-'&&c!='\'').filter(|w|!w.is_empty()).take(9).collect::<Vec<_>>();
+ if words.len()<2{String::new()}else{words.join(" ")}
 }
 fn strip_metadata_html(value:&str)->String{
  let mut out=String::with_capacity(value.len());let mut inside=false;
@@ -188,7 +229,15 @@ impl MediaClient {
         }
         // Expand only when the exact query produced no candidates; retain its subject nouns.
         if out.is_empty(){
-            for variant in query_variants(&request.query){
+            // Provider fallbacks retain the subject nouns. Commons additionally gets
+            // domain-aware scientific/astronomy phrases instead of generic word truncation.
+            let mut variants=query_variants(&request.query);
+            if allow.iter().any(|v|v=="commons"||v=="wikimedia"){
+                for candidate in commons_query_expansions(&request.query).into_iter().skip(1){
+                    if !variants.iter().any(|v|v.eq_ignore_ascii_case(&candidate)){variants.push(candidate);}
+                }
+            }
+            for variant in variants{
                 let mut relaxed=request.clone();relaxed.query=variant;
                 if allow.iter().any(|v|v=="commons"||v=="wikimedia"){out.extend(self.commons_search(&relaxed,limit).await.unwrap_or_default());}
                 if let Some(key)=&self.pixabay{
@@ -367,6 +416,19 @@ mod tests{
  }
  #[test]fn adaptive_search_keeps_subject_words(){
   assert_eq!(query_variants("How the human brain processes visual information"),vec!["human brain processes visual information","human brain processes visual"]);
+ }
+ #[test]fn commons_expansion_covers_scientific_and_astronomy_queries(){
+  let brain=commons_query_expansions("glowing brain anatomy visual");
+  assert!(brain.iter().any(|q|q=="brain neural network illustration"));
+  assert!(brain.iter().any(|q|q=="human brain sagittal section"));
+  let astro=commons_query_expansions("astrocyte microscopy");
+  assert!(astro.iter().any(|q|q=="astrocyte immunofluorescence"));
+  let space=commons_query_expansions("black hole mystery");
+  assert!(space.iter().any(|q|q=="black hole accretion disk"));
+ }
+ #[test]fn director_query_discards_mode_and_style_boilerplate(){
+  assert_eq!(director_search_query("REAL-WORLD DOCUMENTARY FOOTAGE: Octopus swimming through kelp. Cinematic portrait framing, no text."),"Octopus swimming through kelp");
+  assert_eq!(director_search_query("REUSABLE CHARACTER: The explorer. A close-up of a face."),"");
  }
  #[test]fn media_terms_match_inflections_like_python(){
   let terms=media_terms("Octopuses are swimming through cities");
