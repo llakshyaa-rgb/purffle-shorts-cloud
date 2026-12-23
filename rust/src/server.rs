@@ -2597,8 +2597,11 @@ async fn tts_status(State(state):State<AppState>)->Json<Value>{
   }
   let model=config.string("TTS_MODEL").unwrap_or(if engine=="coqui"{"tts_models/en/ljspeech/vits"}else{""});
   let model_cache=config.cache_dir.join("models");
-  let cache_dir=model_cache.join(if engine=="kokoro"{"huggingface"}else{"coqui"});
-  let cache_exists=cache_dir.is_dir();
+  let legacy_cache=model_cache.join(if engine=="kokoro"{"huggingface"}else{"coqui"});
+  let native_kokoro_model=config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||model_cache.join("kokoro/model_quantized.onnx"));
+  let native_kokoro_voices=config.string("KOKORO_VOICES_DIR").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||model_cache.join("kokoro/voices"));
+  let native_kokoro_ready=cfg!(feature="native-kokoro")&&native_kokoro_model.is_file()&&native_kokoro_voices.exists();
+  let cache_exists=if engine=="kokoro"{native_kokoro_ready||legacy_cache.is_dir()}else{legacy_cache.is_dir()};
   let active=engines.get(engine).and_then(|v|v["installed"].as_bool())
    .unwrap_or(matches!(engine,"openai"|"elevenlabs"|"system"|"silent"));
   let key_ready=match engine{
