@@ -206,7 +206,7 @@ impl ScriptDocument {
         }else{let requested=style.trim().to_ascii_lowercase().replace('-',"_").replace(' ',"_");self.style=if requested=="character_film"{"fantasy".into()}else if requested=="long_form"{"longform".into()}else{requested};}
         self.language=language.to_owned();
         self.title=regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
-            .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']);
+            .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).to_owned();
         self.title=truncate_words_compat(&self.title,90);
         if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{truncate_words_compat(subject,90)};}
         self.hook_text=truncate_words_compat(&strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>(),48);
