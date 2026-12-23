@@ -297,13 +297,13 @@ impl ScriptDocument {
             if !next.dialogue.is_empty(){if !first.dialogue.is_empty(){first.dialogue.push(' ');}first.dialogue.push_str(&next.dialogue);}
             let mut query_parts=Vec::new();
             for part in [&first.search_query,&next.search_query]{
-                let part=part.trim_matches([' ',',',';']).trim();
-                if !part.is_empty()&&!query_parts.iter().any(|v:&String|v.eq_ignore_ascii_case(part)){query_parts.push(part.to_owned());}
+                let part=part.trim().trim_end_matches([' ',',',';']);
+                if !part.is_empty()&&!query_parts.iter().any(|v:&String|v.to_lowercase()==part.to_lowercase()){query_parts.push(part.to_owned());}
             }
             first.search_query=truncate_words_compat(&query_parts.join(" "),12);
             if first.search_query.is_empty(){first.search_query=subject.to_owned();}
             let prompt_parts=[first.visual_prompt.trim(),next.visual_prompt.trim()].into_iter().filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
-            if prompt_parts.len()>1&&!prompt_parts[0].eq_ignore_ascii_case(&prompt_parts[1]){
+            if prompt_parts.len()>1&&prompt_parts[0].to_lowercase()!=prompt_parts[1].to_lowercase(){
                 first.visual_prompt=format!("A coherent documentary shot connecting {} with {}. Keep both subjects visually clear; natural lighting, clear composition, vertical framing, no text.",prompt_parts[0].trim_end_matches('.'),prompt_parts[1].trim_end_matches('.'));
             }else if let Some(prompt)=prompt_parts.first(){first.visual_prompt=prompt.clone();}
             for word in next.emphasis{if first.emphasis.len()<3&&!first.emphasis.contains(&word){first.emphasis.push(word);}}
