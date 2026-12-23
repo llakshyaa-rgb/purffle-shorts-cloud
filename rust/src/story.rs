@@ -241,7 +241,7 @@ impl ScriptDocument {
             scene.search_query=truncate_words_compat(&clean_search_text(&scene.search_query),60);
             let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
                 .map(emphasis_key_compat).filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
-            let stop=["the","and","but","for","with","that","this","was","are","you","your","its","his","her","they","them","their","from","have","has","had","not","all","can","will","just","into","is","it","a","an","to","of","in","on","at","as","or","be","by"];
+            let stop=["the","and","but","for","with","that","this","was","are","you","your","its","his","her","they","them","their","from","have","has","had","not","all","can","will","just","into"];
             let mut seen_emphasis=std::collections::HashSet::new();
             scene.emphasis=scene.emphasis.iter().flat_map(|v|v.split_whitespace()).map(|v|emphasis_key_compat(v))
                 .filter(|v|!v.is_empty()&&v.chars().any(|ch|ch.is_alphanumeric()||ch=='_')&&!stop.contains(&v.as_str())&&spoken.contains(v)&&seen_emphasis.insert(v.clone())).take(3).collect();
