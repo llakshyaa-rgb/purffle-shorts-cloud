@@ -67,10 +67,15 @@ pub(crate) fn visual_asset_relevance(asset:&VisualAsset,query:&str)->f64{
     query_terms.intersection(&prompt_terms).count() as f64/query_terms.len() as f64
 }
 
+fn python_round_usize(value:f64)->usize{
+ let floor=value.floor();let fraction=value-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as u64)%2==0{floor}else{floor+1.0};
+ rounded.max(0.0) as usize
+}
 fn spoken_units(text:&str,language:&str)->usize{
  let language=language.split('-').next().unwrap_or("en");
  if language=="zh"||language=="ja"{
-  ((text.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2).round() as usize).max(1)
+  python_round_usize(text.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2).max(1)
  }else{text.split_whitespace().count()}
 }
 fn strip_metadata_emoji(value:&str)->String{
@@ -118,9 +123,9 @@ impl GenerationEngine {
         let style_key=requested_style.trim().to_ascii_lowercase().replace('-',"_").replace(' ',"_");
         let style=match style_key.as_str(){"character_film"=>"fantasy","long_form"=>"longform",_=>requested_style};
         let style_guidance = style_guidance(style);
-        let target_words=(seconds as f64*3.8).round() as usize;
+        let target_words=(seconds as f64*3.8) as usize;
         let scene_cap=match style{"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
-        let target_scenes=match style{"longform"=>(seconds as f64/8.0).round() as usize,"chat"=>(seconds as f64/2.8).round() as usize,_=>(seconds as f64/3.5).round() as usize}.clamp(3,scene_cap);
+        let target_scenes=match style{"longform"=>python_round_usize(seconds as f64/8.0),"chat"=>python_round_usize(seconds as f64/2.8),_=>python_round_usize(seconds as f64/3.5)}.clamp(3,scene_cap);
         if self.config.boolean("OFFLINE") || request.offline_demo {
             let mut script = offline_demo(&request.prompt, style, language, seconds)?;
             script.normalize(&request.prompt,style,language,seconds)?;
