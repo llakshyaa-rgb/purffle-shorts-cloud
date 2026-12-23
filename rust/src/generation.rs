@@ -472,11 +472,13 @@ impl GenerationEngine {
                 }else{base_prompt.to_owned()};
                 let prompt=first_prompt.as_str();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
+                let visual_kind=crate::visual_library::visual_type(&scene.search_query,prompt);
+                let local_mode=if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else if visual_mode.is_empty()&&visual_kind=="diagram"{"diagram"}else{"illustration"};
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let style_key=if character.is_empty(){self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition")}else{character};
                 
-                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else{"illustration"},style_key);
+                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,local_mode,style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 let upper_prompt=prompt.to_ascii_uppercase();
                 let is_character_scene=character_film||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
@@ -523,7 +525,6 @@ impl GenerationEngine {
                 let scene_number=index.to_string();
                 let preference_key=ContentCache::key(&[script.topic.as_bytes(),scene_number.as_bytes(),scene.search_query.as_bytes()]);
                 let preference=u64::from_str_radix(&preference_key[..8],16).unwrap_or_default()%100<78;
-                let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
                 let local_first=local_assets&&scene_sources.is_empty()&&!character_film
                     &&(matches!(visual_mode,"illustration"|"diagram"|"symbolic")
                         ||(visual_mode.is_empty()&&visual_kind=="diagram")
@@ -572,6 +573,8 @@ impl GenerationEngine {
                 let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let sentences=scene.narration.split(|ch|".!?".contains(ch)).map(str::trim).filter(|v|!v.is_empty()).collect::<Vec<_>>();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
+                let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
+                let local_mode=if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else if visual_mode.is_empty()&&visual_kind=="diagram"{"diagram"}else{"illustration"};
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
@@ -638,7 +641,7 @@ impl GenerationEngine {
                     }else{shot_prompt.clone()};
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
-                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
+                    let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,local_mode,style_key);
                     let visual=if shot_prompt.to_ascii_uppercase().contains("ABSTRACT GRADIENT BACKGROUND:"){
                         self.generate_intentional_gradient(&shot_prompt,index+1+part*1000).await
                     }else if character_film&&scene_sources.is_empty(){
