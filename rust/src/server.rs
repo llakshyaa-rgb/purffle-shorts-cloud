@@ -1420,7 +1420,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
       let quality=body.get("resolution_quality").and_then(Value::as_str).unwrap_or("1080p");
-      let (w,h)=crate::config::export_resolution(body.get("aspect").and_then(Value::as_str),resolution,quality);
+      let aspect=body.get("aspect").and_then(Value::as_str).or_else(||config.string("ASPECT"));
+      let (w,h)=crate::config::export_resolution(aspect,resolution,quality);
       let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
       let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
