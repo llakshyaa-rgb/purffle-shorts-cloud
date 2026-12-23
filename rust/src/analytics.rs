@@ -274,3 +274,27 @@ mod tests{
   let result=report(&rows);assert_eq!(result["uploaded"],1);assert_eq!(result["mature_videos"],0);
  }
 }
+
+#[cfg(test)]
+mod style_sampling_tests{
+ use super::*;
+ use serde_json::Map;
+ #[test]fn style_sampling_waits_for_eight_mature_original_results(){
+  let path=std::env::temp_dir().join(format!("purffle-style-sampling-{}.db",std::process::id()));
+  let history=History::open(&path).unwrap();
+  let candidates=vec!["story".to_owned(),"facts".to_owned()];
+  assert!(choose_style_with_seed(&history,&candidates,42).is_none());
+  let uploaded=(chrono::Utc::now()-chrono::Duration::hours(72)).to_rfc3339_opts(chrono::SecondsFormat::Secs,true);
+  for index in 0..8{
+   let mut fields=Map::new();fields.insert("title".into(),json!(format!("Video {index}")));
+   fields.insert("style".into(),json!(if index%2==0{"story"}else{"facts"}));
+   fields.insert("views".into(),json!(100+index*25));fields.insert("score".into(),json!(70));
+   fields.insert("uploaded_at".into(),json!(uploaded));fields.insert("youtube_id".into(),json!(format!("video-{index}")));
+   history.add_video(&fields).unwrap();
+  }
+  let first=choose_style_with_seed(&history,&candidates,42).unwrap();
+  let second=choose_style_with_seed(&history,&candidates,42).unwrap();
+  assert_eq!(first,second);assert!(candidates.contains(&first));
+  drop(history);let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
+ }
+}
