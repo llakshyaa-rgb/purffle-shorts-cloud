@@ -39,6 +39,7 @@ fn strip_emoji_text(value:&str)->String{
   let n=*ch as u32;
   !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)
    &&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
+   &&n!=0x200D&&n!=0x20E3&&!(0xE0020..=0xE007F).contains(&n)
  }).collect()
 }
 fn clean_narration_text(value:&str)->String{
