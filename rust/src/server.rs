@@ -2396,7 +2396,7 @@ async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::H
   ("ta-IN-PallaviNeural","female","ta-IN"),("ta-IN-ValluvarNeural","male","ta-IN"),
  ];
  let fallback_rows=fallback.into_iter().map(|(name,gender,locale)|json!({"ShortName":name,"Gender":gender,"Locale":locale,"FriendlyName":name})).collect::<Vec<_>>();
- let rows=fetched.as_ref().map(|rows|rows.as_slice()).filter(|rows|!rows.is_empty()).unwrap_or(fallback_rows.as_slice());
+ let rows=match fetched.as_ref(){Ok(rows) if !rows.is_empty()=>rows.as_slice(),_=>fallback_rows.as_slice()};
  let lang=q.get("lang").map(|v|v.to_ascii_lowercase());
  let mut filtered=rows.iter().filter_map(|row|{
   let name=row.get("ShortName").or_else(||row.get("Name"))?.as_str()?;
