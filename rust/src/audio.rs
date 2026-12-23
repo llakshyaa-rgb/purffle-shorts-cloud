@@ -856,4 +856,22 @@ mod tests {
     #[test] fn voice_cache_key_matches_python_identity_width(){assert_eq!(voice_cache_key("hello","edge","en","aria","","+8%","","auto").len(),32);}
     #[test] fn voice_picker_uses_default_for_empty_list(){assert_eq!(pick_voice(" , ","fallback"),"fallback");}
     #[test] fn voice_picker_never_returns_comma_joined_value(){assert!(["a","b"].contains(&pick_voice("a,b","fallback").as_str()));}
+    #[test] fn edge_voice_defaults_cover_reference_languages(){
+        let expected = [("en","en-US-AndrewMultilingualNeural"),("es","es-MX-JorgeNeural"),("fr","fr-FR-HenriNeural"),("de","de-DE-ConradNeural"),("hi","hi-IN-MadhurNeural"),("ja","ja-JP-KeitaNeural"),("zh","zh-CN-YunxiNeural"),("ta","ta-IN-ValluvarNeural")];
+        for (language, voice) in expected { assert_eq!(default_edge_voice(language), voice, "language={language}"); }
+    }
+    #[test] fn second_edge_voice_defaults_are_distinct(){
+        for language in ["en","es","fr","de","hi","ja","zh"] { assert_ne!(default_edge_voice(language), default_second_edge_voice(language), "language={language}"); }
+    }
+    #[test] fn cloud_and_local_engine_defaults_match_python(){
+        assert_eq!(default_voice("openai","en"), "onyx");
+        assert_eq!(default_voice("elevenlabs","en"), "pNInz6obpgDQGcFmaJgB");
+        assert_eq!(default_voice("kokoro","en"), "am_michael");
+        assert_eq!(default_voice("coqui","en"), "");
+        assert_eq!(default_voice("silent","en"), "silent");
+    }
+    #[test] fn language_region_suffix_uses_base_voice(){
+        assert_eq!(default_edge_voice("en-US"), default_edge_voice("en"));
+        assert_eq!(default_second_edge_voice("hi-IN"), default_second_edge_voice("hi"));
+    }
 }
