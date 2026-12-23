@@ -736,9 +736,10 @@ fn parse_whisper_cpp_words(raw:&str)->Option<Vec<Word>>{
  if !current.trim().is_empty(){words.push(Word::new(current.trim().to_owned(),start,end));}
  (!words.is_empty()).then_some(words)
 }
-async fn align_with_whisper_cpp(audio:&Path,language:&str,explicit_model:&str)->Option<Vec<Word>>{
+async fn align_with_whisper_cpp(audio:&Path,language:&str,configured_model:&str,explicit_model:&str)->Option<Vec<Word>>{
  let mut candidates=Vec::<PathBuf>::new();
  if !explicit_model.trim().is_empty(){candidates.push(PathBuf::from(explicit_model));}
+ if !configured_model.trim().is_empty()&&configured_model!="auto"{candidates.push(PathBuf::from(configured_model));}
  if let Ok(path)=std::env::var("WHISPER_MODEL_PATH"){candidates.push(PathBuf::from(path));}
  if let Ok(path)=std::env::var("WHISPER_CPP_MODEL"){candidates.push(PathBuf::from(path));}
  candidates.extend(["models/ggml-base.en.bin","models/ggml-base.bin","models/ggml-small.bin"]
@@ -802,7 +803,7 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
     };
     if local_model.is_empty() && !cached_named{return None;}
     if !local_model.is_empty() && !std::path::Path::new(local_model).exists(){return None;}
-    if let Some(words)=align_with_whisper_cpp(path,language,local_model).await{return Some(words);}
+    if let Some(words)=align_with_whisper_cpp(path,language,configured,local_model).await{return Some(words);}
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
     let script=r#"import json,sys,os,subprocess
 audio,model,language,prompt,local_model,mode,cache=sys.argv[1:]
