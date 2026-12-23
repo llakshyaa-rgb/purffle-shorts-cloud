@@ -681,33 +681,44 @@ impl GenerationEngine {
         let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
         tokio::fs::create_dir_all(&root).await?;
         let root=tokio::fs::canonicalize(&root).await.context("could not resolve local asset library directory")?;
-        let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
-        let py=r#"import json,sys
-from pathlib import Path
-sys.path.insert(0,str(Path.cwd()))
-from purffle_shorts.asset_library import get_or_create_asset,ensure_character_collection
-root=Path(sys.argv[1])
-if sys.argv[8].startswith("purffle_"): ensure_character_collection(root,int(sys.argv[4]),int(sys.argv[5]))
-asset=get_or_create_asset(root,sys.argv[2],sys.argv[3],int(sys.argv[4]),int(sys.argv[5]),int(sys.argv[6]),sys.argv[7],sys.argv[8])
-print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset["visual_type"]}))
-"#;
-        let mut last_error=String::new();
-        for python in ["python3","python"]{
-            match tokio::process::Command::new(python).current_dir(project_root).env("PYTHONPATH",project_root)
-                .arg("-c").arg(py).arg(&root).arg(if query.trim().is_empty(){prompt}else{query})
-                .arg(prompt).arg(width.to_string()).arg(height.to_string()).arg(scene.to_string()).arg(mode).arg(style_key).output().await{
-                Ok(output) if output.status.success()=>{
-                    let value:Value=serde_json::from_slice(&output.stdout).context("local asset library returned invalid JSON")?;
-                    let path=PathBuf::from(value["path"].as_str().context("local asset path missing")?);
-                    anyhow::ensure!(path.extension().and_then(|v|v.to_str())==Some("png")&&path.is_file(),"local asset library did not create a PNG");
-                    return Ok(VisualAsset{scene,part:0,model:format!("local:{mode}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
-                }
-                Ok(output)=>{last_error=String::from_utf8_lossy(&output.stderr).chars().take(400).collect();break;}
-                Err(error)=>last_error=error.to_string(),
-            }
+        let query=if query.trim().is_empty(){prompt}else{query};
+        let visual_type=crate::visual_library::visual_type(query,prompt);
+        let render_mode=if mode=="diagram"||visual_type=="diagram"{"diagram"}else{"illustration"};
+        let key=crate::asset_library::asset_key(query,prompt,width,height,scene as u32,"");
+        if let Some(existing)=crate::asset_library::get(&root,&key)?{
+            return Ok(VisualAsset{scene,part:0,model:format!("local:{render_mode}"),path:existing.path,cached:true,
+                is_image:true,media_key:key,prompt:prompt.to_owned(),credit:String::new()});
         }
-        anyhow::bail!("Python/Pillow asset library unavailable: {last_error}")
+        let spec=crate::visual_library::VisualSpec{query:query.to_owned(),prompt:prompt.to_owned(),
+            style:mode.to_owned(),mode:render_mode.to_owned(),style_key:style_key.to_owned(),
+            variation:scene as u32,width,height,seed:scene as u64};
+        let svg=crate::visual_library::make_visual(&spec);
+        let svg_path=root.join(format!("{key}.svg"));
+        let png_path=root.join(format!("{key}.png"));
+        tokio::fs::write(&svg_path,&svg).await?;
+        let render_svg=svg.clone();
+        let render_path=png_path.clone();
+        tokio::task::spawn_blocking(move||->Result<()>{
+            let options=resvg::usvg::Options::default();
+            let tree=resvg::usvg::Tree::from_str(&render_svg,&options)
+                .map_err(|e|anyhow::anyhow!("native SVG parse failed: {e}"))?;
+            let mut pixmap=resvg::tiny_skia::Pixmap::new(width,height)
+                .ok_or_else(||anyhow::anyhow!("could not allocate {width}x{height} local artwork"))?;
+            resvg::render(&tree,resvg::tiny_skia::Transform::default(),&mut pixmap.as_mut());
+            pixmap.save_png(&render_path).context("could not rasterize native SVG artwork")?;
+            Ok(())
+        }).await.context("native artwork rasterizer task failed")??;
+        let record=crate::asset_library::AssetRecord{
+            key:key.clone(),query:query.to_owned(),prompt:prompt.to_owned(),width,height,variation:scene as u32,
+            path:png_path.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned(),
+            created_at:chrono::Utc::now().to_rfc3339(),character:String::new(),style_key:style_key.to_owned(),
+            visual_type:render_mode.to_owned(),uses:0,last_used_at:String::new(),metadata:std::collections::BTreeMap::new()
+        };
+        let saved=crate::asset_library::register(&root,record)?;
+        let _=tokio::fs::remove_file(svg_path).await;
+        Ok(VisualAsset{scene,part:0,model:format!("local:{render_mode}"),path:saved.path,cached:false,
+            is_image:true,media_key:key,prompt:prompt.to_owned(),credit:String::new()})
     }
 
     /// Recover a missing production shot using real media/artwork providers before
@@ -722,7 +733,7 @@ print(json.dumps({"path":str(asset["path"]),"id":asset["id"],"visual_type":asset
         }
         match self.generate_local_visual(prompt,prompt,scene,"illustration","purffle_recovery").await{
             Ok(asset)=>return Ok(asset),
-            Err(error)=>failures.push(format!("local Pillow recovery: {error:#}")),
+            Err(error)=>failures.push(format!("native Rust local artwork recovery: {error:#}")),
         }
         match self.generate_offline_visual(prompt,scene).await{
             Ok(asset)=>Ok(asset),
