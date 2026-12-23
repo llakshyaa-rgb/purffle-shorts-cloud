@@ -184,6 +184,12 @@ pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
 
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn maturity_prefers_publish_at_over_uploaded_at_like_python_sql_coalesce(){
+  let now=chrono::Utc::now();let old=(now-chrono::Duration::hours(72)).to_rfc3339();let recent=(now-chrono::Duration::hours(24)).to_rfc3339();
+  assert!(is_mature(&json!({"publish_at":old,"uploaded_at":recent}),&now));
+  let future=(now+chrono::Duration::hours(2)).to_rfc3339();
+  assert!(!is_mature(&json!({"publish_at":future,"uploaded_at":old}),&now));
+ }
  #[test]fn spearman_detects_monotonic_order(){assert_eq!(spearman(&[1.0,2.0,3.0],&[10.0,20.0,30.0]),Some(1.0));}
  #[test]fn median_handles_even_and_odd(){assert_eq!(median(vec![1.0,3.0]),Some(2.0));assert_eq!(median(vec![1.0,2.0,3.0]),Some(2.0));}
 }
