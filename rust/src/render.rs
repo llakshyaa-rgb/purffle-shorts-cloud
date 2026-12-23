@@ -316,6 +316,65 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
  Ok(ClipOverlayAssets{captions:None,captions_ass:Some((ass_path,asset_dir)),overlays:Vec::new()})
 }
 
+
+fn ass_clock(seconds:f64)->String{
+ let cs=(seconds.max(0.0)*100.0).round() as u64;
+ format!("{}:{:02}:{:02}.{:02}",cs/360000,(cs/6000)%60,(cs/100)%60,cs%100)
+}
+fn ass_text(value:&str)->String{
+ value.replace('\\',r"\\").replace('{',r"\{").replace('}',r"\}").replace('\n',r"\N")
+}
+fn timeline_caption_ass(request:&RenderRequest,total:f64)->String{
+ let mut ass=format!(r#"[Script Info]
+ScriptType: v4.00+
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+PlayResX: {}
+PlayResY: {}
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{}, {},&H00FFFFFF,&H0000FFFF,&H80000000,&H64000000,-1,0,0,0,100,100,0,0,1,{},1,{},48,48,80,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"#,request.width,request.height,
+  if request.caption_font.trim().is_empty(){"Arial"}else{request.caption_font.as_str()},
+  request.caption_fontsize.max(18),
+  if request.caption_style=="manga"{6}else{4},
+  if request.caption_style=="manga"{5}else{2});
+ let max_words=request.caption_max_words.clamp(1,6);
+ let mut groups=Vec::<Vec<&crate::timing::Word>>::new();
+ let mut current=Vec::new();
+ for word in request.caption_words.iter().filter(|w|w.end>w.start&&!w.text.trim().is_empty()&&w.start<total){
+  let split=current.last().is_some_and(|prev:&&crate::timing::Word|{
+   prev.text.trim_end().chars().last().is_some_and(|ch|".!?".contains(ch))
+    ||word.start-prev.end>0.72||word.end-current[0].start>2.8
+  });
+  if split||current.len()>=max_words{
+   if !current.is_empty(){groups.push(std::mem::take(&mut current));}
+  }
+  current.push(word);
+ }
+ if !current.is_empty(){groups.push(current);}
+ let alignment=match request.caption_position.to_ascii_lowercase().as_str(){"top"|"upper"=>8,"bottom"|"lower"=>2,_=>5};
+ let y=match alignment{8=>request.height as f64*0.18,2=>request.height as f64*0.84,_=>request.height as f64*0.62};
+ for group in groups{
+  let start=group[0].start.max(0.0);let end=group.last().unwrap().end.min(total).max(start+0.08);
+  let mut text=String::new();
+  for word in group{
+   let raw=if request.caption_uppercase{word.text.to_uppercase()}else{word.text.clone()};
+   let emphasis=request.caption_emphasis&&request.caption_emphasis_words.iter().any(|v|v.eq_ignore_ascii_case(raw.trim()));
+   let duration=((word.end-word.start).max(0.04)*100.0).round().clamp(1.0,500.0) as u32;
+   if emphasis{text.push_str(&format!(r"{{\1c&H0060D8FF&\kf{duration}}}"));}else{text.push_str(&format!(r"{{\kf{duration}}}"));}
+   text.push_str(&ass_text(raw.trim()));text.push(' ');
+  }
+  ass.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an{alignment}\\pos({},{})\\fad(60,80)}}{}\n",
+   ass_clock(start),ass_clock(end),request.width/2,y as u32,text.trim_end()));
+ }
+ ass
+}
+
 pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  anyhow::ensure!(request.scenes.len()<=300,"render is limited to 300 shots per job");
  anyhow::ensure!(request.width>=144&&request.height>=144&&request.width<=3840&&request.height<=3840,"invalid render dimensions");
@@ -400,35 +459,15 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
    }
   }
  }
- #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
- let mut pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
- let mut caption_asset:Option<PillowAsset>=None;
- if !request.caption_words.is_empty()||request.overlays.iter().any(|o|matches!(o.kind.to_ascii_lowercase().as_str(),"chat"|"reddit"|"post_card"|"creator_panel"|"panel"|"number_badge"|"badge"|"hook"|"callout"|"watermark"|"mascot"|"narrator_callout")){
-  let asset_dir=std::env::current_dir()?.join(output.parent().unwrap_or_else(||Path::new(".")).join(format!(".purffle-overlays-{}",std::process::id())));
-  let payload=serde_json::json!({"width":request.width,"height":request.height,"language":request.language,"total":total,"overlays":&request.overlays,
-   "caption_words":&request.caption_words,"caption_style":request.caption_style,"caption_position":request.caption_position,
-   "caption_font":request.caption_font,"caption_fontsize":request.caption_fontsize,"caption_max_words":request.caption_max_words,
-   "caption_uppercase":request.caption_uppercase,"caption_emphasis":request.caption_emphasis,
-   "caption_emphasis_words":&request.caption_emphasis_words,"script_style":request.script_style,"fps":request.fps,
-   "chat_timeline":request.overlays.iter().any(|o|o.kind.eq_ignore_ascii_case("chat")),"narrator_topic":request.narrator_topic.clone()});
-  let project_root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or_else(||Path::new("."));
-  let helper=Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts").join("build_overlays.py");
-  if helper.is_file(){
-   let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
-   let result=Command::new(python).current_dir(project_root).env("PYTHONPATH",project_root).arg(&helper).arg(serde_json::to_string(&payload)?).arg(&asset_dir).output().await;
-   if let Ok(output)=result{if output.status.success(){
-    if let Ok(value)=serde_json::from_slice::<serde_json::Value>(&output.stdout){
-     if let Some(map)=value.as_object(){for (key,entry) in map{
-      let parsed=(entry.get("path").and_then(serde_json::Value::as_str),entry.get("concat").and_then(serde_json::Value::as_bool),entry.get("x").and_then(serde_json::Value::as_i64),entry.get("y").and_then(serde_json::Value::as_i64));
-      if let (Some(path),Some(concat),Some(x),Some(y))=parsed{if Path::new(path).is_file(){
-       let asset=PillowAsset{path:path.into(),concat,x,y};
-       if key=="captions"{caption_asset=Some(asset);}else if let Ok(index)=key.parse::<usize>(){pillow_assets.insert(index,asset);}
-      }}
-     }}
-    }
-   }}
-  }
+ // Native Rust ASS captions and FFmpeg drawtext overlays replace the Python/Pillow helper.
+ if !request.caption_words.is_empty(){
+  let ass_path=PathBuf::from(format!("{}.captions.ass",output.display()));
+  if let Some(parent)=ass_path.parent(){tokio::fs::create_dir_all(parent).await?;}
+  tokio::fs::write(&ass_path,timeline_caption_ass(&request,total)).await?;
+  request.subtitles=Some(ass_path.display().to_string());
  }
+ let pillow_assets=std::collections::HashMap::<usize,()> ::new();
+ let caption_asset:Option<()> = None;
  let ffmpeg=crate::process::ffmpeg_bin().context("FFmpeg executable is unavailable")?;
   let mut cmd=Command::new(ffmpeg).kill_on_drop(true); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
