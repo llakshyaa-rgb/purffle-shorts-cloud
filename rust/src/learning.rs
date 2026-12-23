@@ -8,6 +8,11 @@ const NOTES_KEY:&str="learning_notes";
 
 fn num(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|n|n as f64)).unwrap_or(0.0)}
 fn text(v:&Value,k:&str)->String{v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()}
+fn python_round(value:f64,places:u32)->f64{
+ let factor=10_f64.powi(places as i32);let scaled=value*factor;let floor=scaled.floor();let fraction=scaled-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as i64)%2==0{floor}else{floor+1.0};
+ rounded/factor
+}
 fn comma_count(value:u64)->String{
  let mut digits=value.to_string();let mut index=digits.len() as isize-3;
  while index>0{digits.insert(index as usize,',');index-=3;}digits
@@ -109,22 +114,23 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
   let topic=text(r,"topic");let topic=if topic.trim().is_empty(){text(r,"subject")}else{topic};if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(r);}
   if let Some(h)=local_hour(r,timezone){hours.entry(h).or_default().push(num(r,"views"));}
  }
- let style_rows=styles.into_iter().map(|(name,items)|{
+ let mut style_rows=styles.into_iter().map(|(name,items)|{
   let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
   let engagement=items.iter().filter(|r|num(r,"views")>0.0).map(|r|100.0*(num(r,"likes")+num(r,"comments"))/num(r,"views")).collect::<Vec<_>>();
   let retention=items.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>();
-  json!({"style":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0),
-   "median_engagement_percent":median(engagement),"median_average_view_percentage":median(retention)})
+  json!({"style":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0).max(0.0) as u64,
+   "median_engagement_percent":median(engagement).map(|v|python_round(v,2)),"median_average_view_percentage":median(retention).map(|v|python_round(v,2))})
  }).collect::<Vec<_>>();
+ style_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));
  let mut topic_rows=topics.into_iter().filter(|(_,v)|v.len()>=2).map(|(name,items)|{
   let views=items.iter().map(|r|num(r,"views")).collect::<Vec<_>>();
   let engagement=items.iter().filter(|r|num(r,"views")>0.0).map(|r|100.0*(num(r,"likes")+num(r,"comments"))/num(r,"views")).collect::<Vec<_>>();
   let retention=items.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).map(|r|num(r,"average_view_percentage")).collect::<Vec<_>>();
-  json!({"topic":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0),
-   "median_engagement_percent":median(engagement),"median_average_view_percentage":median(retention)})
+  json!({"topic":name,"videos":items.len(),"median_views":median(views).unwrap_or(0.0).max(0.0) as u64,
+   "median_engagement_percent":median(engagement).map(|v|python_round(v,2)),"median_average_view_percentage":median(retention).map(|v|python_round(v,2))})
  }).collect::<Vec<_>>();
  topic_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));topic_rows.truncate(8);
- let mut hour_rows=hours.into_iter().filter(|(_,v)|v.len()>=2).map(|(hour,views)|json!({"hour":hour,"videos":views.len(),"median_views":median(views).unwrap_or(0.0)})).collect::<Vec<_>>();
+ let mut hour_rows=hours.into_iter().filter(|(_,v)|v.len()>=2).map(|(hour,views)|json!({"hour":hour,"videos":views.len(),"median_views":median(views).unwrap_or(0.0).max(0.0) as u64})).collect::<Vec<_>>();
  hour_rows.sort_by(|a,b|num(b,"median_views").total_cmp(&num(a,"median_views")));hour_rows.truncate(5);
  let ranked=mature.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let mut best=ranked.clone();best.sort_by(|a,b|crate::analytics::score(b).total_cmp(&crate::analytics::score(a)));let best_count=5.min((ranked.len()/2).max(1));best.truncate(best_count);
@@ -151,7 +157,8 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
  if !topic_rows.is_empty(){note_lines.push(format!("Repeated-topic signal: {}",topic_rows.iter().take(4).map(|row|format!("{} ({} videos, median {} views)",row["topic"].as_str().unwrap_or("unknown"),row["videos"].as_u64().unwrap_or(0),comma_count(num(row,"median_views").round().max(0.0) as u64))).collect::<Vec<_>>().join("; ")));}
  note_lines.push("Next-video rules: choose a fresh topic automatically from configured niches/topic sources; avoid recent titles and duplicate angles; use repeated performance patterns as hypotheses, not guarantees; never sacrifice factual accuracy or story clarity for views. Use visual examples as relevance guidance, not a requirement to copy their asset mix or editing.".into());
  let notes=note_lines.join("\n\n");
- let calibration=json!({"score_vs_views":score_views,"score_vs_retention":score_retention,"styles":style_rows,"topics":topic_rows,"hours":hour_rows});
+ let calibration=json!({"videos":mature.len(),"scored":scored.len(),"retention_scored":retained.len(),"timezone":if timezone.is_empty(){"server local time"}else{timezone},
+  "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,"hours":hour_rows});
  let payload=json!({"updated_at":updated_at,"stats_updated":stats_updated,"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),"videos_with_stats":with_stats,"videos_with_retention":with_retention,
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
