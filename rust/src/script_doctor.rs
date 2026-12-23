@@ -29,6 +29,15 @@ fn echo_root(word:&str)->String{
  else if word.len()>5&&word.ends_with("ed"){word[..word.len()-2].to_owned()}
  else{word.to_owned()}
 }
+fn opens_with_python_greeting(value:&str)->bool{
+ let text=value.trim().to_lowercase();
+ for prefix in ["hi","hey","hello","welcome","what's up","whats up","in this video","today we","today i","let's talk","lets talk"]{
+  if let Some(rest)=text.strip_prefix(prefix){
+   if rest.chars().next().is_none_or(|ch|!ch.is_alphanumeric()&&ch!='_'){return true;}
+  }
+ }
+ false
+}
 fn sentence_parts(value:&str)->Vec<&str>{
  value.split(|c|matches!(c,'.'|'!'|'?'|'。'|'！'|'？')).map(str::trim).filter(|v|!v.is_empty()).collect()
 }
@@ -142,7 +151,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  if !matches!(script.style.as_str(),"chat"|"dialogue"|"fantasy")&&hook_words>16{
   out.push(format!("The opening scene has {hook_words} words; consider tightening the first spoken sentence."));
  }
- if language=="en"&&["hi","hey","hello","welcome","what's up","whats up","in this video","today we're","today we are","today i'm","today i am","let's talk","lets talk"].iter().any(|v|first.trim().to_lowercase().starts_with(v)){
+ if language=="en"&&opens_with_python_greeting(first){
   out.push("The hook opens with a greeting or generic intro; consider starting closer to the subject.".into());
  }
  let total=spoken_count(&script.narration_text(),&script.language);
@@ -219,6 +228,13 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn greeting_lint_observes_python_word_boundaries(){
+  assert!(opens_with_python_greeting("Hi, everyone."));
+  assert!(opens_with_python_greeting("Today we explore the ocean."));
+  assert!(opens_with_python_greeting("Today I'm showing you something."));
+  assert!(!opens_with_python_greeting("History begins with a map."));
+  assert!(!opens_with_python_greeting("Heyday of the Roman empire."));
+ }
  #[test]fn rubric_uses_python_weighted_six_dimension_score(){let value=json!({"hook":10.0,"curiosity":10.0,"pacing":10.0,"specificity":10.0,"payoff":10.0,"accuracy":10.0});assert_eq!(rubric_score(&value),Some(100));}
  #[test]fn character_film_dialogue_lines_are_not_misreported_as_voiceover(){
   let mut script=ScriptDocument::default();script.style="fantasy".into();script.language="en".into();
