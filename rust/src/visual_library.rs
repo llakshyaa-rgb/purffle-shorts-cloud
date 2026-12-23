@@ -80,7 +80,21 @@ pub fn make_visual(spec:&VisualSpec)->String{
  let scale=[0.18,0.20,0.17,0.21][composition];
  let center_x=w as f64*0.5+x_shift;let center_y=h as f64*0.46+y_shift;let radius=(w.min(h) as f64*scale).max(24.0);
  let (diagram_title,diagram_labels)=diagram_kind(&format!("{} {}",spec.query,spec.prompt));
- let subject=subject_kind(&format!("{} {}",spec.query,spec.prompt));
+ let scene_text=format!("{} {}",spec.query,spec.prompt);
+ let subject=subject_kind(&scene_text);
+ let scene_words=words(&scene_text);
+ let horror=scene_words.iter().any(|word|["horror","haunted","ghost","shadow","dark","night","creepy","scary","door","wardrobe","basement","monster","mystery","secret","whisper","knock","boy","girl","room","discovered","behind","missing","vanished","disappear","stranger","haunting","eerie","attic","corridor"].contains(&word.as_str()));
+ let room_context=if ["wardrobe","door","bedroom","room"].contains(&subject)||(horror&&["behind","knock","sealed","opened"].iter().any(|word|scene_words.contains(*word))){
+  format!(r#"<g fill="none" stroke="#44506a" stroke-width="5" opacity=".8"><path d="M {x1:.1} {y1:.1} H {x2:.1} V {y2:.1} H {x1:.1} Z M {x1:.1} {y1:.1} L {cx:.1} {roof:.1} L {x2:.1} {y1:.1}"/></g><rect x="{wx:.1}" y="{wy:.1}" width="{ww:.1}" height="{wh:.1}" fill="#10192f" stroke="{secondary}" stroke-width="5"/><path d="M {wxm:.1} {wy:.1} V {wyb:.1} M {wx:.1} {wym:.1} H {wxb:.1}" stroke="{secondary}" stroke-width="4"/><path d="M {bx:.1} {by:.1} L {br:.1} {by:.1} L {bedr:.1} {bedb:.1} L {bedl:.1} {bedb:.1} Z" fill="#20253a" stroke="{accent}" stroke-width="5"/><path d="M {bedl:.1} {bedb:.1} L {legl:.1} {legb:.1} M {bedr:.1} {bedb:.1} L {legr:.1} {legb:.1}" stroke="{secondary}" stroke-width="6"/>"#,
+   x1=w as f64*.1,y1=h as f64*.2,x2=w as f64*.9,y2=h as f64*.64,cx=w as f64*.5,roof=h as f64*.34,
+   wx=w as f64*.68,wy=h as f64*.28,ww=w as f64*.14,wh=h as f64*.20,wxm=w as f64*.75,wyb=h as f64*.48,wym=h as f64*.38,wxb=w as f64*.82,
+   bx=w as f64*.16,by=h as f64*.61,br=w as f64*.68,bedr=w as f64*.82,bedb=h as f64*.75,bedl=w as f64*.23,legl=w as f64*.21,legb=h as f64*.82,legr=w as f64*.79,accent=accent,secondary=secondary)
+ }else{String::new()};
+ let room_figure=if scene_words.iter().any(|word|["boy","girl","person","someone","figure","standing"].contains(&word.as_str())){
+  format!(r#"<g fill="{secondary}" fill-opacity=".25" stroke="{accent}" stroke-width="7"><circle cx="{cx:.1}" cy="{head:.1}" r="{headr:.1}"/><path d="M {cx:.1} {neck:.1} L {cx:.1} {body:.1} M {cx:.1} {arm:.1} L {left:.1} {hand:.1} M {cx:.1} {arm:.1} L {right:.1} {hand:.1} M {cx:.1} {body:.1} L {left:.1} {feet:.1} M {cx:.1} {body:.1} L {right:.1} {feet:.1}"/></g>"#,
+   cx=w as f64*.72,head=h as f64*.50,headr=w.min(h) as f64*.035,neck=h as f64*.55,body=h as f64*.68,arm=h as f64*.60,left=w as f64*.67,right=w as f64*.77,hand=h as f64*.64,feet=h as f64*.77,secondary=secondary,accent=accent)
+ }else{String::new()};
+
  let character_type=character_kind(&format!("{} {}",spec.query,spec.prompt));
  let character_detail=match character_type{
   "detective"=>format!(r#"<path d="M {x1:.1} {y:.1} Q {cx:.1} {hat:.1} {x2:.1} {y:.1} L {x2:.1} {brim:.1} L {x1:.1} {brim:.1} Z" fill="{secondary}" stroke="{accent}" stroke-width="8"/><circle cx="{glass:.1}" cy="{gy:.1}" r="{gr:.1}" fill="none" stroke="{accent}" stroke-width="8"/><path d="M {glass:.1} {gy:.1} L {handle:.1} {hy:.1}" stroke="{accent}" stroke-width="9"/>"#,
@@ -220,7 +234,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
   };format!(r#"<g>{detail}</g>"#)}
  };
 
- format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="g"><stop stop-color="{accent}" stop-opacity=".22"/><stop offset="1" stop-color="{bg}"/></radialGradient></defs><rect width="100%" height="100%" fill="{bg}"/><rect width="100%" height="100%" fill="url(#g)"/><rect x="4%" y="3%" width="92%" height="94%" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"/>{art}<text x="50%" y="91%" fill="#ffffff" font-family="sans-serif" font-size="{}" text-anchor="middle" opacity=".92">{title}</text></svg>"#,(w.min(h) as f64*0.045).clamp(18.0,64.0) as u32)
+ format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="g"><stop stop-color="{accent}" stop-opacity=".22"/><stop offset="1" stop-color="{bg}"/></radialGradient></defs><rect width="100%" height="100%" fill="{bg}"/><rect width="100%" height="100%" fill="url(#g)"/><rect x="4%" y="3%" width="92%" height="94%" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"/>{room_context}{art}{room_figure}<text x="50%" y="91%" fill="#ffffff" font-family="sans-serif" font-size="{}" text-anchor="middle" opacity=".92">{title}</text></svg>"#,(w.min(h) as f64*0.045).clamp(18.0,64.0) as u32)
 }
 
 /// Rasterize a generated SVG into a real PNG using the pure-Rust resvg/tiny-skia stack.
