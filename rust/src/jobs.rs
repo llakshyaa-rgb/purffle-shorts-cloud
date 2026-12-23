@@ -47,6 +47,7 @@ fn fallback_stage_seconds(kind:&str,stage:&str)->f64{
   ("plan","research")=>35.0,
   ("translate","translating_script")=>12.0,("translate","voice")=>26.0,("translate","rendering")=>85.0,
   ("upload","authorizing")=>4.0,("upload","uploading")=>45.0,
+  ("refresh","syncing_video_stats")=>20.0,("refresh","syncing_growth")=>8.0,("refresh","building_creator_report")=>4.0,
   _=>0.0
  }
 }
@@ -138,6 +139,7 @@ impl JobRegistry{
    "plan"=>&["research"],
    "translate"=>&["translating_script","voice","rendering"],
    "upload"=>&["authorizing","uploading"],
+   "refresh"=>&["syncing_video_stats","syncing_growth","building_creator_report"],
    _=>return None
   };
   let index=sequence.iter().position(|v|*v==stage)?;
@@ -154,6 +156,7 @@ impl JobRegistry{
      ("plan","research")=>(10.0,90.0),
      ("translate","translating_script")=>(8.0,28.0),("translate","voice")=>(32.0,68.0),("translate","rendering")=>(68.0,95.0),
      ("upload","authorizing")=>(5.0,10.0),("upload","uploading")=>(10.0,95.0),
+     ("refresh","syncing_video_stats")=>(12.0,55.0),("refresh","syncing_growth")=>(58.0,80.0),("refresh","building_creator_report")=>(82.0,98.0),
      _=>(0.0,100.0)
     };
     ((end-progress as f64)/(end-start).max(1.0)).clamp(0.0,1.0)
