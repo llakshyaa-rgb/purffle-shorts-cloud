@@ -91,7 +91,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let rows=history.all_videos().unwrap_or_default();
  let uploaded=rows.iter().filter(|r|!text(r,"youtube_id").is_empty()).cloned().collect::<Vec<_>>();
  let now=chrono::Utc::now();
- let mature=rows.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())
+ let mature=uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())
   &&r.get("parent_id").is_none_or(Value::is_null)&&is_mature(r,&now)).collect::<Vec<_>>();
  let scored=mature.iter().filter(|r|r.get("score").is_some_and(|v|!v.is_null())&&r.get("views").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
  let retention=scored.iter().filter(|r|r.get("average_view_percentage").is_some_and(|v|!v.is_null())).copied().collect::<Vec<_>>();
