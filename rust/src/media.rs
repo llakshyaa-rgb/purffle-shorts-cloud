@@ -111,11 +111,13 @@ fn media_url_slug(url:&str)->String{
 }
 fn commons_license_allowed(meta:&Value)->bool{
  let clean=|key:&str|meta.pointer(&format!("/{key}/value")).and_then(Value::as_str).unwrap_or("").to_lowercase();
- let license=clean("LicenseShortName");let terms=clean("UsageTerms");let combined=format!("{license} {terms}");
+ let license=clean("LicenseShortName");let terms=clean("UsageTerms");
+ if license.trim().is_empty(){return false;}
+ let combined=format!("{license} {terms}");
  !combined.contains("noncommercial")&&!combined.contains("non-commercial")&&!combined.contains("by-nc")&&!combined.contains("nc 4.0")
   &&!combined.contains("no derivatives")&&!combined.contains("no-derivatives")&&!combined.contains("by-nd")&&!combined.contains("by nd")
   &&!combined.contains("nd 2.0")&&!combined.contains("nd 3.0")&&!combined.contains("nd 4.0")
-  &&(combined.contains("creative commons")||combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by")||combined.contains("cc-by"))
+  &&(combined.contains("public domain")||combined.contains("cc0")||combined.contains("cc by")||combined.contains("cc-by"))
 }
 
 fn media_relevance(item:&MediaAsset,query:&str)->f64{
@@ -419,6 +421,10 @@ mod tests{
  #[test]fn commons_accepts_attribution_and_public_domain_licences(){
   assert!(commons_license_allowed(&json!({"LicenseShortName":{"value":"CC BY-SA 4.0"}})));
   assert!(commons_license_allowed(&json!({"LicenseShortName":{"value":"Public domain"}})));
+ }
+ #[test]fn commons_requires_a_python_accepted_named_license(){
+  assert!(!commons_license_allowed(&json!({"UsageTerms":{"value":"CC BY 4.0"}})));
+  assert!(!commons_license_allowed(&json!({"LicenseShortName":{"value":"Creative Commons Sampling Plus"},"UsageTerms":{"value":"Creative Commons"}})));
  }
  #[test]fn commons_rejects_noncommercial_and_no_derivatives(){
   assert!(!commons_license_allowed(&json!({"LicenseShortName":{"value":"CC BY-NC 4.0"}})));
