@@ -289,20 +289,31 @@ pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::hist
  }
  Ok(updated)
 }
-pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
- let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
+pub async fn sync_retention_detailed(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<(usize,Vec<String>)>{
+ let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok((0,Vec::new()));}
  let bearer=access_token(config).await?;let client=Client::new();
  let end=Utc::now().date_naive()-chrono::Days::new(2);
  let start=end-chrono::Days::new(365);
- let mut updated=0usize;
- for batch in ids.chunks(50){
-  let response=client.get("https://youtubeanalytics.googleapis.com/v2/reports")
+ let start_text=start.to_string();let end_text=end.to_string();
+ let mut updated=0usize;let mut errors=Vec::new();
+ for (batch_index,batch) in ids.chunks(50).enumerate(){
+  let response=match client.get("https://youtubeanalytics.googleapis.com/v2/reports")
    .header(AUTHORIZATION,auth(&bearer))
-   .query(&[("ids","channel==MINE"),("startDate",&start.to_string()),("endDate",&end.to_string()),
+   .query(&[("ids","channel==MINE"),("startDate",start_text.as_str()),("endDate",end_text.as_str()),
     ("metrics","averageViewDuration,averageViewPercentage,estimatedMinutesWatched"),("dimensions","video"),
-    ("filters",&format!("video=={}",batch.join(","))),("maxResults","50")]).send().await?;
-  if !response.status().is_success(){continue;}
-  let report:Value=response.json().await?;
+    ("filters",&format!("video=={}",batch.join(","))),("maxResults","50")]).send().await{
+      Ok(response)=>response,
+      Err(error)=>{errors.push(format!("Retention batch {} request failed: {error}",batch_index+1));continue;}
+   };
+  if !response.status().is_success(){
+   let status=response.status();let body=response.text().await.unwrap_or_default();
+   errors.push(format!("Retention batch {} returned HTTP {}: {}",batch_index+1,status,body.chars().take(350).collect::<String>()));
+   continue;
+  }
+  let report:Value=match response.json().await{
+   Ok(report)=>report,
+   Err(error)=>{errors.push(format!("Retention batch {} returned invalid JSON: {error}",batch_index+1));continue;}
+  };
   let headers=report["columnHeaders"].as_array().cloned().unwrap_or_default().into_iter().map(|v|v["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
   for row in report["rows"].as_array().into_iter().flatten(){
    let values=row.as_array().cloned().unwrap_or_default();
@@ -313,6 +324,11 @@ pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::
    history.set_retention(id,Some(duration),Some(percentage),Some(minutes))?;updated+=1;
   }
  }
+ Ok((updated,errors))
+}
+pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
+ let (updated,errors)=sync_retention_detailed(config,history).await?;
+ if !errors.is_empty(){anyhow::bail!("{} retention analytics batch(es) failed; {} records updated; first error: {}",errors.len(),updated,errors[0]);}
  Ok(updated)
 }
 
