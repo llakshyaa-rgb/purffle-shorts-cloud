@@ -10,6 +10,8 @@ pub struct RenderScene {
     #[serde(default)] pub is_image:bool,
     #[serde(default)] pub effect:String,
     #[serde(default)] pub camera:String,
+    /// Consecutive shots from the same narration scene hard-cut instead of crossfading.
+    #[serde(default)] pub join_previous:bool,
 }
 #[derive(Clone,Debug,Deserialize,Serialize)]
 pub struct RenderOverlay {
@@ -441,17 +443,39 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  let transition=if android{"none".to_owned()}else{request.transition.to_ascii_lowercase()};
  let tr_allowed=["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"];
  let t=if transition=="none"||transition.is_empty(){0.0}else{request.transition_seconds.clamp(0.0,2.0).min(request.scenes.iter().map(|s|s.duration).fold(f64::INFINITY,f64::min)/2.0)};
- if t>0.0&&request.scenes.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random"){
-   let mut elapsed=request.scenes[0].duration;
-   for i in 1..request.scenes.len(){
-      let label=format!("xf{i}");
-      let chosen=if transition=="random" { ["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"][i%24] } else { transition.as_str() };
-      f.push(format!("[{last}][v{i}]xfade=transition={chosen}:duration={t:.3}:offset={:.3}[{label}]",(elapsed-t).max(0.0)));
-      elapsed+=request.scenes[i].duration-t;last=label;
-   }
- }else{
-   let ins=(0..request.scenes.len()).map(|i|format!("[v{i}]")).collect::<String>();
-   f.push(format!("{ins}concat=n={}:v=1:a=0[vcat]",request.scenes.len()));last="vcat".into();
+ // Preserve narration timing: shots split from one spoken scene hard-cut together;
+ // only scene boundaries crossfade. Add half a transition handle at each boundary
+ // so the final video duration remains aligned with the voice track.
+ let mut groups=Vec::<Vec<usize>>::new();
+ for i in 0..request.scenes.len(){
+  if i>0&&request.scenes[i].join_previous{groups.last_mut().expect("first scene creates a group").push(i);}
+  else{groups.push(vec![i]);}
+ }
+ let mut labels=Vec::<String>::new();let mut group_lengths=Vec::<f64>::new();
+ for (gi,group) in groups.iter().enumerate(){
+  let raw=group.iter().map(|i|request.scenes[*i].duration).sum::<f64>();
+  if group.len()==1{labels.push(format!("v{}",group[0]));}
+  else{
+   let inputs=group.iter().map(|i|format!("[v{i}]")).collect::<String>();
+   let label=format!("vg{gi}");
+   f.push(format!("{inputs}concat=n={}:v=1:a=0,settb=1/{}[{label}]",group.len(),request.fps));
+   labels.push(label);
+  }
+  group_lengths.push(raw);
+ }
+ let can_transition=t>0.0&&labels.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random");
+ if can_transition{
+  let mut elapsed=group_lengths[0]+t/2.0;
+  for i in 1..labels.len(){
+   let label=format!("xfgroup{i}");
+   let chosen=if transition=="random" { ["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"][i%24] } else { transition.as_str() };
+   f.push(format!("[{last}][{}]xfade=transition={chosen}:duration={t:.3}:offset={:.3}[{label}]",labels[i],(elapsed-t).max(0.0)));
+   elapsed+=group_lengths[i];
+   last=label;
+  }
+ }else if labels.len()>1{
+  let ins=labels.iter().map(|v|format!("[{v}]")).collect::<String>();
+  f.push(format!("{ins}concat=n={}:v=1:a=0[vcat]",labels.len()));last="vcat".into();
  }
  }
  if let Some(bg_i)=background_i{
