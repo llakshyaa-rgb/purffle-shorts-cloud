@@ -108,6 +108,70 @@ fn anchor_phrases(tokens:&[String],weights:&[f64],lo:usize,hi:usize,t0:f64,t1:f6
  cuts
 }
 /// Pin sentence and clause ends to detected audio silences; estimate only between real pauses.
+fn normalized_alignment_token(value:&str)->String{
+ value.to_ascii_lowercase().chars().filter(|ch|ch.is_ascii_alphanumeric()).collect()
+}
+fn longest_matching_block(a:&[String],b:&[String],alo:usize,ahi:usize,blo:usize,bhi:usize)->(usize,usize,usize){
+ let mut previous=vec![0usize;bhi.saturating_sub(blo)];let mut best=(alo,blo,0usize);
+ for i in alo..ahi{
+  let mut current=vec![0usize;previous.len()];
+  for j in blo..bhi{
+   let offset=j-blo;
+   if a[i]==b[j]{
+    let size=if offset>0{previous[offset-1]+1}else{1};
+    current[offset]=size;
+    if size>best.2{best=(i+1-size,j+1-size,size);}
+   }
+  }
+  previous=current;
+ }
+ best
+}
+/// Transfer an aligner's timestamps onto the exact script tokens and punctuation.
+pub fn transfer_timings(tokens:&[String],timed:&[Word],duration:f64)->Vec<Word>{
+ if tokens.is_empty(){return Vec::new();}
+ if timed.is_empty(){return estimate_timings(tokens,duration,0.05,0.15);}
+ let a=tokens.iter().map(|token|normalized_alignment_token(token)).collect::<Vec<_>>();
+ let b=timed.iter().map(|word|normalized_alignment_token(&word.text)).collect::<Vec<_>>();
+ let mut pending=vec![(0usize,a.len(),0usize,b.len())];let mut blocks=Vec::new();
+ while let Some((alo,ahi,blo,bhi))=pending.pop(){
+  let (i,j,size)=longest_matching_block(&a,&b,alo,ahi,blo,bhi);
+  if size==0{continue;}
+  blocks.push((i,j,size));
+  if alo<i&&blo<j{pending.push((alo,i,blo,j));}
+  if i+size<ahi&&j+size<bhi{pending.push((i+size,ahi,j+size,bhi));}
+ }
+ blocks.sort_by_key(|block|block.0);
+ let mut starts=vec![None::<f64>;tokens.len()];let mut ends=vec![None::<f64>;tokens.len()];
+ let mut speakers=vec![None::<String>;tokens.len()];
+ for (i,j,size) in blocks{
+  for offset in 0..size{
+   let source=&timed[j+offset];starts[i+offset]=Some(source.start);ends[i+offset]=Some(source.end);
+   speakers[i+offset]=Some(source.speaker.clone());
+  }
+ }
+ let mut index=0usize;
+ while index<tokens.len(){
+  if starts[index].is_some(){index+=1;continue;}
+  let begin=index;while index<tokens.len()&&starts[index].is_none(){index+=1;}
+  let left=if begin>0{ends[begin-1].unwrap_or(0.0)}else{0.0};
+  let right=if index<tokens.len(){starts[index].unwrap_or(left)}else{(duration-0.1).max(left)};
+  let right=right.max(left+0.05*(index-begin) as f64);
+  let estimated=estimate_timings(&tokens[begin..index],right-left,0.0,0.0);
+  let speaker=if begin>0{speakers[begin-1].clone().unwrap_or_else(||"A".into())}else if index<tokens.len(){speakers[index].clone().unwrap_or_else(||"A".into())}else{"A".into()};
+  for (offset,word) in estimated.into_iter().enumerate(){
+   starts[begin+offset]=Some(left+word.start);ends[begin+offset]=Some(left+word.end);speakers[begin+offset]=Some(speaker.clone());
+  }
+ }
+ let mut out=Vec::with_capacity(tokens.len());let mut previous=0.0f64;
+ for (index,token) in tokens.iter().enumerate(){
+  let start=starts[index].unwrap_or(previous).max(previous);
+  let end=ends[index].unwrap_or(start+0.04).max(start+0.04);
+  out.push(Word{text:token.clone(),start:round3(start),end:round3(end),speaker:speakers[index].clone().unwrap_or_else(||"A".into())});
+  previous=start;
+ }
+ out
+}
 pub fn anchored_timings(tokens:&[String],duration:f64,silences:&[(f64,f64)])->(Vec<Word>,usize){
  if tokens.is_empty(){return (Vec::new(),0);}
  let mut silences=silences.to_vec();silences.sort_by(|a,b|a.0.total_cmp(&b.0));
@@ -289,6 +353,28 @@ pub fn srt(chunks: &[CaptionChunk]) -> String {
     out
 }
 
+#[cfg(test)]
+mod transfer_timing_tests{
+ use super::*;
+ #[test]fn transfers_aligner_times_to_exact_script_tokens(){
+  let tokens=vec!["Hello,".to_owned(),"world!".to_owned()];
+  let timed=vec![Word{text:"hello".into(),start:0.2,end:0.5,speaker:"B".into()},Word{text:"world".into(),start:0.6,end:1.0,speaker:"B".into()}];
+  let out=transfer_timings(&tokens,&timed,1.2);
+  assert_eq!(out.iter().map(|word|word.text.as_str()).collect::<Vec<_>>(),vec!["Hello,","world!"]);
+  assert_eq!(out[0].start,0.2);assert_eq!(out[1].end,1.0);assert_eq!(out[0].speaker,"B");
+ }
+ #[test]fn interpolates_split_aligner_numbers_between_matched_words(){
+  let tokens=vec!["There".into(),"are".into(),"1,000".into(),"people.".into()];
+  let timed=vec![
+   Word{text:"There".into(),start:0.0,end:0.2,speaker:"A".into()},
+   Word{text:"are".into(),start:0.22,end:0.35,speaker:"A".into()},
+   Word{text:"one".into(),start:0.36,end:0.48,speaker:"A".into()},
+   Word{text:"thousand".into(),start:0.49,end:0.72,speaker:"A".into()},
+   Word{text:"people".into(),start:0.74,end:1.0,speaker:"A".into()}];
+  let out=transfer_timings(&tokens,&timed,1.1);
+  assert_eq!(out.len(),4);assert_eq!(out[2].text,"1,000");assert!(out[2].start>=out[1].start);assert!(out[2].end<=out[3].end);
+ }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
