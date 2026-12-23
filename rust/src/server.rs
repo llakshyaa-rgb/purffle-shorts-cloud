@@ -1415,15 +1415,8 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       }
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
-      let (default_w,default_h)=crate::config::parse_resolution(resolution);
-      let (mut w,mut h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
-       "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
-       "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(default_w,default_h)
-      };
-      // Separate per-video 4K export selection; scale only after aspect and format resolution.
-      if body.get("resolution_quality").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("4k")){
-       w=w.saturating_mul(2);h=h.saturating_mul(2);
-      }
+      let quality=body.get("resolution_quality").and_then(Value::as_str).unwrap_or("1080p");
+      let (w,h)=crate::config::export_resolution(body.get("aspect").and_then(Value::as_str),resolution,quality);
       let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
       let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
@@ -1566,7 +1559,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if let Some((path,at))=cover{fields.insert("cover_path".into(),json!(path));fields.insert("cover_at".into(),json!(at));}
         fields.insert("captions_path".into(),json!(captions_path.display().to_string()));
         fields.insert("tags".into(),json!(project.script.tags));fields.insert("video_path".into(),json!(result.output_path));
-        fields.insert("duration".into(),json!(result.duration));fields.insert("resolution".into(),json!(format!("{w}x{h}")));fields.insert("status".into(),json!(if review_required{"review"}else{"rendered"}));
+        fields.insert("duration".into(),json!(result.duration));fields.insert("resolution".into(),json!(format!("{w}x{h}")));fields.insert("resolution_quality".into(),json!(if quality.eq_ignore_ascii_case("4k"){"4k"}else{"1080p"}));fields.insert("status".into(),json!(if review_required{"review"}else{"rendered"}));
         if review_required{fields.insert("approval_status".into(),json!("needs-review"));}
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
         fields.insert("privacy".into(),json!(privacy));
