@@ -56,6 +56,25 @@ async fn require_studio_token(request: Request<Body>, next: Next)->Result<Respon
 }
 
 #[cfg(test)]
+mod planner_niche_sampling_tests{
+ use super::*;
+ #[test]fn default_niche_sample_is_bounded_and_unique(){
+  let pool=vec!["space".to_owned(),"science".to_owned(),"history".to_owned(),"animals".to_owned()];
+  for _ in 0..20{
+   let sample=sample_default_niches(pool.clone(),3);
+   assert_eq!(sample.len(),3);
+   let unique=sample.iter().collect::<std::collections::HashSet<_>>();
+   assert_eq!(unique.len(),sample.len());
+   assert!(sample.iter().all(|v|pool.contains(v)));
+  }
+ }
+ #[test]fn niche_sampling_handles_empty_and_small_pools(){
+  assert!(sample_default_niches(Vec::new(),3).is_empty());
+  assert_eq!(sample_default_niches(vec!["one".into()],3),vec!["one".to_owned()]);
+ }
+}
+
+#[cfg(test)]
 mod auth_middleware_tests {
     use super::*;
     #[test]
@@ -1666,10 +1685,22 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
  Ok(Json(json!({"job":id})))
 }
 
+fn sample_default_niches(mut pool:Vec<String>,limit:usize)->Vec<String>{
+ let mut seed=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+ for index in (1..pool.len()).rev(){
+  seed^=seed<<13;seed^=seed>>7;seed^=seed<<17;
+  let selected=(seed as usize)%(index+1);
+  pool.swap(index,selected);
+ }
+ pool.truncate(limit);
+ pool
+}
+
 async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(1,50) as usize;
  let niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).collect::<Vec<_>>()).unwrap_or_default();
  let niche=if niches.is_empty(){body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned()}else{niches.join("; ")};
+ let selected_default_niches=if niches.is_empty()&&niche.is_empty(){sample_default_niches(state.config.list("NICHES"),3)}else{Vec::new()};
  let (id,token)=state.jobs.create_with_input("plan",&format!("Plan {count} ideas"),body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
  tokio::spawn(async move{
@@ -1680,13 +1711,13 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let mut avoid=history.recent_titles(60).unwrap_or_default();
   avoid.extend(history.ideas("pending",10000).unwrap_or_default().into_iter().map(|i|i.subject));
   let mut seen=avoid.iter().map(|v|v.trim().to_lowercase()).collect::<std::collections::HashSet<_>>();
-  let niche_text=if niche.is_empty(){let configured=config.list("NICHES").into_iter().take(3).collect::<Vec<_>>();if configured.is_empty(){"interesting facts".to_owned()}else{configured.join("; ")}}else{niche};
+  let niche_text=if niche.is_empty(){if selected_default_niches.is_empty(){"interesting facts".to_owned()}else{selected_default_niches.join("; ")}}else{niche};
   let avoid_text=avoid.iter().take(80).map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n");
   // Feed the same real YouTube autocomplete demand and saved creator-learning evidence
   // used by the Python planner into Rust planning, without making either a hard dependency.
   let mut searches=Vec::<String>::new();
   if config.boolean("SEO_KEYWORDS")&&!config.boolean("OFFLINE"){
-   let search_niches=if niches.is_empty(){config.list("NICHES").into_iter().take(3).collect::<Vec<_>>()}else{niches.clone()};
+   let search_niches=if niches.is_empty(){selected_default_niches.clone()}else{niches.clone()};
    for item in search_niches.iter().take(8){
     if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
     for phrase in crate::topic::youtube_keywords(item,&config).await{
