@@ -132,15 +132,17 @@ pub async fn semantic_starts(config:&EngineConfig,source:&Path,work:&Path,durati
    return Ok(None);
   };
   let help=Command::new("whisper-cli").arg("--help").output().await;
-  if help.is_err(){return Ok(None);}
+  if help.is_err(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
   tokio::fs::create_dir_all(work).await?;
   let audio=work.join("transcript-audio.wav");let output=work.join("transcript");
   let extracted=tokio::select!{_=token.cancelled()=>return Ok(None),r=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source).args(["-vn","-ac","1","-ar","16000","-c:a","pcm_s16le"]).arg(&audio).output()=>r};
-  if !extracted?.status.success(){return Ok(None);}
+  let Ok(extracted)=extracted else{return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;};
+  if !extracted.status.success(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
   let mut whisper=Command::new("whisper-cli");whisper.args(["-m"]).arg(model).arg("-f").arg(&audio).args(["-osrt","-of"]).arg(&output).arg("-ng");
   let result=tokio::select!{_=token.cancelled()=>return Ok(None),r=whisper.output()=>r};
-  if !result?.status.success(){return Ok(None);}
-  let path=output.with_extension("srt");if !path.is_file(){return Ok(None);}Some(path)
+  let Ok(result)=result else{return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;};
+  if !result.status.success(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}
+  let path=output.with_extension("srt");if !path.is_file(){return vision_storyboard_starts(config,source,work,duration,clip_len,count,&[],brief,token).await;}Some(path)
  };
  let Some(transcript)=transcript else{return Ok(None);};
  let raw=tokio::fs::read_to_string(transcript).await.context("read Whisper transcript")?;
