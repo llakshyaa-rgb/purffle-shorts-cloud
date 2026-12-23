@@ -7,6 +7,23 @@ use std::{path::Path,time::{SystemTime,UNIX_EPOCH}};
 #[derive(Clone,Debug,Default)] pub struct TopicPick{pub subject:String,pub source:String,pub key:String,pub context:String,pub keywords:Vec<String>}
 fn decode(s:&str)->String{s.replace("<![CDATA[","").replace("]]>","").replace("&amp;","&").replace("&quot;","\"").replace("&apos;","'").replace("&#39;","'").replace("&lt;","<").replace("&gt;",">").replace("&nbsp;"," ")}
 fn tag(s:&str,n:&str)->String{regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{n}\b[^>]*>(.*?)</(?:[\w.-]+:)?{n}\s*>")).ok().and_then(|r|r.captures(s).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))).map(|v|decode(&v)).unwrap_or_default().trim().to_owned()}
+/// Read RSS text links and Atom's self-closing <link href="…"/> entries.
+fn feed_link(entry:&str)->String{
+ let Ok(re)=regex::Regex::new(r#"(?is)<(?:[\w.-]+:)?link\b([^>]*)>(.*?)</(?:[\w.-]+:)?link\s*>|<(?:[\w.-]+:)?link\b([^>]*)/\s*>"#)else{return String::new();};
+ let href_re=regex::Regex::new(r#"(?i)\bhref\s*=\s*["']([^"']+)["']"#).unwrap();
+ let rel_re=regex::Regex::new(r#"(?i)\brel\s*=\s*["']([^"']+)["']"#).unwrap();
+ let mut fallback=String::new();
+ for cap in re.captures_iter(entry){
+  let attrs=cap.get(1).or_else(||cap.get(3)).map(|m|m.as_str()).unwrap_or("");
+  let value=href_re.captures(attrs).and_then(|m|m.get(1).map(|v|decode(v.as_str())))
+   .or_else(||cap.get(2).map(|m|clean(m.as_str())));
+  let Some(value)=value.filter(|v|v.starts_with("http://")||v.starts_with("https://"))else{continue;};
+  let rel=rel_re.captures(attrs).and_then(|m|m.get(1)).map(|m|m.as_str()).unwrap_or("");
+  if rel.is_empty()||rel.eq_ignore_ascii_case("alternate"){return value;}
+  if fallback.is_empty(){fallback=value;}
+ }
+ fallback
+}
 fn blocks(s:&str,n:&str)->Vec<String>{let r=regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{n}\b[^>]*>(.*?)</(?:[\w.-]+:)?{n}\s*>")).unwrap();r.captures_iter(s).filter_map(|c|c.get(1).map(|m|m.as_str().to_owned())).collect()}
 fn clean(s:&str)->String{regex::Regex::new(r"(?is)<[^>]+>").unwrap().replace_all(&decode(s)," ").split_whitespace().collect::<Vec<_>>().join(" ")}
 fn sensitive()->regex::Regex{regex::Regex::new(r"(?i)\b(dies|died|dead|death|killed|kills|murder\w*|shooting|shot|crash\w*|funeral|obituary|suicide|attack\w*|wars?|bomb\w*|hostage|victims?|arrested|charged|rape|abuse|massacre|genocide|terror\w*|assassinat\w*|coup|elect\w*|ballot|campaign|president|prime minister|parliament)\b").unwrap()}
@@ -49,7 +66,7 @@ async fn source(n:&str,cfg:&EngineConfig,h:&History,c:&reqwest::Client)->Result<
 "trending"=>{let geo=cfg.string("TRENDS_GEO").unwrap_or("US");let xml=get(c,"https://trends.google.com/trending/rss",&[("geo",geo)]).await?;for item in blocks(&xml,"item"){let title=tag(&item,"title");let context=blocks(&item,"news_item").into_iter().take(3).map(|x|format!("{} — {}",tag(&x,"news_item_title"),tag(&x,"news_item_snippet"))).collect::<Vec<_>>().join("\n");let key=format!("trend:{title}");if !title.is_empty()&&fresh(h,&key)&&!bad.is_match(&format!("{title} {context}")){return Ok(Some(TopicPick{subject:title,source:n.into(),key,context,..Default::default()}))}}Ok(None)},
 "wikipedia"=>{let lang=cfg.string("LANGUAGE").unwrap_or("en").split('-').next().unwrap_or("en");let d=chrono::Utc::now();let url=format!("https://{lang}.wikipedia.org/api/rest_v1/feed/onthisday/events/{:02}/{:02}",d.month(),d.day());let v:Value=c.get(url).send().await?.error_for_status()?.json().await?;let mut es=v["events"].as_array().cloned().unwrap_or_default();let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as usize;if !es.is_empty(){let len=es.len();es.rotate_left(seed%len)}for e in es{let t=e["text"].as_str().unwrap_or("");let y=e["year"].as_i64().unwrap_or(0);let k=format!("wiki:{y}:{}",t.chars().take(80).collect::<String>());if t.is_empty()||!fresh(h,&k)||bad.is_match(t){continue}let ctx=e["pages"].as_array().and_then(|a|a.iter().find_map(|p|p["extract"].as_str())).unwrap_or("").chars().take(1500).collect();return Ok(Some(TopicPick{subject:format!("On this day in {y}: {t}"),source:n.into(),key:k,context:ctx,..Default::default()}))}Ok(None)},
 "reddit"=>{let xml=get(c,"https://www.reddit.com/r/todayilearned/top/.rss",&[("t","day")]).await?;for e in blocks(&xml,"entry"){let raw=tag(&e,"title");let s=regex::Regex::new(r"(?i)^TIL\s*(that\s*)?").unwrap().replace(&raw,"").trim_matches([' ',':','-']).to_owned();let id=tag(&e,"id");let k=format!("reddit:{}",if id.is_empty(){raw.clone()}else{id});if !s.is_empty()&&fresh(h,&k)&&!bad.is_match(&s){return Ok(Some(TopicPick{subject:s,source:n.into(),key:k,context:raw,..Default::default()}))}}Ok(None)},
-"rss"=>{for url in cfg.list("RSS_FEEDS"){let Ok(xml)=get(c,&url,&[]).await else{continue};let entries=if xml.contains("<item"){blocks(&xml,"item")}else{blocks(&xml,"entry")};for e in entries{let title=clean(&tag(&e,"title"));let summary=clean(&if tag(&e,"description").is_empty(){tag(&e,"summary")}else{tag(&e,"description")});let link=tag(&e,"link");let k=format!("rss:{}",if link.is_empty(){title.clone()}else{link});if !title.is_empty()&&fresh(h,&k)&&!bad.is_match(&format!("{title} {summary}")){return Ok(Some(TopicPick{subject:title,source:n.into(),key:k,context:summary.chars().take(2500).collect(),..Default::default()}))}}}Ok(None)},
+"rss"=>{for url in cfg.list("RSS_FEEDS"){let Ok(xml)=get(c,&url,&[]).await else{continue};let entries=if xml.contains("<item"){blocks(&xml,"item")}else{blocks(&xml,"entry")};for e in entries{let title=clean(&tag(&e,"title"));let summary=clean(&if tag(&e,"description").is_empty(){tag(&e,"summary")}else{tag(&e,"description")});let link=feed_link(&e);let k=format!("rss:{}",if link.is_empty(){title.clone()}else{link});if !title.is_empty()&&fresh(h,&k)&&!bad.is_match(&format!("{title} {summary}")){return Ok(Some(TopicPick{subject:title,source:n.into(),key:k,context:summary.chars().take(2500).collect(),..Default::default()}))}}}Ok(None)},
 "search"=>{let mut ns=cfg.list("NICHES");let seed=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as usize;if !ns.is_empty(){let len=ns.len();ns.rotate_left(seed%len)}for subject in ns.into_iter().take(3){let words=question_topics(cfg,h,c,&subject).await?;if let Some(first)=words.first(){let key=format!("search:{first}");let context=format!("Unmade questions people search for about {subject}:\n{}\nChoose one that best fits the channel and answer it accurately; do not force unrelated keywords.",words.iter().map(|x|format!("- {x}")).collect::<Vec<_>>().join("\n"));return Ok(Some(TopicPick{subject,source:n.into(),key,context,keywords:words}))}}Ok(None)},_=>Ok(None)}}
 pub async fn pick(cfg:&EngineConfig,h:&History)->TopicPick{pick_from(cfg,h,None).await}
 pub async fn pick_from(cfg:&EngineConfig,h:&History,source_override:Option<&str>)->TopicPick{
@@ -86,4 +103,24 @@ pub async fn youtube_keywords(query:&str,cfg:&EngineConfig)->Vec<String>{
   }
  }
  out
+}
+
+#[cfg(test)]
+mod feed_link_tests{
+ use super::*;
+ #[test]
+ fn atom_self_closing_link_href_is_extracted(){
+  let entry=r#"<entry><title>Example</title><link rel="alternate" type="text/html" href="https://example.test/story?a=1&amp;b=2"/></entry>"#;
+  assert_eq!(feed_link(entry),"https://example.test/story?a=1&b=2");
+ }
+ #[test]
+ fn rss_text_link_is_extracted(){
+  let entry="<item><title>Example</title><link>https://example.test/story</link></item>";
+  assert_eq!(feed_link(entry),"https://example.test/story");
+ }
+ #[test]
+ fn atom_prefers_alternate_over_other_link_relations(){
+  let entry=r#"<entry><link rel="self" href="https://example.test/feed"/><link rel="alternate" href="https://example.test/article"/></entry>"#;
+  assert_eq!(feed_link(entry),"https://example.test/article");
+ }
 }
