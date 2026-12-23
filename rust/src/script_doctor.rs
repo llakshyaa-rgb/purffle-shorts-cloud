@@ -242,7 +242,7 @@ pub fn rubric_score(rubric:&Value)->Option<u8>{
  for (key,weight) in RUBRIC{
   let supplied=object.get(*key).and_then(|value|{
    value.as_f64().or_else(||value.as_str().and_then(|v|v.parse::<f64>().ok()))
-    .filter(|v|v.is_finite())
+    .or_else(||value.as_bool().map(|v|if v{1.0}else{0.0})).filter(|v|v.is_finite())
   });
   let value=if let Some(value)=supplied{seen+=1;value.clamp(0.0,10.0)}else{5.0};
   total+=*weight*value;
