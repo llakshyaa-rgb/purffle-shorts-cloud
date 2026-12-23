@@ -1991,7 +1991,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      let mut fields=serde_json::Map::new();
      fields.insert("subject".into(),json!(if brief.is_empty(){clip_title.as_str()}else{brief}));
      fields.insert("source".into(),json!(source));fields.insert("topic".into(),json!(if brief.is_empty(){clip_title.as_str()}else{brief}));
-     fields.insert("description".into(),json!(description));fields.insert("tags".into(),json!(tags));fields.insert("hashtags".into(),json!(hashtags));fields.insert("hook_text".into(),json!(hook_text));fields.insert("clip_start".into(),json!(start));fields.insert("clip_score".into(),json!(clip_score));fields.insert("clip_reason".into(),json!(clip_reason));
+     fields.insert("description".into(),json!(description));fields.insert("tags".into(),json!(tags));fields.insert("hashtags".into(),json!(hashtags));fields.insert("hook_text".into(),json!(hook_text));fields.insert("clip_start".into(),json!(start));fields.insert("clip_end".into(),json!(start+clip_duration));fields.insert("clip_score".into(),json!(clip_score));fields.insert("clip_reason".into(),json!(clip_reason));
      fields.insert("style".into(),json!(clip_style));fields.insert("language".into(),json!(config.string("LANGUAGE").unwrap_or("und")));
      fields.insert("title".into(),json!(clip_title));
      fields.insert("folder".into(),json!(temp_folder.display().to_string()));fields.insert("video_path".into(),json!(temp_output.display().to_string()));
@@ -2008,7 +2008,26 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      if let Err(e)=history.update_video(video_id,&patch){let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;tracing::warn!("Clip {} library record update failed; continuing batch: {e}",index+1);let _=tokio::fs::remove_dir_all(&temp_folder).await;results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Clip rendered but library record update failed: {e}")}));continue;}
      let ideas_path=library_folder.join("clip_ideas.json");
      let _=tokio::fs::write(&ideas_path,serde_json::to_vec_pretty(&clip_ideas).unwrap_or_default()).await;
-     let metadata=json!({"clip_ideas":clip_ideas.clone(),"clip_analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else{"scene_change_assisted"},"native_vision":{"frames_scanned":native_features.len(),"scene_changes":native_context["scene_changes"],"face_frames":native_context["face_frames"],"face_tracks":native_context["face_tracks"],"eye_frames":native_context["eye_frames"],"ocr_frames":native_context["ocr_frames"],"detected_text":native_context["texts"]},"clipper":{"source":source,"start":start,"duration":measured_duration,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},"look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"word_timing_available":transcript_words.is_some(),"jump_cut_method":if transcript_words.is_some(){"word_level_filler_and_pause_edl"}else{"silence_detection_fallback"},"analysis":if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"},"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),"source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private,"captions_burned_in":has_captions,"captions_sidecar":if has_captions{json!("captions.srt")}else{Value::Null},"hook_text":hook_text,"hashtags":hashtags,"tags":tags,"clip_score":fields.get("clip_score").cloned().unwrap_or(Value::Null),"clip_reason":fields.get("clip_reason").cloned().unwrap_or(Value::Null)}}});
+     let analysis_mode=if semantic_used&&native_used{"transcript_semantic_with_native_visual_fill"}else if semantic_used{"transcript_semantic"}else if native_used{"native_pixel_ranked"}else if scene_times.is_empty(){"uniform_segments"}else{"scene_change_assisted"};
+     let metadata=json!({"title":clip_title,"description":description,"tags":tags,"category_id":"24","clip_ideas":clip_ideas.clone(),
+      "clip_analysis":analysis_mode,"edit_style":clip_style,
+      "native_vision":{"frames_scanned":native_features.len(),"scene_changes":native_context["scene_changes"],"face_frames":native_context["face_frames"],"face_tracks":native_context["face_tracks"],"eye_frames":native_context["eye_frames"],"ocr_frames":native_context["ocr_frames"],"detected_text":native_context["texts"]},
+      "clipper":{"source":source,"start":start,"end":start+clip_duration,"duration":measured_duration,"framing":if crop=="face"{if face_filter.is_some(){"face_tracked"}else{"center_crop_fallback"}}else{crop},
+       "look":clip_style,"zoom":zoom,"pause_removal":keep_ranges.len()>1,"word_timing_available":transcript_words.is_some(),
+       "jump_cut_method":if transcript_words.is_some(){"word_level_filler_and_pause_edl"}else{"no_transcript_no_speculative_cuts"},
+       "analysis":analysis_mode,"note":body.get("brief").and_then(Value::as_str).unwrap_or(""),
+       "source_video_id":source_record.as_ref().and_then(|v|v["id"].as_i64()),"private_only_inherited":source_private,
+       "captions_burned_in":has_captions,"captions_sidecar":if has_captions{json!("captions.srt")}else{Value::Null},
+       "hook_text":hook_text,"hashtags":hashtags,"tags":tags,"clip_idea_score":fields.get("clip_score").cloned().unwrap_or(Value::Null),
+       "clip_reason":fields.get("clip_reason").cloned().unwrap_or(Value::Null)}});
+     let metadata_text=serde_json::to_vec_pretty(&metadata).unwrap_or_default();
+     if let Err(e)=tokio::fs::write(library_folder.join("metadata.json"),&metadata_text).await{
+      let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;
+      tracing::warn!("Clip {} metadata sidecar could not be written; continuing batch: {e}",index+1);
+      let _=tokio::fs::remove_dir_all(&temp_folder).await;
+      results.push(json!({"ok":false,"index":index+1,"start":start,"duration":clip_duration,"error":format!("Could not write clip metadata: {e}")}));
+      continue;
+     }
      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
      let upload_job=if body.get("upload").and_then(Value::as_bool).unwrap_or(false){spawn_youtube_upload(state.clone(),video_id).ok()}else{None};
      let _=tokio::fs::remove_dir_all(&temp_folder).await;
