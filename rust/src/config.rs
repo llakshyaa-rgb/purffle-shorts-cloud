@@ -296,6 +296,15 @@ pub fn aspect_resolution(aspect:&str)->Option<(u32,u32)> {
         "3:4"=>Some((1080,1440)),"21:9"=>Some((1920,822)),_=>None
     }
 }
+/// Resolve the per-video aspect ratio first, then apply the independent 1080p/4K export multiplier.
+pub fn export_resolution(aspect:Option<&str>,base:&str,quality:&str)->(u32,u32){
+ let (w,h)=match aspect.unwrap_or("9:16"){
+  "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
+  "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(parse_resolution(base))
+ };
+ if quality.eq_ignore_ascii_case("4k"){(w.saturating_mul(2),h.saturating_mul(2))}else{(w,h)}
+}
+
 pub fn parse_resolution(value:&str)->(u32,u32) {
     let parts:Vec<_>=value.to_ascii_lowercase().replace(' ',"").split('x').map(str::to_owned).collect();
     if parts.len()!=2 {return (1080,1920);}
@@ -319,6 +328,12 @@ mod tests {
     }
     #[test] fn aspect_presets_match_python_defaults(){assert_eq!(aspect_resolution("9:16"),Some((1080,1920)));assert_eq!(aspect_resolution("16/9"),Some((1920,1080)));}
     #[test] fn resolution_is_even(){assert_eq!(parse_resolution("1081x1921"),(1080,1920));}
+ #[test] fn per_video_export_quality_scales_after_aspect_selection(){
+  assert_eq!(export_resolution(Some("9:16"),"1080x1920","1080p"),(1080,1920));
+  assert_eq!(export_resolution(Some("9:16"),"1080x1920","4k"),(2160,3840));
+  assert_eq!(export_resolution(Some("16:9"),"1080x1920","4k"),(3840,2160));
+  assert_eq!(export_resolution(Some("1:1"),"1080x1920","4K"),(2160,2160));
+ }
     #[test] fn list_parser_accepts_semicolons(){assert_eq!(parse_value("NICHES","one; two,three"),json!(["one","two","three"]));}
     #[test] fn boolean_parser_is_case_insensitive(){assert_eq!(parse_value("UPLOAD","YES"),json!(true));}
     #[test] fn secrets_are_not_exposed(){
