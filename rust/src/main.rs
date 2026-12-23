@@ -182,7 +182,7 @@ async fn main() -> Result<()> {
                     "ken_burns":!no_ken_burns,"progress_bar":!no_progress,"hook_overlay":!no_hook,"watermark":watermark,
                     "background_video":background_video,"background_layout":background_layout,"music_volume":music_volume,
                     "voice_volume":voice_volume,"sfx_volume":sfx_volume,"crf":crf,"provider":provider,"model":model,"visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"encoder":encoder,"source":source,"niches":niche,"privacy":privacy,"publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
-                    "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())})).await?;
+                    "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"publish_times":publish_times.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())})).await?;
                 print_json(&value,false)?;
             }
         }
@@ -298,7 +298,7 @@ async fn main() -> Result<()> {
             }
         }
         CommandKind::Stats { limit } => { let mut value=run_api("stats",json!({})).await?;let limit=limit.clamp(1,1000);for key in ["top_videos","lower_performers"]{if let Some(rows)=value.get_mut(key).and_then(serde_json::Value::as_array_mut){rows.truncate(limit);}}print_json(&value,false)?; }
-        CommandKind::Auth => { let value=run_api("auth",json!({})).await?;println!("Open this URL to connect YouTube:\\n{}",value["url"].as_str().unwrap_or("")); }
+        CommandKind::Auth => { let value=run_api("auth",json!({})).await?;println!("Open this URL to connect YouTube:\n{}",value["url"].as_str().unwrap_or("")); }
         CommandKind::Providers => { let value=run_api("providers",json!({})).await?;print_json(&value,false)?; }
         CommandKind::Voices { lang } => { let value=run_api("voices",json!({"lang":lang})).await?;print_json(&value,false)?; }
         CommandKind::Mcp { url, token } => { purffle_engine::mcp::serve(url, token).await?; }
