@@ -217,8 +217,8 @@ impl GenerationEngine {
                 }
                 let spoken=candidate.narration_text();
                 let lang=language.split('-').next().unwrap_or("en");
-                let count=if ["ja","zh","ko","th"].contains(&lang){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
-                let target=(seconds as f64*if ["ja","zh","ko","th"].contains(&lang){3.0}else{3.8}).round() as usize;
+                let count=if ["ja","zh"].contains(&lang){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
+                let target=(seconds as f64*if ["ja","zh"].contains(&lang){3.0}else{3.8}).round() as usize;
                 if target>0&&((count as f64)<(target as f64*0.75)||(count as f64)>(target as f64*1.25)){
                     tracing::warn!("Script Doctor rewrite ignored: {count} spoken units for a {target}-unit target");break;
                 }
@@ -261,8 +261,8 @@ impl GenerationEngine {
                                     if let Ok(mut candidate)=ScriptDocument::from_json(&value["rewrite"].to_string()){
                                         if candidate.normalize(&request.prompt,style,language,seconds).is_ok(){
                                             let spoken=candidate.narration_text();
-                                            let count=if ["ja","zh","ko","th"].contains(&language.split('-').next().unwrap_or("en")){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
-                                            let target=(seconds as f64*if ["ja","zh","ko","th"].contains(&language.split('-').next().unwrap_or("en")){3.0}else{3.8}).round() as usize;
+                                            let count=if ["ja","zh"].contains(&language.split('-').next().unwrap_or("en")){spoken.chars().filter(|c|c.is_alphanumeric()).count()}else{spoken.split_whitespace().count()};
+                                            let target=(seconds as f64*if ["ja","zh"].contains(&language.split('-').next().unwrap_or("en")){3.0}else{3.8}).round() as usize;
                                             if target>0&&(count as f64)>=target as f64*0.75&&(count as f64)<=target as f64*1.25{
                                                 match self.grade_script(&provider_config,&provider,&candidate,seconds).await{
                                                     Ok((score,rubric,issues))=>{
