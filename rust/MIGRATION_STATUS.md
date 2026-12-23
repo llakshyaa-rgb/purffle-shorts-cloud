@@ -109,3 +109,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Narrator mascot pose overlays now render their distinct pose expressions in the Rust FFmpeg graph instead of the placeholder kind label.
 
 - Edge neural speech synthesis now uses a native Rust websocket adapter rather than invoking Python `edge_tts`; streamed audio and word-boundary metadata are parsed in Rust.
+
+- Native whisper.cpp word-timestamp alignment is now attempted when a local GGML model and `whisper-cli` are available; faster-whisper remains a fallback for existing cached model installations.
