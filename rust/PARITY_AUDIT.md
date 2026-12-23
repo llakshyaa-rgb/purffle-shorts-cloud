@@ -557,3 +557,9 @@ These are implementation-level parity improvements. They do not establish that e
 - Ported the clip editor multi-selector fix so all crop/style buttons update together. Upload byte progress was already surfaced by the Rust resumable-upload callback and job progress events, so no Python log-parsing bridge was needed.
 - The Rust clip analysis already includes the multimodal storyboard selection path; it was verified in the existing source and retained.
 - The Python `main` branch remains unchanged. These changes are source-level ports; they have not been compiled or exercised in a running Studio.
+
+## Metadata localization parity follow-through
+
+- Added native Rust YouTube metadata localization for the configured `LOCALIZE_METADATA` language list. The helper deduplicates language codes, excludes the source language, requests a single structured translation response, validates returned codes, strips hashtags, removes surrounding quote punctuation, and enforces YouTube's 90-character localized-title limit.
+- Localized title/description records are persisted with each source video and translated variant in the script metadata consumed by the YouTube upload-body builder. A metadata-translation/provider failure is warning-only and leaves the original-language upload intact, matching Python's non-fatal localization behaviour.
+- This closes the previously listed metadata-localization source gap. It remains source-level only; provider output, upload payload acceptance and live YouTube localized metadata display still require runtime verification.
