@@ -291,10 +291,10 @@ impl ScriptDocument {
             }
             first.search_query=truncate_words_compat(&query_parts.join(" "),12);
             if first.search_query.is_empty(){first.search_query=subject.to_owned();}
-            let prompt_parts=[first.visual_prompt.trim(),next.visual_prompt.trim()].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>();
-            if prompt_parts.len()>1&&!prompt_parts[0].eq_ignore_ascii_case(prompt_parts[1]){
+            let prompt_parts=[first.visual_prompt.trim(),next.visual_prompt.trim()].into_iter().filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+            if prompt_parts.len()>1&&!prompt_parts[0].eq_ignore_ascii_case(&prompt_parts[1]){
                 first.visual_prompt=format!("A coherent documentary shot connecting {} with {}. Keep both subjects visually clear; natural lighting, clear composition, vertical framing, no text.",prompt_parts[0].trim_end_matches('.'),prompt_parts[1].trim_end_matches('.'));
-            }else if let Some(prompt)=prompt_parts.first(){first.visual_prompt=(*prompt).to_owned();}
+            }else if let Some(prompt)=prompt_parts.first(){first.visual_prompt=prompt.clone();}
             for word in next.emphasis{if first.emphasis.len()<3&&!first.emphasis.contains(&word){first.emphasis.push(word);}}
             if first.emoji.is_empty(){first.emoji=next.emoji;}
         }
