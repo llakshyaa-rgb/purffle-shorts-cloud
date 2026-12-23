@@ -1412,7 +1412,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if !captions_ok{quality_issues.push("A non-empty caption file was not produced.".into());}
         if !duration_ok{quality_issues.push(format!("Long-form duration {:.1}s is outside the target window for {}s.",result.duration,seconds));}
         let publish_ready=script_ok&&visuals_ok&&captions_ok&&duration_ok;
-        let upload_requested=body.get("upload").and_then(Value::as_bool).unwrap_or(false)||config.boolean("UPLOAD");
+        let upload_requested=if body.get("_mcp_explicit_upload").and_then(Value::as_bool).unwrap_or(false){body.get("upload").and_then(Value::as_bool).unwrap_or(false)}else{body.get("upload").and_then(Value::as_bool).unwrap_or(false)||config.boolean("UPLOAD")};
         let review_required=upload_requested&&!publish_ready;
         let quality_report=json!({"script_score":script_score,"script_ok":script_ok,"visual_coverage":visual_coverage,
             "visual_matches":visual_matches,"visual_total":visual_total,"visuals_ok":visuals_ok,"captions_ok":captions_ok,
