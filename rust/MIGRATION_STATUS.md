@@ -105,3 +105,5 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Article URLs now use structured editorial extraction and Reddit post links use the public Atom feed; source-only tests cover metadata, article blocks and Reddit parsing.
 
 - Clip overlay generation no longer shells out to Python/Pillow: Rust writes timed ASS captions plus hook/CTA overlays for FFmpeg/libass. The helper script has been removed.
+
+- Narrator mascot pose overlays now render their distinct pose expressions in the Rust FFmpeg graph instead of the placeholder kind label.
