@@ -192,6 +192,23 @@ pub fn report_with_timezone(rows:&[Value],timezone:&str)->Value{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn prompt_insights_uses_recent_ten_and_reports_best_worst_and_repeated_topics(){
+  let rows=vec![
+   json!({"id":1,"title":"v1","topic":"space","style":"hybrid","views":10,"likes":0,"comments":0}),
+   json!({"id":2,"title":"v2","topic":"space","style":"hybrid","views":100,"likes":2,"comments":1}),
+   json!({"id":3,"title":"v3","topic":"brain","style":"story","views":1000,"likes":20,"comments":3,"average_view_percentage":62.0,"average_view_duration":18.0}),
+   json!({"id":4,"title":"v4","topic":"brain","style":"hybrid","views":10000,"likes":100,"comments":10,"average_view_percentage":80.0,"average_view_duration":24.0})
+  ];
+  let refs=rows.iter().collect::<Vec<_>>();
+  let text=prompt_insights(&refs,1);
+  assert!(text.contains("v4"));assert!(text.contains("Lower performers"));
+  assert!(text.contains("brain (2 videos)"));assert!(text.contains("avg viewed: 80.0%"));
+ }
+ #[test]fn prompt_insights_waits_for_three_mature_results(){
+  let rows=vec![json!({"id":1,"views":10}),json!({"id":2,"views":20})];
+  let refs=rows.iter().collect::<Vec<_>>();
+  assert!(prompt_insights(&refs,5).is_empty());
+ }
  #[test]fn score_prioritizes_log_reach_and_caps_engagement(){
   let a=json!({"views":1000,"likes":100,"comments":10,"average_view_percentage":70.0});
   let b=json!({"views":100,"likes":100,"comments":10,"average_view_percentage":70.0});
