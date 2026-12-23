@@ -1257,6 +1257,14 @@ mod tests {
         assert!(s.title.starts_with("OFFLINE DEMO"));
         assert!(s.description.contains("placeholder"));
     }
+    #[test] fn directed_stock_queries_share_python_scene_phrase_extraction(){
+        assert_eq!(directed_stock_query("REAL-WORLD DOCUMENTARY FOOTAGE: Octopus swimming through kelp. Cinematic portrait framing, no text."),"Octopus swimming through kelp");
+        assert_eq!(directed_stock_query("Unrealistic octopus footage. More details."),"Unrealistic octopus");
+    }
+    #[test] fn intentional_gradients_are_not_adaptive_reuse_candidates(){
+        let asset=VisualAsset{scene:1,part:0,model:"generated-gradient".into(),path:"/tmp/gradient.ppm".into(),cached:true,is_image:true,media_key:String::new(),prompt:"ABSTRACT GRADIENT BACKGROUND: ocean at dusk".into(),credit:String::new()};
+        assert_eq!(visual_asset_relevance(&asset,"ocean at dusk"),0.0);
+    }
     #[test] fn detects_raw_png() {
         assert!(decode_cloudflare_image(b"\x89PNG\r\n\x1a\n").is_ok());
     }
