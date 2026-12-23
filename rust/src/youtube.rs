@@ -372,7 +372,8 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
      let number=|key:&str|stats.and_then(|v|v.get(key)).and_then(|v|{
       v.as_i64().or_else(||v.as_str().and_then(|s|s.parse::<i64>().ok()))
      });
-     (number("subscriberCount"),number("viewCount"),number("videoCount"))
+     let subscribers=stats.map(|_|number("subscriberCount").unwrap_or(0));
+     (subscribers,number("viewCount"),number("videoCount"))
     },
     Err(_)=>{errors.push("subscriber_count_unavailable".into());(None,None,None)}
    }
@@ -398,7 +399,7 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
   Ok(response) if response.status().is_success()=>{
    match response.json::<Value>().await{
     Ok(body)=>body["rows"].as_array().and_then(|rows|rows.first())
-     .and_then(|row|row.get(1).or_else(||row.get(0)))
+     .and_then(|row|row.as_array().and_then(|values|values.last()))
      .and_then(|v|v.as_f64().or_else(||v.as_i64().map(|n|n as f64))
       .or_else(||v.as_str().and_then(|s|s.parse::<f64>().ok())))
      .map(|minutes|(minutes/60.0*10.0).round()/10.0),
@@ -419,7 +420,7 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
   Ok(response) if response.status().is_success()=>{
    match response.json::<Value>().await{
     Ok(body)=>body["rows"].as_array().and_then(|rows|rows.first())
-     .and_then(|row|row.get(1).or_else(||row.get(0)))
+     .and_then(|row|row.as_array().and_then(|values|values.last()))
      .and_then(|v|v.as_i64().or_else(||v.as_f64().map(|n|n as i64))
       .or_else(||v.as_str().and_then(|s|s.parse::<i64>().ok()))),
     Err(_)=>{if !errors.iter().any(|e|e=="analytics_metrics_unavailable"){errors.push("analytics_metrics_unavailable".into());}None}
