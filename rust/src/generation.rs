@@ -751,7 +751,7 @@ impl GenerationEngine {
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let query=if query.trim().is_empty(){prompt}else{query};
         let is_character=mode.eq_ignore_ascii_case("character");
-        let render_mode=if is_character{"character"}else if mode=="diagram"{"diagram"}else if mode=="symbolic"{"symbol"}else{"illustration"};
+        let render_mode=if is_character{"character"}else if mode=="diagram"{"diagram"}else{"illustration"};
         let character=crate::visual_library::character_kind(&format!("{} {}",query,prompt)).to_owned();
         let variation=scene.saturating_sub(1) as u32;
         // Scene IDs are one-based in the renderer; Python's visual-library variation is zero-based.
