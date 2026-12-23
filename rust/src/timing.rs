@@ -81,7 +81,12 @@ pub fn estimate_timings(tokens: &[String], duration: f64, lead: f64, tail: f64) 
         word
     }).collect()
 }
-fn round3(v: f64) -> f64 { (v * 1000.0).round() / 1000.0 }
+fn round3(v:f64)->f64{
+ if !v.is_finite(){return v;}
+ let scaled=v*1000.0;let floor=scaled.floor();let fraction=scaled-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as i64)%2==0{floor}else{floor+1.0};
+ rounded/1000.0
+}
 
 const SENTENCE_MARKS:&str=".!?。！？";
 const CLAUSE_MARKS:&str=",;:，；：、";
@@ -356,6 +361,9 @@ pub fn srt(chunks: &[CaptionChunk]) -> String {
 #[cfg(test)]
 mod transfer_timing_tests{
  use super::*;
+ #[test]fn timing_rounding_matches_python_ties_to_even(){
+  assert_eq!(round3(1.2345),1.234);assert_eq!(round3(1.2355),1.236);
+ }
  #[test]fn transfers_aligner_times_to_exact_script_tokens(){
   let tokens=vec!["Hello,".to_owned(),"world!".to_owned()];
   let timed=vec![Word{text:"hello".into(),start:0.2,end:0.5,speaker:"B".into()},Word{text:"world".into(),start:0.6,end:1.0,speaker:"B".into()}];
