@@ -466,8 +466,9 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
   tokio::fs::write(&ass_path,timeline_caption_ass(&request,total)).await?;
   request.subtitles=Some(ass_path.display().to_string());
  }
- let pillow_assets=std::collections::HashMap::<usize,()> ::new();
- let caption_asset:Option<()> = None;
+ #[derive(Deserialize)] struct PillowAsset{path:String,concat:bool,x:i64,y:i64}
+ let pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
+ let caption_asset:Option<PillowAsset> = None;
  let ffmpeg=crate::process::ffmpeg_bin().context("FFmpeg executable is unavailable")?;
   let mut cmd=Command::new(ffmpeg).kill_on_drop(true); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}cmd.args(["-t",&format!("{:.3}",s.duration),"-i"]).arg(&s.path);}
