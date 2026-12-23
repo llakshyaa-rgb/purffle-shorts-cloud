@@ -166,6 +166,21 @@ fn edge_sec_ms_gec()->String{
  let ticks=((unix+11_644_473_600)/300*300)*10_000_000;
  hex::encode_upper(Sha256::digest(format!("{ticks}{TOKEN}").as_bytes()))
 }
+fn edge_words_from_metadata(body:&[u8])->Vec<Word>{
+ let mut words=Vec::new();
+ let Ok(value)=serde_json::from_slice::<serde_json::Value>(body) else{return words;};
+ if let Some(items)=value.get("Metadata").and_then(serde_json::Value::as_array){
+  for item in items{
+   if item.get("Type").and_then(serde_json::Value::as_str)!=Some("WordBoundary"){continue;}
+   let data=&item["Data"];
+   let offset=data["Offset"].as_f64().unwrap_or(0.0)/10_000_000.0;
+   let duration=data["Duration"].as_f64().unwrap_or(0.0)/10_000_000.0;
+   let value=data["text"]["Text"].as_str().or_else(||data["Text"].as_str()).unwrap_or("").trim();
+   if !value.is_empty()&&duration>0.0{words.push(Word::new(value,offset,offset+duration));}
+  }
+ }
+ words
+}
 async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(Vec<u8>,Vec<Word>)>{
  use futures::{SinkExt,StreamExt};
  use tokio_tungstenite::tungstenite::{client::IntoClientRequest,Message};
@@ -209,18 +224,7 @@ async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(
      let header=String::from_utf8_lossy(&frame[2..2+header_len]);
      let body=&frame[2+header_len..];
      if header.to_ascii_lowercase().contains("path:audio.metadata"){
-      if let Ok(value)=serde_json::from_slice::<serde_json::Value>(body){
-       if let Some(items)=value.get("Metadata").and_then(serde_json::Value::as_array){
-        for item in items{
-         if item.get("Type").and_then(serde_json::Value::as_str)!=Some("WordBoundary"){continue;}
-         let data=&item["Data"];
-         let offset=data["Offset"].as_f64().unwrap_or(0.0)/10_000_000.0;
-         let duration=data["Duration"].as_f64().unwrap_or(0.0)/10_000_000.0;
-         let value=data["text"]["Text"].as_str().or_else(||data["Text"].as_str()).unwrap_or("").trim();
-         if !value.is_empty()&&duration>0.0{words.push(Word::new(value,offset,offset+duration));}
-        }
-       }
-      }
+      words.extend(edge_words_from_metadata(body));
      }else if header.to_ascii_lowercase().contains("path:audio"){
       audio.extend_from_slice(body);
      }
@@ -915,4 +919,25 @@ mod tests {
         assert_eq!(default_edge_voice("en-US"), default_edge_voice("en"));
         assert_eq!(default_second_edge_voice("hi-IN"), default_second_edge_voice("hi"));
     }
+}
+
+#[cfg(test)]
+mod edge_native_tests{
+ use super::*;
+ #[test]fn edge_metadata_preserves_word_offsets(){
+  let body=br#"{"Metadata":[{"Type":"WordBoundary","Data":{"Offset":10000000,"Duration":2500000,"text":{"Text":"hello"}}},{"Type":"SentenceBoundary","Data":{"Offset":0,"Duration":1,"text":{"Text":"ignore"}}},{"Type":"WordBoundary","Data":{"Offset":15000000,"Duration":0,"text":{"Text":"zero"}}}]}"#;
+  let words=edge_words_from_metadata(body);
+  assert_eq!(words.len(),1);
+  assert_eq!(words[0].text,"hello");
+  assert!((words[0].start-1.0).abs()<0.0001);
+  assert!((words[0].end-1.25).abs()<0.0001);
+ }
+ #[test]fn edge_sec_ms_gec_has_sha256_hex_shape(){
+  let value=edge_sec_ms_gec();
+  assert_eq!(value.len(),64);
+  assert!(value.chars().all(|c|c.is_ascii_hexdigit()&&!c.is_ascii_lowercase()));
+ }
+ #[test]fn edge_ssml_escapes_user_text(){
+  assert_eq!(xml_escape("<hello & 'world'>"),"&lt;hello &amp; &apos;world&apos;&gt;");
+ }
 }
