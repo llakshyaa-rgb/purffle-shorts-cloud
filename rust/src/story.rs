@@ -205,6 +205,7 @@ impl ScriptDocument {
         for mut scene in self.scenes.drain(..){
             scene.narration=clean_narration_text(&scene.narration);
             scene.dialogue=clean_narration_text(&scene.dialogue);
+            if self.style=="fantasy"&&!scene.dialogue.is_empty(){scene.narration=scene.dialogue.clone();}
             if scene.narration.is_empty()&&scene.dialogue.is_empty(){continue;}
             if scene.search_query.trim().is_empty(){
                 let source=if scene.narration.is_empty(){&scene.dialogue}else{&scene.narration};
@@ -378,6 +379,12 @@ impl ScriptDocument {
   assert_eq!(reddit_handle("/R/confessions","r/"),"r/confessions");
   assert_eq!(reddit_handle("U/Throw Away","u/"),"u/Throw_Away");
   assert_eq!(reddit_handle("///","r/"),"r/anonymous");
+ }
+ #[test] fn character_film_uses_dialogue_as_spoken_track_not_narrator_voiceover(){
+  let mut d=ScriptDocument::from_json(r#"{"title":"The escape","cast":["Mira"],"scenes":[{"narration":"A narrator explains that Mira is afraid.","dialogue":"Mira: We have to leave now.","speaker":"A"}]}"#).unwrap();
+  d.normalize("The escape","fantasy","en",40).unwrap();
+  assert_eq!(d.scenes[0].narration,"Mira: We have to leave now.");
+  assert_eq!(d.narration_text(),"Mira: We have to leave now.");
  }
  #[test] fn character_film_alias_uses_fantasy_continuity_rules(){
   let mut d=ScriptDocument::from_json(r#"{"title":"The voyage","cast":["Mira","Kael"],"scenes":[{"speaker":"B","narration":"The explorer opens the ancient gate."}]}"#).unwrap();
