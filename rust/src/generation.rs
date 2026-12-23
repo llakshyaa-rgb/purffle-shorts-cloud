@@ -458,7 +458,17 @@ impl GenerationEngine {
                 let scene=&script.scenes[index];
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
-                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
+                let upper_base=base_prompt.to_ascii_uppercase();
+                let character_mode=upper_base.contains("REUSABLE CHARACTER:");
+                let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||upper_base.contains("FANTASY CINEMATIC FOOTAGE:");
+                let character_film=fantasy_mode||character_mode;
+                let style_key=if let Some(marker)=upper_base.find("REUSABLE CHARACTER:"){
+                    base_prompt[marker+"REUSABLE CHARACTER:".len()..].lines().next().unwrap_or("").trim().chars().take(240).collect::<String>()
+                }else if fantasy_mode{
+                    format!("{} | {} | original fantasy character",script.topic,scene.search_query)
+                }else{
+                    self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition").to_owned()
+                };
                 if base_prompt.trim().is_empty(){continue;}
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
                 
@@ -476,7 +486,7 @@ impl GenerationEngine {
                 let local_mode=if visual_mode.is_empty(){visual_kind}else{visual_mode};
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
-                let style_key=if character.is_empty(){self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition")}else{character};
+                
                 
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,local_mode,style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
@@ -487,7 +497,7 @@ impl GenerationEngine {
                     &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))
                         ||(visual_sources.is_empty()&&is_character_scene&&!(self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()))));
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
-                let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
+                
                 let fantasy_visual_prompt=if fantasy_mode{
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
                     format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the creature/person's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face/muzzle prominently. Preserve this exact character identity: {identity}. Scene action: {prompt}")
@@ -570,7 +580,17 @@ impl GenerationEngine {
                 if parts<=1{continue;}
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
-                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
+                let upper_base=base_prompt.to_ascii_uppercase();
+                let character_mode=upper_base.contains("REUSABLE CHARACTER:");
+                let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||upper_base.contains("FANTASY CINEMATIC FOOTAGE:");
+                let character_film=fantasy_mode||character_mode;
+                let style_key=if let Some(marker)=upper_base.find("REUSABLE CHARACTER:"){
+                    base_prompt[marker+"REUSABLE CHARACTER:".len()..].lines().next().unwrap_or("").trim().chars().take(240).collect::<String>()
+                }else if fantasy_mode{
+                    format!("{} | {} | original fantasy character",script.topic,scene.search_query)
+                }else{
+                    self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition").to_owned()
+                };
                 let sentences=scene.narration.split(|ch|".!?".contains(ch)).map(str::trim).filter(|v|!v.is_empty()).collect::<Vec<_>>();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
@@ -578,13 +598,13 @@ impl GenerationEngine {
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
-                let style_key=if character.is_empty(){self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition")}else{character};
+                
                 let openai_reference_enabled=self.config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty())
                     &&self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1").starts_with("gpt-image")
                     &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))
                         ||(visual_sources.is_empty()&&character_film&&!(self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()))));
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
-                let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
+                
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 if reference_image.is_none()&&openai_reference_enabled&&character_film&&character_identity!="none"&&!character_identity.trim().is_empty(){
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
