@@ -1680,7 +1680,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let mut native_features=crate::clip_analysis::native_visual_features(&source_path,duration,&analysis_work,1.5,240,&token).await.unwrap_or_default();
   let native_context=tokio::select!{
    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
-   result=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180)
+   result=crate::clip_analysis::enrich_native_visual_context(&source_path,duration,&analysis_work,&mut native_features,2.0,180,&token)
     =>result.unwrap_or_else(|_|json!({})),
   };
   let brief=body.get("brief").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim();
