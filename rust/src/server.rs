@@ -2657,8 +2657,14 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     match history.add_video(&fields){
      Ok(video_id)=>{
       let _=script.save_atomic(&folder.join("script.json"));
-      let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&script).unwrap_or_else(|_|"null".into())));
-      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"renderer":"rust","translation_of":source_id,"visuals":visuals,"duration":result.duration}).to_string()));
+      let localizations=match localize_video_metadata(&config,&script).await{
+       Ok(items)=>items,
+       Err(error)=>{tracing::warn!("Translated-video metadata localization failed; retaining source-language metadata: {error:#}");Vec::new()}
+      };
+      let mut translated_script_value=serde_json::to_value(&script).unwrap_or_else(|_|json!({}));
+      translated_script_value["localizations"]=json!(localizations);
+      let _=history.set_meta(&format!("video_{video_id}_script"),Some(&translated_script_value.to_string()));
+      let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&json!({"renderer":"rust","translation_of":source_id,"visuals":visuals,"duration":result.duration,"localizations":localizations}).to_string()));
       jobs.finish(job_id,json!({"id":video_id,"parent_id":source_id,"language":language,"title":script.title,"video_path":result.output_path,"duration":result.duration,"bytes":result.bytes,"script":script}));
      },
      Err(e)=>jobs.fail(job_id,format!("Translated video rendered but history save failed: {e:#}"))
