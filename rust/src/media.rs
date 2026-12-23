@@ -1,6 +1,7 @@
 //! Stock-media discovery and asset download adapters for Pexels, Pixabay and Wikimedia Commons.
 use anyhow::{Context, Result};
 use reqwest::Client;
+use regex::Regex;
 use futures::StreamExt;
 use tokio::io::AsyncWriteExt;
 use serde::{Deserialize, Serialize};
