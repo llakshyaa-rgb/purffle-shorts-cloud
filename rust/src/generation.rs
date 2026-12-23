@@ -701,16 +701,8 @@ impl GenerationEngine {
         tokio::fs::write(&svg_path,&svg).await?;
         let render_svg=svg.clone();
         let render_path=png_path.clone();
-        tokio::task::spawn_blocking(move||->Result<()>{
-            let options=resvg::usvg::Options::default();
-            let tree=resvg::usvg::Tree::from_str(&render_svg,&options)
-                .map_err(|e|anyhow::anyhow!("native SVG parse failed: {e}"))?;
-            let mut pixmap=tiny_skia::Pixmap::new(width,height)
-                .ok_or_else(||anyhow::anyhow!("could not allocate {width}x{height} local artwork"))?;
-            resvg::render(&tree,tiny_skia::Transform::default(),&mut pixmap.as_mut());
-            pixmap.save_png(&render_path).context("could not rasterize native SVG artwork")?;
-            Ok(())
-        }).await.context("native artwork rasterizer task failed")??;
+        tokio::task::spawn_blocking(move||crate::visual_library::rasterize_png(&render_svg,&render_path,width,height))
+            .await.context("native artwork rasterizer task failed")??;
         let record=crate::asset_library::AssetRecord{
             key:key.clone(),query:query.to_owned(),prompt:prompt.to_owned(),width,height,variation:scene as u32,
             path:png_path.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned(),
