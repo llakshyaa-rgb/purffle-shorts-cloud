@@ -420,3 +420,12 @@ These are implementation-level parity improvements. They do not establish that e
 - Added a regression test for combined, case-insensitive video filters.
 - Reviewed the Studio frontend's API path references against the Rust router; the referenced static endpoints are present, with parameterized job/video/idea/upload paths handled by route parameters.
 - Still not certified: Rust compilation/tests, browser interaction on Android, very large-library performance, exact parity of every Python Studio payload/error envelope, and full edit/library workflow equivalence. The current work does not justify switching the production entrypoint. Python `main` remains untouched; no Actions workflows or PRs were added.
+
+## Sixth migration chunk — publishing and analytics source-parity closeout
+
+- Added detailed retention-sync results so YouTube Analytics HTTP errors, transport failures and invalid responses are retained per batch instead of being silently treated as a successful zero-update refresh.
+- Wired retention warnings through the Stats refresh response, Growth Manager refresh report and background Creator Learning refresh. Growth Manager now displays the actual warning details; Stats reports the number of updated videos and whether retention batches had warnings.
+- Preserved the existing simple `sync_retention` API for other callers while Studio refresh flows use the detailed result.
+- Fixed pending-publish retries so videos already uploaded/scheduled on YouTube can still be retried for failed or incomplete cross-post destinations. Existing successful per-platform results are retained and skipped on retry, avoiding duplicate posts to destinations already marked posted/scheduled/submitted/draft.
+- Existing publishing path retains approval/private-only guards, YouTube OAuth refresh, resumable chunk upload with acknowledgement-based resume, quota-aware deferral, scheduled privacy handling, playlist/caption upload, direct Instagram Reels, Upload-Post cross-posting, idempotency keys, cancellation and per-network result persistence.
+- Still not runtime-certified: Rust compilation/tests, real YouTube OAuth and Analytics scopes, live resumable uploads, actual scheduled publication, Meta/Upload-Post provider credentials, platform processing/publishing, and Android/Termux end-to-end verification. No external account actions were performed. Production entrypoint remains unchanged; Python `main` is untouched.
