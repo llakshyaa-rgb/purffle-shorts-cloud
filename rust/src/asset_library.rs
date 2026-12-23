@@ -34,14 +34,31 @@ fn write_index(root:&Path,index:&BTreeMap<String,AssetRecord>)->Result<()>{
  fs::write(&temp,serde_json::to_vec_pretty(index)?)?;fs::rename(temp,path)?;Ok(())
 }
 /// Match Python asset_library.asset_key exactly so Rust and Python share one cache namespace.
-pub fn asset_key(query:&str,prompt:&str,width:u32,height:u32,variation:u32,character:&str)->String{
- let parts=if !character.trim().is_empty(){
-  serde_json::json!(["character",character.trim().to_lowercase(),width,height])
+/// Character assets intentionally ignore scene wording and variation.
+pub fn asset_key_full(query:&str,prompt:&str,width:u32,height:u32,variation:u32,mode:&str,style_key:&str)->String{
+ let parts=if mode=="character"{
+  serde_json::json!(["character",style_key.trim().to_lowercase(),width,height])
  }else{
-  serde_json::json!([query.trim().to_lowercase(),prompt.trim().to_lowercase(),width,height,variation,"",""])
+  serde_json::json!([query.trim().to_lowercase(),prompt.trim().to_lowercase(),width,height,variation,mode,style_key.trim().to_lowercase()])
  };
  let payload=serde_json::to_vec(&parts).unwrap_or_default();
  hex::encode(Sha256::digest(payload))[..24].to_owned()
+}
+/// Backwards-compatible key helper for existing callers that only supply a character key.
+pub fn asset_key(query:&str,prompt:&str,width:u32,height:u32,variation:u32,character:&str)->String{
+ asset_key_full(query,prompt,width,height,variation,if character.is_empty(){""}else{"character"},character)
+}
+/// Return a verified asset path only when its indexed filename is the expected content key.
+pub fn asset_path(root:impl AsRef<Path>,key:&str)->Result<Option<PathBuf>>{
+ if key.len()!=24||!key.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){return Ok(None);}
+ let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root)?;
+ let Some(record)=index.get(key) else{return Ok(None);};
+ let expected=format!("{key}.png");
+ if record.path!=expected{return Ok(None);}
+ let path=root.join(expected);
+ if !path.is_file(){return Ok(None);}
+ let canonical_root=fs::canonicalize(root)?;let canonical_file=fs::canonicalize(&path)?;
+ Ok((canonical_file.parent()==Some(canonical_root.as_path())).then_some(canonical_file))
 }
 pub fn get(root:impl AsRef<Path>,key:&str)->Result<Option<AssetRecord>>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root)?;
