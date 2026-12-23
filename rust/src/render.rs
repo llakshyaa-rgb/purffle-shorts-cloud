@@ -465,7 +465,10 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }
  let can_transition=t>0.0&&labels.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random");
  if can_transition{
-  let mut elapsed=group_lengths[0]+t/2.0;
+  for i in 0..group_lengths.len(){
+   group_lengths[i]+=if i==0||i+1==group_lengths.len(){t/2.0}else{t};
+  }
+  let mut elapsed=group_lengths[0];
   for i in 1..labels.len(){
    let label=format!("xfgroup{i}");
    let chosen=if transition=="random" { ["fade","smoothleft","smoothright","smoothup","smoothdown","slideleft","slideright","slideup","slidedown","circleopen","circleclose","wipeleft","wiperight","wipeup","wipedown","zoomin","dissolve","pixelize","radial","hblur","fadeblack","fadewhite","squeezeh","squeezev"][i%24] } else { transition.as_str() };
