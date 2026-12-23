@@ -10,6 +10,10 @@ license = "MIT"
 name = "purffle-engine"
 path = "src/main.rs"
 
+[features]
+default = ["native-kokoro"]
+native-kokoro = ["dep:kokoro-en"]
+
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["json", "macros"] }
@@ -21,6 +25,7 @@ clap = { version = "4", features = ["derive", "env"] }
 dotenvy = "0.15"
 futures = "0.3"
 hex = "0.4"
+kokoro-en = { version = "0.1.5", default-features = false, features = ["misaki-lean"], optional = true }
 regex = "1"
 resvg = "0.45"
 rusqlite = { version = "0.32", features = ["bundled"] }
