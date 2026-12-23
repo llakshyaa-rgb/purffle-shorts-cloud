@@ -2289,30 +2289,20 @@ async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):a
     "prompt":prompt,"model":manifest.get("model").cloned().unwrap_or(Value::Null),"uses":usage.get(&path.display().to_string()).copied().unwrap_or(0),"width":manifest.get("width").cloned().unwrap_or(Value::Null),"height":manifest.get("height").cloned().unwrap_or(Value::Null),"bytes":meta.map(|m|m.len()).unwrap_or(0)}));
   }
  }
- // Reuse the Python reference implementation's deterministic Pillow character library.
- // It is optional: the Rust cache remains usable when Python/Pillow is unavailable.
+ // Generate and list the reusable character collection through the native Rust SVG library.
  let character_root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
  let (cw,ch)=crate::config::parse_resolution(state.config.string("RESOLUTION").unwrap_or("1080x1920"));
- let py=r#"import json,sys
-from pathlib import Path
-sys.path.insert(0,str(Path.cwd().parent))
-from purffle_shorts.asset_library import ensure_character_collection,list_assets
-root=Path(sys.argv[1]); w=int(sys.argv[2]); h=int(sys.argv[3])
-ensure_character_collection(root,w,h)
-rows=list_assets(root,300)
-canonical={"purffle_narrator","purffle_detective","purffle_scientist","purffle_explorer","purffle_mystery"}
-print(json.dumps([{**r,"path":str(root/r["file"]),"url":"/character-assets/"+r["file"],"canonical":r.get("style_key") in canonical} for r in rows],ensure_ascii=False))
-"#;
- for python in ["python3","python"]{
-  if let Ok(output)=tokio::process::Command::new(python).arg("-c").arg(py).arg(&character_root).arg(cw.to_string()).arg(ch.to_string()).output().await{
-   if output.status.success(){
-    if let Ok(mut rows)=serde_json::from_slice::<Vec<Value>>(&output.stdout){
-     for row in rows.iter_mut(){row["visual_type"]=json!(row.get("visual_type").and_then(Value::as_str).unwrap_or("illustration"));}
-     items.extend(rows);
-    }
-   }
-   break;
-  }
+ match crate::asset_library::ensure_character_collection(&character_root,cw,ch){
+  Ok(records)=>for record in records{
+   let asset_path=if Path::new(&record.path).is_absolute(){PathBuf::from(&record.path)}else{character_root.join(&record.path)};
+   let canonical=["purffle_narrator","purffle_detective","purffle_scientist","purffle_explorer","purffle_mystery"].contains(&record.style_key.as_str());
+   items.push(json!({"id":record.key,"path":asset_path.display().to_string(),
+    "url":format!("/character-assets/{}",asset_path.file_name().and_then(|v|v.to_str()).unwrap_or("character.svg")),
+    "canonical":canonical,"visual_type":"character","query":record.query,"prompt":record.prompt,
+    "character":record.character,"style_key":record.style_key,"width":record.width,"height":record.height,
+    "uses":record.uses,"created_at":record.created_at,"last_used_at":record.last_used_at}));
+  },
+  Err(error)=>tracing::warn!("Native character collection could not be generated: {error:#}"),
  }
  let kind=filter.kind.unwrap_or_default().to_lowercase();
  let items=items.into_iter().filter(|v|{
