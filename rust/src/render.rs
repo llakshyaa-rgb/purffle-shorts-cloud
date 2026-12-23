@@ -864,3 +864,33 @@ mod tests {
  }
  #[test] fn camera_motion_has_output_geometry(){let f=camera_filter("push_in",720,1280,4.0,30);assert!(f.contains("zoompan"));assert!(f.contains("s=720x1280"));}
 }
+
+#[cfg(test)]
+mod native_timeline_caption_tests{
+ use super::*;
+ #[test]fn timeline_ass_keeps_native_word_timing_and_emphasis(){
+  let request:RenderRequest=serde_json::from_value(serde_json::json!({
+   "scenes":[],"audio_path":"","output_path":"","width":1080,"height":1920,
+   "caption_words":[
+    {"text":"Hello","start":0.1,"end":0.4,"speaker":"A"},
+    {"text":"world!","start":0.42,"end":0.8,"speaker":"A"}
+   ],
+   "caption_emphasis":true,"caption_emphasis_words":["world!"],"caption_uppercase":true
+  })).unwrap();
+  let ass=timeline_caption_ass(&request,2.0);
+  assert!(ass.contains("0:00:00.10"));
+  assert!(ass.contains("0:00:00.80"));
+  assert!(ass.contains("HELLO"));
+  assert!(ass.contains("WORLD!"));
+  assert!(ass.contains(r"\1c&H0060D8FF&"));
+ }
+ #[test]fn timeline_ass_escapes_markup_and_honours_top_position(){
+  let request:RenderRequest=serde_json::from_value(serde_json::json!({
+   "scenes":[],"audio_path":"","output_path":"","caption_position":"top",
+   "caption_words":[{"text":"{safe}","start":0.0,"end":0.5,"speaker":"A"}]
+  })).unwrap();
+  let ass=timeline_caption_ass(&request,1.0);
+  assert!(ass.contains(r"\an8"));
+  assert!(ass.contains(r"\{SAFE\}"));
+ }
+}
