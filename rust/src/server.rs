@@ -2491,7 +2491,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   let folder=output_root.join(format!("translated-{source_id}-{}",language.chars().filter(|c|c.is_ascii_alphanumeric()||*c=='-').take(32).collect::<String>()));
   let audio_dir=folder.join("audio");
   if let Err(e)=tokio::fs::create_dir_all(&audio_dir).await{jobs.fail(job_id,format!("Could not create translation output folder: {e}"));return;}
-  let audio=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=speech.synthesize_script(&script,&audio_dir)=>r};
+  let audio=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},r=speech.synthesize_script_with_options(&script,&audio_dir,None,Some(""),Some(""))=>r};
   let audio=match audio{Ok(v)=>v,Err(e)=>{jobs.fail(job_id,format!("Localized voice generation failed: {e:#}"));return;}};
   let mut scenes=Vec::new();
   let shot_plan=director::direct(&script);
