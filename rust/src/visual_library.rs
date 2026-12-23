@@ -145,7 +145,7 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
   let root=std::env::temp_dir().join(format!("purffle-svg-raster-{}.png",std::process::id()));
   let svg=make_visual(&VisualSpec{query:"A neuron pathway".into(),prompt:"diagram".into(),style:String::new(),mode:"diagram".into(),style_key:String::new(),variation:0,width:256,height:384,seed:7});
   rasterize_png(&svg,&root,256,384).unwrap();
-  let bytes=std::fs::read(&root).unwrap();assert!(bytes.starts_with(b"\\x89PNG\\r\\n\\x1a\\n"));
+  let bytes=std::fs::read(&root).unwrap();assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
   let _=std::fs::remove_file(root);
  }}
 
