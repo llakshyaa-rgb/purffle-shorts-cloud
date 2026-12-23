@@ -181,13 +181,15 @@ async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(
   q.append_pair("Sec-MS-GEC-Version","1-130.0.2849.68");
   q.append_pair("isTrustedClient","true");
  }
- let request=url.as_str().into_client_request()?;
+ let mut request=url.as_str().into_client_request()?;
+ request.headers_mut().insert("Origin","chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold".parse()?);
+ request.headers_mut().insert("User-Agent","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36".parse()?);
+ request.headers_mut().insert("Cache-Control","no-cache".parse()?);
  let (mut socket,_)=tokio_tungstenite::connect_async(request).await
   .context("could not connect to the Edge speech websocket")?;
  let config=r#"{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":true},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"#;
  let config_message=format!("X-Timestamp:{}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{config}",edge_timestamp());
  socket.send(Message::Text(config_message.into())).await?;
- let lang=language.split('-').next().unwrap_or("en");
  let locale=if voice.len()>5&&voice.as_bytes().get(2)==Some(&b'-'){voice.split('-').take(2).collect::<Vec<_>>().join("-")}else{language.to_owned()};
  let request_id=format!("{:032x}",stamp.rotate_left(17)^EDGE_REQUESTS.fetch_add(1,Ordering::Relaxed) as u128);
  let ssml=format!("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{}'><voice name='{}'><prosody rate='{}'>{}</prosody></voice></speak>",
@@ -237,7 +239,6 @@ async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(
  };
  tokio::time::timeout(Duration::from_secs(55),receive).await
   .context("Edge speech synthesis timed out after 55 seconds")??;
- let _=lang;
  Ok((audio,words))
 }
 
