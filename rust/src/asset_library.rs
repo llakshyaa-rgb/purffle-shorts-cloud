@@ -26,6 +26,14 @@ pub struct AssetRecord {
 }
 fn lock()-> &'static Mutex<()> { static LOCK:OnceLock<Mutex<()>>=OnceLock::new();LOCK.get_or_init(||Mutex::new(())) }
 fn index_path(root:&Path)->PathBuf{root.join("index.json")}
+/// Resolve only files stored directly in the asset directory; an edited index must
+/// never be able to make gallery or cleanup operations follow paths outside it.
+fn safe_asset_file(root:&Path,relative:&str)->Option<PathBuf>{
+ let rel=Path::new(relative);
+ if relative.is_empty()||rel.is_absolute()||rel.components().count()!=1||rel.file_name()?.to_str()?!=relative{return None;}
+ let base=fs::canonicalize(root).ok()?;let file=fs::canonicalize(root.join(rel)).ok()?;
+ (file.is_file()&&file.parent()==Some(base.as_path())).then_some(file)
+}
 fn read_index(root:&Path)->Result<BTreeMap<String,AssetRecord>>{
  let p=index_path(root);if !p.exists(){return Ok(BTreeMap::new());}
  let raw=fs::read_to_string(&p).with_context(||format!("read asset index {}",p.display()))?;
@@ -64,7 +72,7 @@ pub fn asset_path(root:impl AsRef<Path>,key:&str)->Result<Option<PathBuf>>{
 }
 pub fn get(root:impl AsRef<Path>,key:&str)->Result<Option<AssetRecord>>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root)?;
- Ok(index.get(key).filter(|r|!r.path.is_empty()&&root.join(&r.path).is_file()).cloned().map(|mut r|{r.path=root.join(&r.path).display().to_string();r}))
+ Ok(index.get(key).and_then(|r|safe_asset_file(root,&r.path).map(|path|(r.clone(),path))).map(|(mut r,path)|{r.path=path.display().to_string();r}))
 }
 pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecord>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());fs::create_dir_all(root)?;
@@ -92,8 +100,8 @@ pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecor
 pub fn list(root:impl AsRef<Path>,limit:usize)->Result<Vec<AssetRecord>>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());
  let mut rows=read_index(root)?.into_values().filter(|r|{
-  (!r.path.is_empty()&&root.join(&r.path).is_file())||r.metadata.get("state").is_some_and(|v|v=="pending_generation")
- }).map(|mut r|{if !r.path.is_empty(){r.path=root.join(&r.path).display().to_string();}r}).collect::<Vec<_>>();
+  safe_asset_file(root,&r.path).is_some()||r.metadata.get("state").is_some_and(|v|v=="pending_generation")
+ }).map(|mut r|{if let Some(path)=safe_asset_file(root,&r.path){r.path=path.display().to_string();}r}).collect::<Vec<_>>();
  rows.sort_by(|a,b|b.last_used_at.cmp(&a.last_used_at).then_with(||b.created_at.cmp(&a.created_at)));
  rows.truncate(limit.clamp(1,300));Ok(rows)
 }
@@ -101,8 +109,7 @@ pub fn remove(root:impl AsRef<Path>,key:&str,delete_file:bool)->Result<bool>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
  let Some(record)=index.remove(key)else{return Ok(false);};write_index(root,&index)?;
  if delete_file&&!record.path.is_empty(){
-  let p=root.join(&record.path);
-  if p.parent()==Some(root)&&p.is_file(){let _=fs::remove_file(p);}
+  if let Some(p)=safe_asset_file(root,&record.path){let _=fs::remove_file(p);}
  }
  Ok(true)
 }
