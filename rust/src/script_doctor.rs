@@ -15,7 +15,7 @@ fn ascii_words(value:&str)->Vec<String>{
   .filter(|v|!v.is_empty()).map(str::to_owned).collect()
 }
 fn content_words(value:&str)->HashSet<String>{
- const COMMON:&[&str]=&["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will","the","and","but","for","you","its","his","her","them","was","are","not","all","can"];
+ const COMMON:&[&str]=&["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will","the","and","but","for","you","its","his","her","them","was","are","not","all","can","every","first","thing","things","those","other","still","really"];
  ascii_words(value).into_iter().filter(|w|w.len()>3&&!COMMON.contains(&w.as_str())).collect()
 }
 fn contains_word(text:&str,needle:&str)->bool{
@@ -91,7 +91,7 @@ fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
    }
   }
   if let Some((word,count))=counts.into_iter().max_by_key(|(_,n)|*n){if count>=4{out.push(format!("'{word}' is said {count} times; vary the wording."));}}
-  let filler=["basically","really","just","actually","literally","obviously","kind of","sort of"];
+  let filler=["basically","actually","literally","really","very","just","kind of","sort of","you know","honestly"];
   let narration=script.narration_text().to_ascii_lowercase();
   let fillers=filler.iter().map(|w|narration.matches(w).count()).sum::<usize>();
   if fillers>3{out.push(format!("{fillers} filler words (basically, really, just...) slow the pace."));}
@@ -131,11 +131,13 @@ fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
 pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  let mut out=Vec::new();if script.scenes.is_empty(){return out;}
  let language=script.language.split('-').next().unwrap_or("en");
- let first=&script.scenes[0].narration;let hook_words=first.split_whitespace().count();
+ let first=&script.scenes[0].narration;
+ let opening_sentence=sentence_parts(first).first().copied().unwrap_or(first.as_str());
+ let hook_words=opening_sentence.split_whitespace().count();
  if !matches!(script.style.as_str(),"chat"|"dialogue"|"fantasy")&&hook_words>16{
   out.push(format!("The opening scene has {hook_words} words; consider tightening the first spoken sentence."));
  }
- if language=="en"&&["hi ","hey ","hello ","welcome","in this video","today we're","today we are"].iter().any(|v|first.trim().to_lowercase().starts_with(v)){
+ if language=="en"&&["hi","hey","hello","welcome","what's up","whats up","in this video","today we're","today we are","today i'm","today i am","let's talk","lets talk"].iter().any(|v|first.trim().to_lowercase().starts_with(v)){
   out.push("The hook opens with a greeting or generic intro; consider starting closer to the subject.".into());
  }
  let total=script.narration_text().split_whitespace().count();
@@ -175,16 +177,17 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
   out.push("The title and spoken opening may promise different subjects; align the first line with the title.".into());
  }
  let last=script.scenes.last().map(|s|s.narration.as_str()).unwrap_or("").trim().to_lowercase();
- if last.split_whitespace().count()<=12&&["follow","subscribe","comment","like","share"].iter().any(|w|last.contains(w)){
+ if last.split_whitespace().count()<=12&&["follow","subscribe","comment","like","share","save","tell me","let me know","which one","would you"].iter().any(|w|last.contains(w)){
   out.push("The final beat leans on a call to action; consider ending on the answer or story payoff instead.".into());
  }
  if matches!(script.style.as_str(),"story"|"reddit"|"chat")&&["just in case","for some reason"].iter().any(|v|last.contains(v)){
   out.push("The ending may leave a vague dangling implication; explain what the character fears and why, or end on the actual consequence.".into());
  }
- let mut seen=HashSet::new();
- for (i,s) in script.scenes.iter().enumerate(){
-  let line=s.narration.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
-  if !line.is_empty()&&!seen.insert(line){out.push(format!("Scene {} repeats narration already used elsewhere; remove the duplicate beat.",i+1));break;}
+ let mut previous=String::new();
+ for (i,scene) in script.scenes.iter().enumerate(){
+  let line=ascii_words(&scene.narration).join(" ");
+  if !line.is_empty()&&line==previous{out.push(format!("Scenes {} and {} repeat the same narration; remove the duplicate.",i,i+1));break;}
+  previous=line;
  }
  if matches!(script.style.as_str(),"facts"|"listicle"|"myth"|"news"|"explainer"|"quiz")&&!script.narration_text().chars().any(|c|c.is_ascii_digit()){
   out.push("No concrete number appears in the script; a precise figure can help when it is relevant and verified, but is not mandatory.".into());
