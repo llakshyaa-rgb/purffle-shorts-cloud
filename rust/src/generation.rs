@@ -75,7 +75,7 @@ fn python_round_usize(value:f64)->usize{
 fn spoken_units(text:&str,language:&str)->usize{
  let language=language.split('-').next().unwrap_or("en");
  if language=="zh"||language=="ja"{
-  python_round_usize(text.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2).max(1)
+  python_round_usize(text.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2)
  }else{text.split_whitespace().count()}
 }
 fn strip_metadata_emoji(value:&str)->String{
