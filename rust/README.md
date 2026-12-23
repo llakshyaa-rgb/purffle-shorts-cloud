@@ -127,3 +127,13 @@ The renderer can mix a procedural sound-design track (hook hit, sparse transitio
 ## Runtime requirements
 
 Install a Rust toolchain compatible with the rust-version in Cargo.toml, FFmpeg with libx264 and AAC support, and (for source-video URL clipping) yt-dlp. The Rust engine has not been compiled or run in this development environment because the Rust toolchain is unavailable here; the code changes are committed on rust-rewrite, not main.
+
+
+## Local Kokoro / Coqui inference endpoints
+
+The Rust engine can call an already-running local model server directly, without starting a Python subprocess. Configure one of these optional URLs:
+
+- `KOKORO_TTS_URL`: a Kokoro-FastAPI-compatible `POST /v1/audio/speech` endpoint accepting OpenAI-style JSON (`model`, `input`, `voice`, `response_format=wav`, `speed`) and returning WAV audio bytes.
+- `COQUI_TTS_URL`: a Coqui-compatible `POST` endpoint accepting `text`, `speaker`, and `language`, and returning WAV audio bytes.
+
+When the endpoint variable is set, synthesis uses the Rust HTTP client and FFmpeg encoder. When it is absent, the existing resident Python worker remains the compatibility fallback; this is not a claim that Kokoro or Coqui model inference itself has been ported to Rust.
