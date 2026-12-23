@@ -66,7 +66,7 @@ fn editorial_pass(script:&ScriptDocument,mut plan:Vec<Value>)->Vec<Value>{
   let has_any=|set:&[&str]|tokens.iter().any(|w|set.contains(w));
   let role_index=if has_any(&["connects","signals","sends","pathway","flows","moves","moving","pulls","motion","causes","mechanism","process"]){2}
    else if has_any(&["person","people","talks","said","felt","feels","reacts","therapy","patient"]){3}
-   else if has_any(&["result","therefore","finally","reveals","revealed","means","because"]){5}
+   else if has_any(&["result","therefore","finally","reveals","revealed","means","because"]){4}
    else if i==0{0}else{(i+1)%roles.len()};
   let mut role=roles[role_index];
   if role.1==previous_frame {role=*roles.iter().filter(|r|r.1!=previous_frame).nth(i%5).unwrap_or(&roles[2]);}
@@ -78,7 +78,7 @@ fn editorial_pass(script:&ScriptDocument,mut plan:Vec<Value>)->Vec<Value>{
   let repeat=if !previous_subject.is_empty()&&subject.eq_ignore_ascii_case(&previous_subject){
    format!(" Previous beat focused on {:?}; choose a visibly different moment, composition or evidence detail.",previous_subject.chars().take(90).collect::<String>())
   }else{String::new()};
-  let tactile=match beat["visual_mode"].as_str().unwrap_or("footage"){
+  let tactile=match beat["visual_mode"].as_str().unwrap_or(""){
    "footage"|"photo"=>" HUMAN-MADE EDITORIAL FEEL: prefer authentic footage or editorial photography, natural available light, believable material texture, motivated depth and candid composition; avoid sterile centered stock poses, plastic surfaces and generic floating shapes.",
    "illustration"=>" HUMAN-MADE ART DIRECTION: deliberate editorial illustration, visible brush or print texture, expressive shape design and intentional negative space; avoid generic AI wallpaper and repeated icon layouts.",
    "diagram"=>" EDITORIAL GRAPHIC DESIGN: make the mechanism physically understandable with a few large connected elements and readable labels; avoid tiny flowchart text or decorative nodes.",
