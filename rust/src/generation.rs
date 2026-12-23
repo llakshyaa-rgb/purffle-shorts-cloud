@@ -338,7 +338,10 @@ impl GenerationEngine {
         let raw=self.llm.complete_with_fallback(config,provider,&messages,0.2,2000).await?;
         let value:Value=serde_json::from_str(&strip_fence(&raw)).context("Script Doctor grade was not valid JSON")?;
         let rubric=value.get("rubric").cloned().unwrap_or(Value::Null);
-        let score=crate::script_doctor::rubric_score(&rubric).context("Script Doctor grade omitted one or more rubric dimensions")?;
+        let score=crate::script_doctor::rubric_score(&rubric).or_else(||{
+            value.get("score").and_then(|v|v.as_i64().or_else(||v.as_str().and_then(|s|s.parse::<i64>().ok())))
+                .map(|v|v.clamp(0,100) as u8)
+        }).context("Script Doctor grade omitted both a usable rubric and an overall score")?;
         let issues=value.get("issues").and_then(Value::as_array).map(|v|v.iter().filter_map(Value::as_str).take(5).map(str::to_owned).collect()).unwrap_or_default();
         Ok((score,rubric,issues))
     }
