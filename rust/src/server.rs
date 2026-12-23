@@ -1014,6 +1014,22 @@ fn clean_article_html(input:&str)->String{
  if title.trim().is_empty(){body}else{format!("Article title: {}\n\nArticle content: {}",title.trim(),body)}
 }
 
+fn parse_reddit_atom(xml:&str,url:&str)->anyhow::Result<String>{
+ let entry=regex::Regex::new(r"(?is)<(?:[\w.-]+:)?entry\b[^>]*>(.*?)</(?:[\w.-]+:)?entry\s*>")?
+  .captures(xml).and_then(|c|c.get(1).map(|m|m.as_str().to_owned()))
+  .ok_or_else(||anyhow::anyhow!("Reddit returned no post entry"))?;
+ let field=|name:&str|->String{
+  regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{name}\b[^>]*>(.*?)</(?:[\w.-]+:)?{name}\s*>")).ok()
+   .and_then(|r|r.captures(&entry).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())))
+   .map(|v|clean(&v)).unwrap_or_default()
+ };
+ let title=field("title");
+ let mut body=field("content");
+ if let Ok(author)=regex::Regex::new(r"(?is)\s*submitted by\s+/u/\S+.*$"){body=author.replace(&body,"").trim().to_owned();}
+ anyhow::ensure!(!title.is_empty(),"Could not read the Reddit post title");
+ Ok(format!("Create a video in the Reddit story format based on this post. Preserve its details and do not invent claims.\nSource URL: {url}\n\n{title}\n\n{body}").chars().take(7000).collect())
+}
+
 async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
  let parsed=reqwest::Url::parse(url).context("article URL is invalid")?;
  anyhow::ensure!(matches!(parsed.scheme(),"http"|"https"),"article URL must use HTTP or HTTPS");
@@ -1035,17 +1051,8 @@ async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
   if let Some(size)=response.content_length(){anyhow::ensure!(size<=1024*1024,"Reddit post feed exceeds the 1 MB limit");}
   let xml=response.text().await?;
   anyhow::ensure!(xml.len()<=1024*1024,"Reddit post feed exceeds the 1 MB limit");
-  let entry=regex::Regex::new(r"(?is)<(?:[\w.-]+:)?entry\b[^>]*>(.*?)</(?:[\w.-]+:)?entry\s*>")?.captures(&xml).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())).ok_or_else(||anyhow::anyhow!("Reddit returned no post entry"))?;
-  let field=|name:&str|->String{
-   regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{name}\b[^>]*>(.*?)</(?:[\w.-]+:)?{name}\s*>")).ok()
-    .and_then(|r|r.captures(&entry).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())))
-    .map(|v|clean(&v)).unwrap_or_default()
-  };
-  let title=field("title");
-  let mut body=field("content");
-  if let Ok(author)=regex::Regex::new(r"(?is)\s*submitted by\s+/u/\S+.*$"){body=author.replace(&body,"").trim().to_owned();}
-  anyhow::ensure!(!title.is_empty(),"Could not read the Reddit post title");
-  return Ok(format!("Create a video in the Reddit story format based on this post. Preserve its details and do not invent claims.\nSource URL: {url}\n\n{title}\n\n{body}").chars().take(7000).collect());
+  return parse_reddit_atom(&xml,url);
+
  }
  let response=client.get(parsed).header("Accept","text/html,application/xhtml+xml").send().await?.error_for_status()?;
  if let Some(size)=response.content_length(){anyhow::ensure!(size<=5*1024*1024,"article page exceeds the 5 MB extraction limit");}
@@ -2865,6 +2872,17 @@ mod caption_format_tests {
   let text=clean_article_html(html);
   assert!(text.starts_with("Article title: Metadata title"));
   assert!(text.contains("Section heading"));
+ }
+ #[test]fn reddit_atom_source_extracts_post_title_and_body(){
+  let xml=r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>TIL a surprising fact</title><content type="html">&lt;p&gt;A useful post body with enough readable detail.&lt;/p&gt;&lt;p&gt;submitted by /u/example on Reddit&lt;/p&gt;</content></entry></feed>"#;
+  let prompt=parse_reddit_atom(xml,"https://www.reddit.com/r/todayilearned/comments/abc/post").unwrap();
+  assert!(prompt.contains("Reddit story format"));
+  assert!(prompt.contains("TIL a surprising fact"));
+  assert!(prompt.contains("useful post body"));
+  assert!(!prompt.contains("submitted by"));
+ }
+ #[test]fn reddit_atom_without_entry_returns_clear_error(){
+  assert!(parse_reddit_atom("<feed></feed>","https://reddit.com/r/x/comments/a").unwrap_err().to_string().contains("no post entry"));
  }
  #[test]fn article_extraction_does_not_duplicate_repeated_blocks(){
   let html="<html><body><p>This is a repeated article paragraph that contains enough readable words to be included.</p><p>This is a repeated article paragraph that contains enough readable words to be included.</p></body></html>";
