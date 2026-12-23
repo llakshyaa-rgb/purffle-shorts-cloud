@@ -106,8 +106,8 @@ fn strip_metadata_html(value:&str)->String{
  out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 fn media_url_slug(url:&str)->String{
- url.trim_end_matches('/').rsplit('/').next().unwrap_or("").split('?').next().unwrap_or("")
-  .replace('-'," ").replace('_'," ")
+ let slug=url.trim_end_matches('/').rsplit('/').next().unwrap_or("").split('?').next().unwrap_or("");
+ slug.split(|ch|ch=='-'||ch=='_').filter(|word|!word.is_empty()&&!word.chars().all(|ch|ch.is_ascii_digit())).collect::<Vec<_>>().join(" ")
 }
 fn commons_license_allowed(meta:&Value)->bool{
  let clean=|key:&str|meta.pointer(&format!("/{key}/value")).and_then(Value::as_str).unwrap_or("").to_lowercase();
@@ -413,6 +413,9 @@ impl MediaClient {
 mod tests{
  use super::*;
  use serde_json::json;
+ #[test]fn media_slug_omits_numeric_provider_ids(){
+  assert_eq!(media_url_slug("https://www.pexels.com/video/octopus-swimming-in-the-sea-2169880/"),"octopus swimming in the sea");
+ }
  #[test]fn commons_accepts_attribution_and_public_domain_licences(){
   assert!(commons_license_allowed(&json!({"LicenseShortName":{"value":"CC BY-SA 4.0"}})));
   assert!(commons_license_allowed(&json!({"LicenseShortName":{"value":"Public domain"}})));
