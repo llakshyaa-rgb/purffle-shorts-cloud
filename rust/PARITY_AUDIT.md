@@ -558,6 +558,11 @@ These are implementation-level parity improvements. They do not establish that e
 - The Rust clip analysis already includes the multimodal storyboard selection path; it was verified in the existing source and retained.
 - The Python `main` branch remains unchanged. These changes are source-level ports; they have not been compiled or exercised in a running Studio.
 
+## Planner niche-selection parity
+
+- Default planner runs now randomly sample up to three configured niches rather than always using the first three. The same sampled niche set feeds both the planning prompt and autocomplete research, while explicit niche inputs remain intact.
+- Added regression coverage for bounded, unique sampling and empty/small niche lists. These tests are committed but have not been run in this environment.
+
 ## Native visual archetype expansion
 
 - Expanded the native Rust SVG artwork library with distinct procedural scenes for laboratory glassware, desktop computers, open books, cave entrances, storms/lightning, animals and map routes. These no longer collapse into the shared generic symbol artwork used by the earlier Rust fallback.
