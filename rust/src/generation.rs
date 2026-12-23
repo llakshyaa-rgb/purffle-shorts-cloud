@@ -499,8 +499,7 @@ impl GenerationEngine {
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
                 
                 let fantasy_visual_prompt=if fantasy_mode{
-                    let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
-                    format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the creature/person's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face/muzzle prominently. Preserve this exact character identity: {identity}. Scene action: {prompt}")
+                    format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the creature/person's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face/muzzle prominently. Preserve this exact character identity: {style_key}. Scene action: {prompt}")
                 }else{prompt.to_owned()};
                 if reference_image.is_none()&&openai_reference_enabled&&is_character_scene&&character_identity!="none"&&!character_identity.trim().is_empty(){
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
@@ -655,8 +654,7 @@ impl GenerationEngine {
                         format!("{base_prompt}\n\nSHOT VARIATION: {angle}. This is a distinct cut within the same narrated scene, not a duplicate frame. Preserve the exact narrated subject, event, period and factual details, but change camera position, framing and visible action to fit this shot. Avoid repeating the previous composition or generic symbolic wallpaper unless that exact subject is required by the narration. No text, labels or watermark. Shot detail: {query}.")
                     };
                     let fantasy_visual_prompt=if fantasy_mode{
-                        let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
-                        format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the character's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face prominently. Preserve this exact character identity: {identity}. Scene action: {shot_prompt}")
+                        format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the character's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face prominently. Preserve this exact character identity: {style_key}. Scene action: {shot_prompt}")
                     }else{shot_prompt.clone()};
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                     let mut remote=||self.generate_remote_visual(&query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
