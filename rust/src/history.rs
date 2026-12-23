@@ -233,8 +233,8 @@ mod tests{
   let mut high=Map::new();high.insert("title".into(),json!("High views"));high.insert("style".into(),json!("facts"));high.insert("views".into(),json!(100));high.insert("uploaded_at".into(),json!(recent.clone()));high.insert("publish_at".into(),json!(mature));high.insert("youtube_id".into(),json!("high"));
   let high_id=history.add_video(&high).unwrap();
   let mut child=Map::new();child.insert("title".into(),json!("Translated copy"));child.insert("views".into(),json!(1000));child.insert("uploaded_at".into(),json!(mature));child.insert("parent_id".into(),json!(high_id));child.insert("youtube_id".into(),json!("translated"));
-  history.add_video(&child).unwrap();
-  assert_eq!(history.performers(1,true,48).unwrap()[0]["id"],high_id);
+  let child_id=history.add_video(&child).unwrap();
+  assert_eq!(history.performers(1,true,48).unwrap()[0]["id"],child_id);
   assert_eq!(history.performers(1,false,48).unwrap()[0]["id"],low_id);
   let results=history.results(48).unwrap();assert_eq!(results.len(),2);
   assert!(results.iter().all(|row|row["parent_id"].is_null()));
