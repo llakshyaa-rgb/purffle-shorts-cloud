@@ -720,11 +720,11 @@ pub async fn transcribe_words_for_clipper(path:&Path,language:&str,config:&Engin
     // is set to auto (the latter intentionally skips expensive CPU Whisper for narration).
     // Keep those policies separate: clipping must still attempt its local transcript model.
     let mut local=config.clone();
-    // Python clipper ignores the Studio alignment preference: it always tries
-    // faster-whisper first, then OpenAI transcription if the local model is absent.
+    // Prefer native whisper.cpp regardless of the Studio narration-alignment setting;
+    // OpenAI transcription is attempted by the caller only when the local model is absent.
     local.settings.insert("ALIGN".into(),serde_json::json!("faster-whisper"));
     if let Some(words)=align_audio_words(path,language,"",&local).await{return Some(words);}
-    // Python's clipper tries OpenAI transcription when local faster-whisper is unavailable.
+    // OpenAI is the remote transcription fallback when no local whisper.cpp model is usable.
     if config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()){
         let mut fallback=config.clone();
         fallback.settings.insert("ALIGN".into(),serde_json::json!("openai"));
