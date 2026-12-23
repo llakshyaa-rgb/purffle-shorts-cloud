@@ -9,6 +9,125 @@ const RUBRIC:&[(&str,f64)]=&[
 fn words(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()&&c!='\'').filter(|v|v.chars().count()>2).map(str::to_owned).collect()}
 fn overlap(a:&HashSet<String>,b:&HashSet<String>)->f64{if a.is_empty()||b.is_empty(){return 1.0;}a.intersection(b).count() as f64/a.len().min(b.len()) as f64}
 
+
+fn ascii_words(value:&str)->Vec<String>{
+ value.to_ascii_lowercase().split(|c:char|!c.is_ascii_alphanumeric()&&c!='\'')
+  .filter(|v|!v.is_empty()).map(str::to_owned).collect()
+}
+fn content_words(value:&str)->HashSet<String>{
+ const COMMON:&[&str]=&["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will","the","and","but","for","you","its","his","her","them","was","are","not","all","can"];
+ ascii_words(value).into_iter().filter(|w|w.len()>3&&!COMMON.contains(&w.as_str())).collect()
+}
+fn contains_word(text:&str,needle:&str)->bool{
+ let padded=format!(" {} ",text.to_ascii_lowercase().split(|c:char|!c.is_ascii_alphanumeric()).filter(|v|!v.is_empty()).collect::<Vec<_>>().join(" "));
+ padded.contains(&format!(" {} ",needle))
+}
+fn echo_root(word:&str)->String{
+ if word.len()>6&&word.ends_with("ing"){word[..word.len()-3].to_owned()}
+ else if word.len()>5&&word.ends_with("es"){word[..word.len()-2].to_owned()}
+ else if word.len()>4&&word.ends_with('s'){word[..word.len()-1].to_owned()}
+ else if word.len()>5&&word.ends_with("ed"){word[..word.len()-2].to_owned()}
+ else{word.to_owned()}
+}
+fn sentence_parts(value:&str)->Vec<&str>{
+ value.split(|c|matches!(c,'.'|'!'|'?')).map(str::trim).filter(|v|!v.is_empty()).collect()
+}
+fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
+ let mut out=Vec::new();let lang=script.language.split('-').next().unwrap_or("en");let english=lang=="en";
+ if script.scenes.len()>1{
+  let normalized=script.scenes.iter().map(|sc|sc.search_query.to_ascii_lowercase().chars().map(|c|if c.is_ascii_alphanumeric()||c==' ' {c}else{' '}).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>();
+  let mut seen=std::collections::HashMap::<String,usize>::new();
+  for (i,q) in normalized.iter().enumerate(){
+   if q.is_empty(){out.push(format!("Scene {} has no usable visual search query; provide a concrete subject that can be found or illustrated.",i+1));break;}
+   if let Some(first)=seen.get(q){if script.scenes.len()>=3{out.push(format!("Scenes {first} and {} reuse the same visual search; vary the shot when the narrated beat changes.",i+1));break;}}
+   seen.insert(q.clone(),i+1);
+  }
+  for (i,sc) in script.scenes.iter().enumerate(){
+   if sc.visual_prompt.split_whitespace().count()<7{out.push(format!("Scene {} needs a specific visual prompt with subject, visible action, setting, and framing.",i+1));break;}
+  }
+ }
+ if english{
+  let title=content_words(&script.title);let opening=content_words(script.scenes.first().map(|s|s.narration.as_str()).unwrap_or(""));
+  if title.len()>=3&&!opening.is_empty()&&overlap(&title,&opening)<0.20{
+   out.push("Title and spoken opening may promise different subjects; align the title with what the first line actually delivers.".into());
+  }
+  let last=script.scenes.last().map(|s|s.narration.as_str()).unwrap_or("").trim();
+  if matches!(script.style.as_str(),"story"|"reddit"|"chat")&&script.scenes.len()>=3{
+   let ending=content_words(&script.scenes.iter().rev().take(2).map(|s|s.narration.as_str()).collect::<Vec<_>>().join(" "));
+   if !opening.is_empty()&&ending.is_disjoint(&opening){
+    out.push("The ending may not reconnect to the opening; make the final two scenes resolve the central question or explain the reveal's consequence.".into());
+   }
+  }
+  let mut previous=String::new();
+  for (i,sc) in script.scenes.iter().enumerate(){
+   let line=ascii_words(&sc.narration).join(" ");
+   if !line.is_empty()&&line==previous{
+    out.push(format!("Scenes {} and {} repeat the same narration; remove the duplicate.",i,i+1));break;
+   }
+   previous=line;
+  }
+  for (scene_no,sc) in script.scenes.iter().enumerate(){
+   let mut found=false;
+   for sentence in sentence_parts(&sc.narration){
+    let words=ascii_words(sentence);let roots=words.iter().map(|w|echo_root(w)).collect::<Vec<_>>();
+    for i in 0..words.len(){
+     let root=&roots[i];
+     if root.len()<4||["the","and","but","for","with","that","this","was","are","you","your","its","his","her","they","them","their","from","have","has","had","not","all","can","will","just","into"].contains(&root.as_str())||words[i]==*root{continue;}
+     for j in i+1..words.len().min(i+8){
+      if root==&roots[j]&&words[i]!=words[j]{
+       out.push(format!("Scene {} has a word-echo ('{}' and '{}') that repeats the same idea; rewrite the sentence.",scene_no+1,words[i],words[j]));found=true;break;
+      }
+     }
+     if found{break;}
+    }
+    if found{break;}
+   }
+   if found{break;}
+  }
+  let topic=ascii_words(&script.topic).into_iter().collect::<HashSet<_>>();
+  let mut counts=std::collections::HashMap::<String,usize>::new();
+  for word in ascii_words(&script.narration_text()){
+   if word.len()>4&&!topic.contains(&word)&&!["about","after","again","also","because","before","being","could","does","from","have","into","just","like","more","most","that","their","there","these","they","this","through","very","what","when","where","which","while","with","would","your","then","than","were","will"].contains(&word.as_str()){
+    *counts.entry(word).or_default()+=1;
+   }
+  }
+  if let Some((word,count))=counts.into_iter().max_by_key(|(_,n)|*n){if count>=4{out.push(format!("'{word}' is said {count} times; vary the wording."));}}
+  let filler=["basically","really","just","actually","literally","obviously","kind of","sort of"];
+  let narration=script.narration_text().to_ascii_lowercase();
+  let fillers=filler.iter().map(|w|narration.matches(w).count()).sum::<usize>();
+  if fillers>3{out.push(format!("{fillers} filler words (basically, really, just...) slow the pace."));}
+ }
+ if lang!="zh"&&lang!="ja"{
+  for (i,sc) in script.scenes.iter().enumerate(){
+   let longest=sentence_parts(&sc.narration).iter().map(|v|v.split_whitespace().count()).max().unwrap_or(0);
+   if longest>22{out.push(format!("Scene {} has a {longest}-word sentence; shorten it for natural spoken delivery.",i+1));break;}
+   let count=sc.narration.split_whitespace().count();
+   if count>34{out.push(format!("Scene {} has {count} words; break the narration into shorter spoken beats.",i+1));break;}
+  }
+ }
+ if english&&matches!(script.style.as_str(),"story"|"reddit"|"chat"){
+  let narration=script.scenes.iter().map(|s|s.narration.as_str()).collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+  let has_animal=["kitten","cat","hamster","puppy","dog","bird","rabbit","bunny","mouse","mice","rat","pet","animal","creature"].iter().any(|w|contains_word(&narration,w));
+  let hidden=["sealed door","sealed hatch","hidden door","hidden hatch","locked door","locked hatch","tiny door","small door","behind the wardrobe","behind wardrobe","behind the wall","behind wall","inside the wall","inside wall","crawlspace","wall cavity","trapped inside","trapped behind","trapped within"].iter().any(|p|narration.contains(p));
+  let access=["through a gap","through the gap","through a hole","through the hole","through a vent","through the vent","through an opening","through the opening","through a crack","through the crack","through a duct","through the pipe","through a loose board","through a broken panel","squeezed through","slipped through","crawled through","climbed through","fell through","came through","got inside","got in","entered through","wandered in","from outside"].iter().any(|p|narration.contains(p));
+  let magic=["magic","magical","supernatural","ghost","haunted","curse","enchanted","teleported","impossible"].iter().any(|p|narration.contains(p));
+  if has_animal&&hidden&&!access&&!magic{
+   out.push("Fiction continuity: an animal is found behind a sealed/hidden barrier, but the narration never explains how it entered. Plant a believable route in (gap, hole, vent, opening), or establish a consistent supernatural rule.".into());
+  }
+  let knocking=["knock","knocks","knocked","knocking","rattle","rattled","taps","tapped"].iter().any(|w|contains_word(&narration,w));
+  let physical=["struck the door","hit the door","banged the door","thumped the door","kicked the door","pawed at the door","scratched at the door","clawed at the door","bumped against the door","thumped against the door","rattled the door","shook the door"].iter().any(|p|narration.contains(p));
+  if has_animal&&knocking&&!physical&&!magic{
+   out.push("Fiction continuity: the knocking is not physically connected to the animal's actions. Show what strikes or moves against the door/panel, or establish a consistent supernatural rule.".into());
+  }
+  let long_confinement=["all summer","for weeks","for several weeks","for months","for several months","for years","since january","since february","since march","since april","since may","since june","since july","since august","since september","since october","since november","since december"].iter().any(|p|narration.contains(p));
+  let supplies=["food","water","drank","ate","fed","feeding","rainwater","drain","pipe","supplies","kept it alive","survived because","survived on","could reach"].iter().any(|p|narration.contains(p));
+  if has_animal&&hidden&&long_confinement&&!supplies&&!magic{
+   out.push("Fiction continuity: an animal appears to survive a long confinement, but the narration does not explain access to food/water or another credible survival mechanism. Shorten the duration or establish the mechanism before the reveal.".into());
+  }
+ }
+ out
+}
+
 /// Concrete, advisory-only checks. Nothing here blocks a usable script or forces a rewrite.
 pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  let mut out=Vec::new();if script.scenes.is_empty(){return out;}
@@ -71,7 +190,8 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  if matches!(script.style.as_str(),"facts"|"listicle"|"myth"|"news"|"explainer"|"quiz")&&!script.narration_text().chars().any(|c|c.is_ascii_digit()){
   out.push("No concrete number appears in the script; a precise figure can help when it is relevant and verified, but is not mandatory.".into());
  }
- out.truncate(12);out
+ out.extend(python_parity_checks(script));
+ out.truncate(32);out
 }
 
 /// Weighted 0–100 score; absent dimensions count as average, matching Python's rubric semantics.
