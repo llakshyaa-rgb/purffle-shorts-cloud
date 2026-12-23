@@ -469,7 +469,7 @@ impl GenerationEngine {
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
                 
-                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
+                let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else{"illustration"},style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 let upper_prompt=prompt.to_ascii_uppercase();
                 let is_character_scene=character_film||upper_prompt.contains("REUSABLE CHARACTER:")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
@@ -741,7 +741,7 @@ impl GenerationEngine {
         let query=if query.trim().is_empty(){prompt}else{query};
         let visual_type=crate::visual_library::visual_type(query,prompt);
         let is_character=mode.eq_ignore_ascii_case("character");
-        let render_mode=if is_character{"character"}else if mode=="diagram"||visual_type=="diagram"{"diagram"}else{"illustration"};
+        let render_mode=if is_character{"character"}else if mode=="diagram"||visual_type=="diagram"{"diagram"}else if mode=="symbolic"{"symbol"}else{"illustration"};
         let character=if is_character{style_key}else{""};
         // Keep the full Python cache identity: mode and style_key distinguish otherwise
         // identical prompts used by Hybrid, Character Film, diagrams and Long Form.
