@@ -264,6 +264,10 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
   let normalize=|value:&str|value.to_ascii_lowercase().chars().filter(|c|c.is_ascii_alphanumeric()||*c==' ').collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
   assert_eq!(normalize("new-york"),"newyork");assert_eq!(normalize("new york"),"new york");
  }
+ #[test]fn lint_does_not_count_rust_dialogue_as_python_narration(){
+  let script=ScriptDocument{scenes:vec![crate::story::Scene{narration:"The ocean is vast.".into(),dialogue:"There are three fish.".into(),..Default::default()}],..Default::default()};
+  assert!(!contains_python_number(&python_narration_only(&script)));
+ }
  #[test]fn factual_number_lint_accepts_number_words(){
   assert!(contains_python_number("There are three reasons."));
   assert!(contains_python_number("It happened twice."));
