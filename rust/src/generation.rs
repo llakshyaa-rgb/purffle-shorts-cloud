@@ -138,7 +138,8 @@ impl GenerationEngine {
              FORMAT RULES: {style_guidance} {fantasy_rules} \
              Output ONLY valid JSON with keys title, topic, style, language, description, hashtags (array), tags (array), scenes (array), and optional overlays (array). overlays are sparse timed visual elements: kind callout/chat/reddit/creator_panel/number_badge/emoji; fields text, secondary, body, start, duration, position, accent. Use them only when they add clarity or personality; do not cover the subject or captions, and never add one to every scene. \
              Every scene must have narration, dialogue, speaker, search_query, visual_prompt, duration. \
-             For dialogue, fantasy and chat formats, preserve distinct speaker turns in dialogue/speaker fields and do not flatten all characters into one narrator. \
+             For Character Film/fantasy, put every spoken line in dialogue with its named visible speaker; narration must be empty or an exact duplicate of that dialogue, never narrator voice-over or exposition. Preserve distinct speaker turns and do not flatten characters into one narrator. \
+             For dialogue and chat formats, preserve distinct speaker turns in dialogue/speaker fields and do not flatten all characters into one narrator. \
              For factual formats, never invent statistics, studies, quotations or sources; qualify uncertain claims. For news, avoid presenting stale information as current. \
              Create a strong opening hook, escalating story beats, varied visual direction, natural transitions, and a satisfying payoff. \
              Visual prompts must describe a concrete filmable image, avoid text in image, and maintain a consistent recurring character when relevant. \
