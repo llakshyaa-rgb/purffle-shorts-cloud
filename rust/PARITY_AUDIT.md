@@ -558,6 +558,11 @@ These are implementation-level parity improvements. They do not establish that e
 - The Rust clip analysis already includes the multimodal storyboard selection path; it was verified in the existing source and retained.
 - The Python `main` branch remains unchanged. These changes are source-level ports; they have not been compiled or exercised in a running Studio.
 
+## Native visual archetype expansion
+
+- Expanded the native Rust SVG artwork library with distinct procedural scenes for laboratory glassware, desktop computers, open books, cave entrances, storms/lightning, animals and map routes. These no longer collapse into the shared generic symbol artwork used by the earlier Rust fallback.
+- Added those subjects to the native non-trivial-art regression fixture so the Termux Cargo test suite exercises the new branches when run locally. Source-level only; formatting, compilation and raster output still need to be checked on the target toolchain.
+
 ## Metadata localization parity follow-through
 
 - Added native Rust YouTube metadata localization for the configured `LOCALIZE_METADATA` language list. The helper deduplicates language codes, excludes the source language, requests a single structured translation response, validates returned codes, strips hashtags, removes surrounding quote punctuation, and enforces YouTube's 90-character localized-title limit.
