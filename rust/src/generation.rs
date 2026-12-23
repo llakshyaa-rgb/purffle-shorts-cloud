@@ -684,8 +684,10 @@ impl GenerationEngine {
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let query=if query.trim().is_empty(){prompt}else{query};
         let visual_type=crate::visual_library::visual_type(query,prompt);
-        let render_mode=if mode=="diagram"||visual_type=="diagram"{"diagram"}else{"illustration"};
-        let key=crate::asset_library::asset_key(query,prompt,width,height,scene as u32,"");
+        let is_character=mode.eq_ignore_ascii_case("character");
+        let render_mode=if is_character{"character"}else if mode=="diagram"||visual_type=="diagram"{"diagram"}else{"illustration"};
+        let character=if is_character{style_key}else{""};
+        let key=crate::asset_library::asset_key(query,prompt,width,height,scene as u32,character);
         if let Some(existing)=crate::asset_library::get(&root,&key)?{
             return Ok(VisualAsset{scene,part:0,model:format!("local:{render_mode}"),path:existing.path,cached:true,
                 is_image:true,media_key:key,prompt:prompt.to_owned(),credit:String::new()});
@@ -712,7 +714,7 @@ impl GenerationEngine {
         let record=crate::asset_library::AssetRecord{
             key:key.clone(),query:query.to_owned(),prompt:prompt.to_owned(),width,height,variation:scene as u32,
             path:png_path.file_name().and_then(|v|v.to_str()).unwrap_or("").to_owned(),
-            created_at:chrono::Utc::now().to_rfc3339(),character:String::new(),style_key:style_key.to_owned(),
+            created_at:chrono::Utc::now().to_rfc3339(),character:character.to_owned(),style_key:style_key.to_owned(),
             visual_type:render_mode.to_owned(),uses:0,last_used_at:String::new(),metadata:std::collections::BTreeMap::new()
         };
         let saved=crate::asset_library::register(&root,record)?;
