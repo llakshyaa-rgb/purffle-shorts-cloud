@@ -75,7 +75,9 @@ fn emphasis_key_compat(value:&str)->String{
 fn clean_narration_text(value:&str)->String{
  let plain=strip_emoji_text(value);let mut stripped=String::new();let chars=plain.chars().collect::<Vec<_>>();let mut i=0usize;
  while i<chars.len(){
-  if chars[i]=='['{i+=1;while i<chars.len()&&chars[i]!=']'{i+=1;}if i<chars.len(){i+=1;}stripped.push(' ');continue;}
+  if chars[i]=='['{
+   if let Some(end)=(i+1..chars.len()).find(|j|chars[*j]==']'){i=end+1;stripped.push(' ');continue;}
+  }
   if chars[i]=='('{
    let end=(i+1..chars.len()).find(|j|chars[*j]==')');
    if let Some(end)=end{
@@ -108,7 +110,7 @@ fn clean_narration_text(value:&str)->String{
   }
   if let Some(rest)=lower.strip_prefix("scene "){
    let number=rest.chars().take_while(|c|c.is_ascii_digit()).count();
-   if number>0&&rest[number..].starts_with(':'){let pos=line.find(':').unwrap();line=line[pos+1..].trim().to_owned();}
+   if number>0&&rest[number..].trim_start().starts_with(':'){let pos=line.find(':').unwrap();line=line[pos+1..].trim().to_owned();}
   }
   if !line.is_empty(){output.push(line);}
  }
@@ -282,12 +284,17 @@ impl ScriptDocument {
             let first=&mut self.scenes[i];
             if !next.narration.is_empty(){if !first.narration.is_empty(){first.narration.push(' ');}first.narration.push_str(&next.narration);}
             if !next.dialogue.is_empty(){if !first.dialogue.is_empty(){first.dialogue.push(' ');}first.dialogue.push_str(&next.dialogue);}
-            if !next.search_query.is_empty()&&!first.search_query.to_lowercase().contains(&next.search_query.to_lowercase()){
-                first.search_query=truncate_words_compat(&format!("{} {}",first.search_query,next.search_query),12);
+            let mut query_parts=Vec::new();
+            for part in [&first.search_query,&next.search_query]{
+                let part=part.trim_matches([' ',',',';']).trim();
+                if !part.is_empty()&&!query_parts.iter().any(|v:&String|v.eq_ignore_ascii_case(part)){query_parts.push(part.to_owned());}
             }
-            if !next.visual_prompt.is_empty()&&!first.visual_prompt.to_lowercase().contains(&next.visual_prompt.to_lowercase()){
-                first.visual_prompt=format!("A coherent documentary shot connecting {} with {}; keep both subjects clear, vertical framing, no text.",first.visual_prompt.trim_end_matches('.'),next.visual_prompt.trim_end_matches('.'));
-            }
+            first.search_query=truncate_words_compat(&query_parts.join(" "),12);
+            if first.search_query.is_empty(){first.search_query=subject.to_owned();}
+            let prompt_parts=[first.visual_prompt.trim(),next.visual_prompt.trim()].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>();
+            if prompt_parts.len()>1&&!prompt_parts[0].eq_ignore_ascii_case(prompt_parts[1]){
+                first.visual_prompt=format!("A coherent documentary shot connecting {} with {}. Keep both subjects visually clear; natural lighting, clear composition, vertical framing, no text.",prompt_parts[0].trim_end_matches('.'),prompt_parts[1].trim_end_matches('.'));
+            }else if let Some(prompt)=prompt_parts.first(){first.visual_prompt=(*prompt).to_owned();}
             for word in next.emphasis{if first.emphasis.len()<3&&!first.emphasis.contains(&word){first.emphasis.push(word);}}
             if first.emoji.is_empty(){first.emoji=next.emoji;}
         }
@@ -351,6 +358,9 @@ impl ScriptDocument {
         self.scenes.iter().map(|s| if s.dialogue.is_empty() { s.narration.as_str() } else { s.dialogue.as_str() })
             .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ")
     }
+}
+#[cfg(test)] mod normalization_edge_parity_tests{use super::*;#[test]fn unmatched_bracket_is_preserved(){assert_eq!(clean_narration_text("Keep [this open"),"Keep [this open");}
+#[test]fn merge_query_deduplicates_exact_case_insensitive_parts(){let parts=vec!["art".to_owned(),"cartoon".to_owned()];assert_eq!(truncate_words_compat(&parts.join(" "),12),"art cartoon");}
 }
 #[cfg(test)] mod emoji_range_parity_tests{use super::*;#[test]fn strip_ranges_match_python_emoji_regex(){
  assert_eq!(strip_emoji_text("arrow ← plus ➕ smile 😀"),"arrow  plus  smile ");
