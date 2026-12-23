@@ -513,3 +513,10 @@ These are implementation-level parity improvements. They do not establish that e
 - Added source regression tests for ASS word timing, escaping and centisecond timestamps. Execution is still pending an actual Rust toolchain and device run.
 
 - Corrected the native narrator mascot overlay path: pose metadata now renders a distinct face/expression rather than falling through to a literal `mascot` text label.
+
+
+## Native Edge TTS adapter
+
+- Replaced the Edge TTS Python `edge_tts` subprocess with a Rust websocket client using the Edge speech synthesis protocol, request signature, SSML escaping, streamed MP3 frames and native WordBoundary metadata parsing. The adapter retains a bounded retry and synthesis timeout and writes output atomically.
+- Added source tests for word-boundary timestamp conversion, signature shape and SSML escaping. Live service compatibility, network handshake, audio decoding and word-boundary completeness still require runtime testing.
+- Other optional Python-only model adapters (Kokoro/Coqui and local Whisper alignment) remain separate parity gaps; this change does not claim those have been ported.
