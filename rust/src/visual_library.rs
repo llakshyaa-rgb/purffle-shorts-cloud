@@ -246,6 +246,19 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
   let _=std::fs::remove_file(root);
  }}
 
+#[cfg(test)]mod character_detail_tests{
+ use super::*;
+ fn spec(query:&str)->VisualSpec{VisualSpec{query:query.into(),prompt:String::new(),style:String::new(),mode:"character".into(),style_key:"episode-cast-a".into(),variation:0,width:720,height:1280,seed:7}}
+ #[test]fn native_character_roles_have_distinct_visual_details(){
+  let detective=make_visual(&spec("A detective in a city"));
+  let scientist=make_visual(&spec("A scientist in a laboratory"));
+  let explorer=make_visual(&spec("An explorer in a cave"));
+  assert_ne!(detective,scientist);assert_ne!(scientist,explorer);assert_ne!(detective,explorer);
+  assert!(detective.contains("magnifying")||detective.contains("stroke-width=\"8\""));
+  assert!(scientist.contains("stroke-width=\"8\""));
+  assert!(explorer.contains("rect"));
+ }
+}
 #[cfg(test)]mod composition_tests{
  use super::*;
  #[test]fn local_art_composition_changes_with_shot_variation(){
