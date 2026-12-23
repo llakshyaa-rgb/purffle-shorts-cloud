@@ -4,6 +4,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
 
+fn deserialize_string_value<'de,D>(deserializer:D)->std::result::Result<String,D::Error>
+where D:serde::Deserializer<'de>{
+ let value=Value::deserialize(deserializer)?;
+ Ok(match value{Value::Null=>String::new(),Value::String(v)=>v,other=>other.to_string()})
+}
+fn deserialize_string_list<'de,D>(deserializer:D)->std::result::Result<Vec<String>,D::Error>
+where D:serde::Deserializer<'de>{
+ let value=Value::deserialize(deserializer)?;
+ Ok(match value{
+  Value::Null=>Vec::new(),
+  Value::String(v)=>if v.is_empty(){Vec::new()}else{vec![v]},
+  Value::Array(items)=>items.into_iter().filter(|v|!v.is_null()).map(|v|match v{Value::String(s)=>s,other=>other.to_string()}).collect(),
+  other=>vec![other.to_string()]
+ })
+}
 fn deserialize_optional_score<'de,D>(deserializer:D)->std::result::Result<Option<u32>,D::Error>
 where D:serde::Deserializer<'de>{
  let value=Option::<Value>::deserialize(deserializer)?;
@@ -15,31 +30,31 @@ where D:serde::Deserializer<'de>{
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScriptDocument {
-    #[serde(default)] pub title: String,
-    #[serde(default)] pub hook_text: String,
-    #[serde(default)] pub topic: String,
-    #[serde(default)] pub style: String,
-    #[serde(default)] pub language: String,
-    #[serde(default)] pub description: String,
-    #[serde(default)] pub hashtags: Vec<String>,
-    #[serde(default)] pub category: String,
-    #[serde(default)] pub cast: Vec<String>,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub title: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub hook_text: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub topic: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub style: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub language: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub description: String,
+    #[serde(default,deserialize_with="deserialize_string_list")] pub hashtags: Vec<String>,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub category: String,
+    #[serde(default,deserialize_with="deserialize_string_list")] pub cast: Vec<String>,
     #[serde(default,deserialize_with="deserialize_optional_score")] pub score: Option<u32>,
-    #[serde(default)] pub review: Vec<String>,
+    #[serde(default,deserialize_with="deserialize_string_list")] pub review: Vec<String>,
     #[serde(default)] pub rubric: Map<String, Value>,
-    #[serde(default)] pub tags: Vec<String>,
+    #[serde(default,deserialize_with="deserialize_string_list")] pub tags: Vec<String>,
     #[serde(default)] pub scenes: Vec<Scene>,
     #[serde(flatten)] pub extra: Map<String, Value>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Scene {
-    #[serde(default)] pub narration: String,
-    #[serde(default)] pub dialogue: String,
-    #[serde(default)] pub speaker: String,
-    #[serde(default)] pub emphasis: Vec<String>,
-    #[serde(default)] pub emoji: String,
-    #[serde(default)] pub search_query: String,
-    #[serde(default,alias="image_prompt")] pub visual_prompt: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub narration: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub dialogue: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub speaker: String,
+    #[serde(default,deserialize_with="deserialize_string_list")] pub emphasis: Vec<String>,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub emoji: String,
+    #[serde(default,deserialize_with="deserialize_string_value")] pub search_query: String,
+    #[serde(default,alias="image_prompt",deserialize_with="deserialize_string_value")] pub visual_prompt: String,
     #[serde(default)] pub duration: Option<f64>,
     #[serde(flatten)] pub extra: Map<String, Value>,
 }
@@ -327,6 +342,15 @@ impl ScriptDocument {
   assert!(d.tags.iter().any(|v|v=="Ocean Animals"));
   assert!(d.tags.iter().any(|v|v=="shorts"));
   assert!(d.hashtags.iter().any(|v|v=="#shorts"));
+ }
+ #[test] fn accepts_python_string_or_list_shapes_and_coerces_scalar_fields(){
+  let mut d=ScriptDocument::from_json(r#"{"title":42,"hashtags":"#ocean","cast":[1,"Mira"],"scenes":[{"narration":99,"speaker":2,"search_query":false,"emphasis":"99","image_prompt":17}]}"#).unwrap();
+  d.normalize("topic","reddit","en",40).unwrap();
+  assert_eq!(d.title,"42");
+  assert_eq!(d.scenes[0].narration,"99");
+  assert_eq!(d.scenes[0].speaker,"A");
+  assert_eq!(d.scenes[0].emphasis,vec!["99"]);
+  assert_eq!(d.scenes[0].visual_prompt,"17");
  }
  #[test] fn accepts_python_numeric_script_scores(){
   let d=ScriptDocument::from_json(r#"{"score":82.7,"scenes":[{"narration":"A line"}]}"#).unwrap();
