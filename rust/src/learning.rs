@@ -126,22 +126,27 @@ pub fn refresh(history:&History,timezone:&str)->Value{
  let examples=|items:Vec<&Value>|items.into_iter().map(|r|json!({"id":r["id"],"title":r["title"],"topic":r["topic"],"style":r["style"],"views":r["views"],"likes":r["likes"],"comments":r["comments"],"average_view_percentage":r["average_view_percentage"],"creative":creative(r,history)})).collect::<Vec<_>>();
  let verdict=match score_views{None=>format!("needs at least 5 scored videos with stats (has {})",scored.len()),Some(v) if v>=0.5=>"the score predicts views well".into(),Some(v) if v>=0.25=>"the score predicts views somewhat".into(),Some(v) if v> -0.1=>"the score does not predict views on this channel yet".into(),_=>"higher scores went with fewer views here: trust your own judgement over the score".into()};
  let creative_notes=creative_insights(&mature.iter().copied().collect::<Vec<_>>(),history,3);
+ let prompt_insights=crate::analytics::prompt_insights(&mature,5);
  let notes=format!("Creator learning snapshot: {} uploaded videos, {} with performance stats and {} with average-view metrics. Score/view correlation: {}. {}. Treat patterns as hypotheses, compare similar formats and runtimes, keep topics fresh, and never trade factual accuracy for reach.{}",
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
   score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict,
   if creative_notes.is_empty(){String::new()}else{format!("\n\n{creative_notes}")});
+ let notes=if prompt_insights.is_empty(){notes}else{format!("{notes}\n\n{prompt_insights}")};
  let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),
   "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
   "videos_with_retention":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())&&r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
-  "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"notes":notes});
+  "hours":hour_rows,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"prompt_insights":prompt_insights,"notes":notes});
  let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
 }
 pub fn read(history:&History)->Value{
  let report=history.get_meta(META_KEY).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({}));
  let manual=history.get_meta(NOTES_KEY).ok().flatten().unwrap_or_default();
  let mut evidence=report.get("notes").and_then(Value::as_str).unwrap_or("").to_owned();
+ if let Some(insights)=report.get("prompt_insights").and_then(Value::as_str).filter(|v|!v.is_empty()){
+  evidence.push_str("\n\n");evidence.push_str(insights);
+ }
  if let Some(styles)=report.get("styles").and_then(Value::as_array){
   let rows=styles.iter().filter_map(|v|Some(format!("{}: {} mature videos, median {} views",v["style"].as_str()?,v["videos"].as_u64().unwrap_or(0),v["median_views"].as_f64().unwrap_or(0.0).round() as u64))).collect::<Vec<_>>();
   if !rows.is_empty(){evidence.push_str("\nFormat evidence: ");evidence.push_str(&rows.join("; "));}
