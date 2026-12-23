@@ -96,7 +96,7 @@ pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->
    uses:0,last_used_at:String::new(),metadata:BTreeMap::new()});
  }
  let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
- for record in &out{index.entry(record.key.clone()).or_insert_with(||record.clone());}
+ for record in &out{index.insert(record.key.clone(),record.clone());}
  write_index(root,&index)?;Ok(out)
 }
 #[cfg(test)]mod tests{use super::*;
