@@ -495,3 +495,10 @@ These are implementation-level parity improvements. They do not establish that e
 - Replaced the Rust article-page flattening pass with Python-style editorial extraction: OpenGraph/Twitter title preference, page-title fallback with publisher suffix removal, readable heading/paragraph/list/blockquote blocks, removal of navigation and non-editorial chrome, duplicate-block suppression, and bounded output.
 - Added Reddit post URL handling through the public per-post Atom feed, matching the Python path rather than attempting to parse Reddit's JavaScript-rendered HTML. Handles rate limiting with an actionable error, bounds feed size, extracts title/body, and strips the submitted-by footer.
 - Added regression tests for OpenGraph metadata, editorial block extraction, duplicate suppression, and Reddit Atom parsing/error handling. These are source tests only; they have not been executed because this environment has no Rust toolchain.
+
+
+## CLI and source-ingestion parity follow-through
+
+- Auto Creator `run --count` now counts successful videos, not attempted jobs, matching Python `Studio.autopilot`. Failed batches no longer consume the requested success count; three consecutive empty batches stop the loop with a diagnostic, and `--once` still stops after one batch. Added pure regression tests for all three stop conditions.
+- Completed the missing `run` CLI render overrides: Ken Burns disable, progress-bar disable, hook disable, watermark, music/voice/SFX volumes and CRF now reach the `make_next` request, matching the shared Python CLI generation options.
+- Source tests added only; neither Rust formatting, compilation nor tests have been run in this environment.
