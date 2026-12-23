@@ -453,7 +453,7 @@ impl GenerationEngine {
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
                 if base_prompt.trim().is_empty(){continue;}
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
-                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
+                
                 let duration=scene.duration.unwrap_or(4.0).max(0.1);
                 let max_shot=self.config.number("MAX_SHOT_SECONDS").unwrap_or(3.5).clamp(2.0,12.0);
                 let min_shot=self.config.number("MIN_SHOT_SECONDS").unwrap_or(1.6).clamp(0.8,4.0);
@@ -467,7 +467,7 @@ impl GenerationEngine {
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let style_key=if character.is_empty(){script.style.as_str()}else{character};
-                let local_first=matches!(visual_mode,"illustration"|"diagram");
+                
                 let local=||self.generate_local_visual(&scene.search_query,prompt,index+1,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 let upper_prompt=prompt.to_ascii_uppercase();
@@ -507,6 +507,14 @@ impl GenerationEngine {
                     }
                 }
                 if offline{scene_sources.clear();}
+                let scene_number=index.to_string();
+                let preference_key=ContentCache::key(&[script.topic.as_bytes(),scene_number.as_bytes(),scene.search_query.as_bytes()]);
+                let preference=u64::from_str_radix(&preference_key[..8],16).unwrap_or_default()%100<78;
+                let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
+                let local_first=local_assets&&scene_sources.is_empty()&&!character_film
+                    &&(matches!(visual_mode,"illustration"|"diagram"|"symbolic")
+                        ||(visual_mode.is_empty()&&visual_kind=="diagram")
+                        ||(visual_mode.is_empty()&&preference));
                 let need_seconds=scene.duration.unwrap_or(4.0)+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
                 let mut remote=||self.generate_remote_visual(&scene.search_query,&script.topic,prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if upper_prompt.contains("ABSTRACT GRADIENT BACKGROUND:"){
@@ -578,6 +586,15 @@ impl GenerationEngine {
                     }
                 }
                 if offline{scene_sources.clear();}
+                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
+                let scene_number=index.to_string();
+                let preference_key=ContentCache::key(&[script.topic.as_bytes(),scene_number.as_bytes(),scene.search_query.as_bytes()]);
+                let preference=u64::from_str_radix(&preference_key[..8],16).unwrap_or_default()%100<78;
+                let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
+                let local_first=local_assets&&scene_sources.is_empty()&&!character_film
+                    &&(matches!(visual_mode,"illustration"|"diagram"|"symbolic")
+                        ||(visual_mode.is_empty()&&visual_kind=="diagram")
+                        ||(visual_mode.is_empty()&&preference));
                 for part in 1..parts{
                     let sentence=sentences.get(part).copied().unwrap_or("");
                     let query=if sentence.is_empty(){format!("{} distinct close-up detail alternate angle {}",scene.search_query,part+1)}else{format!("{} {}",scene.search_query,sentence)};
