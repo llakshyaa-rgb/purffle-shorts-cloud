@@ -1645,7 +1645,7 @@ async function viewChannel() {
     <tbody>${ch.videos.map(v => `<tr><td><a href="#library" data-open="${v.id}">${esc(v.title)}</a></td><td>${esc(v.style || "")}</td><td class="num">${v.score ?? "–"}</td><td class="num">${fmtNum(v.views)}</td><td class="num">${fmtNum(v.likes)}</td></tr>`).join("")}</tbody></table></div></section>`
     : empty("NO DATA YET", "No stats yet", "Publish some videos, then refresh. View counts need a day or two to mean something.")}`;
   paint(main);
-  $("#sync").onclick = async () => { try { await post("/api/stats"); toast("Refreshing stats…", "info"); tick(); } catch (e) { toast(esc(e.message), "bad"); } };
+  $("#sync").onclick = async () => { try { const result = await post("/api/stats"); const warnings = result.retention_errors || []; toast(warnings.length ? `Stats refreshed with ${warnings.length} retention warning(s). See Growth Manager for details.` : `Stats refreshed · ${fmtNum(result.updated || 0)} videos updated.`, warnings.length ? "info" : "ok"); tick(); } catch (e) { toast(esc(e.message), "bad"); } };
   const connect = $("#youtube-connect");
   if (connect) connect.onclick = async () => { connect.disabled = true; const popup = window.open("about:blank", "_blank"); try { const auth = await post("/api/youtube/auth"); if (popup) popup.location.href = auth.url; else window.location.href = auth.url; toast("Finish Google sign-in, then return to Studio and refresh.", "info", 6000); } catch (e) { if (popup) popup.close(); toast(esc(e.message), "bad"); connect.disabled = false; } };
 }
