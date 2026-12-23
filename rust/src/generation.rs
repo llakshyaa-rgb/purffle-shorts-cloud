@@ -458,12 +458,14 @@ impl GenerationEngine {
                 let scene=&script.scenes[index];
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
-                let upper_base=base_prompt.to_ascii_uppercase();
+                let upper_base=format!("{} {}",base_prompt,scene.visual_prompt).to_ascii_uppercase();
                 let character_mode=upper_base.contains("REUSABLE CHARACTER:");
                 let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||upper_base.contains("FANTASY CINEMATIC FOOTAGE:");
                 let character_film=fantasy_mode||character_mode;
-                let style_key=if let Some(marker)=upper_base.find("REUSABLE CHARACTER:"){
-                    base_prompt[marker+"REUSABLE CHARACTER:".len()..].lines().next().unwrap_or("").trim().chars().take(240).collect::<String>()
+                let identity_prompt=if scene.visual_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:"){scene.visual_prompt.as_str()}else{base_prompt};
+                let identity_upper=identity_prompt.to_ascii_uppercase();
+                let style_key=if let Some(marker)=identity_upper.find("REUSABLE CHARACTER:"){
+                    identity_prompt[marker+"REUSABLE CHARACTER:".len()..].lines().next().unwrap_or("").trim().chars().take(240).collect::<String>()
                 }else if fantasy_mode{
                     format!("{} | {} | original fantasy character",script.topic,scene.search_query)
                 }else{
@@ -579,12 +581,14 @@ impl GenerationEngine {
                 if parts<=1{continue;}
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
-                let upper_base=base_prompt.to_ascii_uppercase();
+                let upper_base=format!("{} {}",base_prompt,scene.visual_prompt).to_ascii_uppercase();
                 let character_mode=upper_base.contains("REUSABLE CHARACTER:");
                 let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||upper_base.contains("FANTASY CINEMATIC FOOTAGE:");
                 let character_film=fantasy_mode||character_mode;
-                let style_key=if let Some(marker)=upper_base.find("REUSABLE CHARACTER:"){
-                    base_prompt[marker+"REUSABLE CHARACTER:".len()..].lines().next().unwrap_or("").trim().chars().take(240).collect::<String>()
+                let identity_prompt=if scene.visual_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:"){scene.visual_prompt.as_str()}else{base_prompt};
+                let identity_upper=identity_prompt.to_ascii_uppercase();
+                let style_key=if let Some(marker)=identity_upper.find("REUSABLE CHARACTER:"){
+                    identity_prompt[marker+"REUSABLE CHARACTER:".len()..].lines().next().unwrap_or("").trim().chars().take(240).collect::<String>()
                 }else if fantasy_mode{
                     format!("{} | {} | original fantasy character",script.topic,scene.search_query)
                 }else{
