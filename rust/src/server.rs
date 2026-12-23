@@ -83,6 +83,41 @@ async fn studio_index()->impl axum::response::IntoResponse {
     };
     ([(axum::http::header::SET_COOKIE,cookie)],axum::response::Html(html))
 }
+async fn localize_video_metadata(config:&EngineConfig,script:&ScriptDocument)->anyhow::Result<Vec<Value>>{
+ let languages=config.list("LOCALIZE_METADATA").into_iter()
+  .map(|v|v.trim().to_owned()).filter(|v|!v.is_empty()&&!v.eq_ignore_ascii_case(&script.language))
+  .collect::<Vec<_>>();
+ let mut unique=Vec::<String>::new();
+ for language in languages{if !unique.iter().any(|v|v.eq_ignore_ascii_case(&language)){unique.push(language);}}
+ if unique.is_empty(){return Ok(Vec::new());}
+ let provider=providers::resolve_provider(config)?;
+ let client=ProviderClient::new(config.http_timeout(),8)?;
+ let names=unique.join(", ");
+ let prompt=format!("Translate this YouTube video's title and description into each language code in this list: {names}.\n\nTitle: {}\nDescription: {}\n\nWrite naturally for native YouTube viewers, not word-for-word. Preserve names and numbers exactly. Each title must be at most 90 characters, without hashtags or quotation marks. Descriptions must preserve the same information and sentences, without hashtags. Return ONLY valid JSON in this exact shape: {{\"items\":[{{\"language\":\"code\",\"title\":\"...\",\"description\":\"...\"}}]}}. Include only requested language codes.",script.title,script.description);
+ let messages=[
+  ChatMessage{role:"system".into(),content:"You are a native-level YouTube metadata translator. Return one valid JSON object and nothing else.".into()},
+  ChatMessage{role:"user".into(),content:prompt}
+ ];
+ let raw=client.complete_with_fallback(config,&provider,&messages,0.3,4000).await?;
+ let cleaned=raw.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
+ let parsed:Value=serde_json::from_str(cleaned).context("metadata translator returned invalid JSON")?;
+ let requested=unique.iter().map(|v|v.to_ascii_lowercase()).collect::<std::collections::HashSet<_>>();
+ let hashtags=regex::Regex::new(r"#\\w+")?;
+ let mut output=Vec::new();
+ if let Some(items)=parsed.get("items").and_then(Value::as_array){
+  for item in items{
+   let Some(language)=item.get("language").and_then(Value::as_str).map(str::trim) else{continue};
+   if !requested.contains(&language.to_ascii_lowercase()){continue;}
+   let title=item.get("title").and_then(Value::as_str).unwrap_or("");
+   let title=hashtags.replace_all(title,"").trim().trim_matches(|c:char|c.is_whitespace()||matches!(c,'"'|'\''|'-'|':')).chars().take(90).collect::<String>();
+   if title.is_empty(){continue;}
+   let description=hashtags.replace_all(item.get("description").and_then(Value::as_str).unwrap_or(""),"").trim().to_owned();
+   output.push(json!({"language":language,"title":title,"description":description}));
+  }
+ }
+ Ok(output)
+}
+
 async fn health(State(state):State<AppState>)->(StatusCode,Json<Health>){
     (StatusCode::OK,Json(Health{status:"ok",engine:"rust",version:VERSION,workers:state.config.worker_limit}))
 }
@@ -1584,11 +1619,17 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         match history.add_video(&fields){
          Ok(video_id)=>{
           let mut saved_script=project.script.clone();
+          let localizations=match localize_video_metadata(&config,&saved_script).await{
+           Ok(items)=>{if !items.is_empty(){tracing::info!("Localized YouTube metadata for {} language(s)",items.len());}items},
+           Err(error)=>{tracing::warn!("Metadata localization failed; keeping the original-language metadata: {error:#}");Vec::new()}
+          };
           let mut source_references=Vec::<Value>::new();
           if let Some(url)=source_url{source_references.push(json!({"type":"article","url":url}));}
           if let Some(source)=body.get("_topic_source").and_then(Value::as_str){source_references.push(json!({"type":source,"key":body.get("_topic_key").cloned().unwrap_or(Value::Null)}));}
           if !source_references.is_empty(){saved_script.extra.insert("source_references".into(),json!(source_references));let _=saved_script.save_atomic(Path::new(&project.script_path));}
-          let _=history.set_meta(&format!("video_{video_id}_script"),Some(&serde_json::to_string(&saved_script).unwrap_or_else(|_|"null".into())));
+          let mut saved_script_value=serde_json::to_value(&saved_script).unwrap_or_else(|_|json!({}));
+          saved_script_value["localizations"]=json!(localizations);
+          let _=history.set_meta(&format!("video_{video_id}_script"),Some(&saved_script_value.to_string()));
           let media_keys=project.visuals.iter().filter_map(|v|if v.media_key.is_empty(){None}else{Some(v.media_key.clone())}).collect::<Vec<_>>();
           let _=history.mark_media(&media_keys);
           let shot_plan=director::direct(&saved_script);
@@ -1597,7 +1638,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
           let director_payload=json!({"version":1,"title":saved_script.title,"topic":saved_script.topic,"mode":"local_advisory","visual_treatment":shot_plan.first().and_then(|v|v.get("visual_treatment")).cloned().unwrap_or(json!("none")),"scenes":shot_plan});
           let _=tokio::fs::write(out_dir.join("director.json"),serde_json::to_vec_pretty(&director_payload).unwrap_or_default()).await;
           let _=tokio::fs::write(out_dir.join("director_notes.md"),director_notes.as_bytes()).await;
-          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt},"quality_report":quality_report});
+          let metadata=json!({"warnings":project.warnings,"script_path":project.script_path,"renderer":"rust","duration":result.duration,"visuals":project.visuals,"source_references":source_references,"background_video":result.background_path,"director_plan":shot_plan,"director_notes":director_notes,"animation_style":{"key":animation_key,"prompt":animation_prompt},"quality_report":quality_report,"localizations":localizations});
           let _=history.set_meta(&format!("video_{video_id}_metadata"),Some(&metadata.to_string()));
           idea_lease.complete(video_id);
           if let Some(key)=body.get("_topic_key").and_then(Value::as_str).filter(|v|!v.is_empty()){let _=history.mark_topic_used(key);}
