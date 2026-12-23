@@ -128,7 +128,8 @@ pub fn make_visual(spec:&VisualSpec)->String{
 /// Output dimensions are bounded to the same 4096px maximum used by the SVG generator.
 pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Result<()>{
  let width=width.clamp(128,4096);let height=height.clamp(128,4096);
- let options=resvg::usvg::Options::default();
+ let mut options=resvg::usvg::Options::default();
+ options.fontdb_mut().load_system_fonts();
  let tree=resvg::usvg::Tree::from_str(svg,&options)
   .map_err(|e|anyhow::anyhow!("native SVG parse failed: {e}"))?;
  let mut pixmap=resvg::tiny_skia::Pixmap::new(width,height)
