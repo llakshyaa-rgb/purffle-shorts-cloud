@@ -111,6 +111,22 @@ pub struct SpeechEngine {
     native_kokoro: Arc<tokio::sync::OnceCell<kokoro_en::KokoroTts>>,
 }
 
+fn kokoro_samples_to_wav(samples:&[f32],sample_rate:u32)->Result<Vec<u8>>{
+ let data_len=samples.len().checked_mul(2).and_then(|v|u32::try_from(v).ok())
+  .context("native Kokoro audio is too large for a WAV file")?;
+ let mut wav=Vec::with_capacity(44+data_len as usize);
+ wav.extend_from_slice(b"RIFF");wav.extend_from_slice(&(36u32+data_len).to_le_bytes());wav.extend_from_slice(b"WAVE");
+ wav.extend_from_slice(b"fmt ");wav.extend_from_slice(&16u32.to_le_bytes());wav.extend_from_slice(&1u16.to_le_bytes());
+ wav.extend_from_slice(&1u16.to_le_bytes());wav.extend_from_slice(&sample_rate.to_le_bytes());
+ wav.extend_from_slice(&(sample_rate*2).to_le_bytes());wav.extend_from_slice(&2u16.to_le_bytes());wav.extend_from_slice(&16u16.to_le_bytes());
+ wav.extend_from_slice(b"data");wav.extend_from_slice(&data_len.to_le_bytes());
+ for sample in samples{
+  let sample=if sample.is_finite(){sample.clamp(-1.0,1.0)}else{0.0};
+  wav.extend_from_slice(&((sample*32767.0).round() as i16).to_le_bytes());
+ }
+ Ok(wav)
+}
+
 async fn detect_silences(path:&Path,_duration:f64)->Vec<(f64,f64)>{
  crate::process::silences(path,-38.0,0.12).await.unwrap_or_default()
 }
@@ -383,6 +399,38 @@ impl SpeechEngine {
     }
 
 
+    #[cfg(feature="native-kokoro")]
+    async fn native_kokoro_tts(&self,text:&str,language:&str,voice:&str,path:&Path)->Result<()>{
+        let model=self.config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty())
+            .map(PathBuf::from).unwrap_or_else(||self.config.cache_dir.join("models/kokoro/model_quantized.onnx"));
+        let voices=self.config.string("KOKORO_VOICES_DIR").filter(|v|!v.trim().is_empty())
+            .map(PathBuf::from).unwrap_or_else(||self.config.cache_dir.join("models/kokoro/voices"));
+        anyhow::ensure!(model.is_file(),"native Kokoro model file is missing: {}",model.display());
+        anyhow::ensure!(voices.exists(),"native Kokoro voice directory is missing: {}",voices.display());
+        let model_for_load=model.clone();let voices_for_load=voices.clone();
+        let engine=self.native_kokoro.get_or_try_init(||async move{
+            kokoro_en::KokoroTts::new(model_for_load,voices_for_load).await.map_err(anyhow::Error::from)
+        }).await.context("could not initialize native Kokoro ONNX model")?;
+        let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
+        let percent=rate.trim().trim_end_matches('%').parse::<f32>().unwrap_or(8.0);
+        let speed=(1.0+percent/100.0).clamp(0.25,4.0);
+        let voice=if voice.trim().is_empty(){default_kokoro_voice(language)}else{voice};
+        let (samples,_elapsed)=engine.synth(text,kokoro_en::Voice::new(voice).with_speed(speed)).await
+            .context("native Kokoro synthesis failed")?;
+        anyhow::ensure!(!samples.is_empty(),"native Kokoro returned no audio samples");
+        let wav=kokoro_samples_to_wav(&samples,24_000)?;
+        let wav_path=path.with_extension("native-kokoro.wav");
+        fs::write(&wav_path,wav).await.context("could not write native Kokoro WAV")?;
+        let status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg")))
+            .kill_on_drop(true).args(["-y","-i"]).arg(&wav_path)
+            .args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
+            .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
+            .context("FFmpeg is required to encode native Kokoro speech")?;
+        let _=fs::remove_file(wav_path).await;
+        anyhow::ensure!(status.success(),"native Kokoro audio could not be encoded to MP3");
+        Ok(())
+    }
+
     /// Prefer a configured local HTTP inference server so Rust can use Kokoro/Coqui
     /// without spawning Python. Keep the resident worker as a compatibility fallback.
     async fn local_model_tts(&self, engine:&str, text:&str, language:&str, voice:&str, path:&Path)->Result<()> {
@@ -416,6 +464,14 @@ impl SpeechEngine {
             let _=fs::remove_file(&wav).await;
             anyhow::ensure!(encoded.success(),"{engine} local response could not be encoded to MP3");
             return Ok(());
+        }
+        #[cfg(feature="native-kokoro")]
+        if engine=="kokoro"{
+            let model=self.config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty())
+                .map(PathBuf::from).unwrap_or_else(||self.config.cache_dir.join("models/kokoro/model_quantized.onnx"));
+            let voices=self.config.string("KOKORO_VOICES_DIR").filter(|v|!v.trim().is_empty())
+                .map(PathBuf::from).unwrap_or_else(||self.config.cache_dir.join("models/kokoro/voices"));
+            if model.is_file()&&voices.exists(){return self.native_kokoro_tts(text,language,voice,path).await;}
         }
         self.python_tts(engine,text,language,voice,path).await
     }
