@@ -96,7 +96,7 @@ impl History {
  }
  pub fn results(&self,min_age_hours:i64)->Result<Vec<Value>>{
   let cutoff=(chrono::Utc::now()-chrono::Duration::hours(min_age_hours)).to_rfc3339_opts(chrono::SecondsFormat::Secs,false);
-  let sql="SELECT id,title,subject,topic,style,score,views,likes,comments,publish_at,uploaded_at,average_view_duration,average_view_percentage,estimated_minutes_watched,folder,duration FROM videos WHERE views IS NOT NULL AND parent_id IS NULL AND COALESCE(publish_at,uploaded_at) <= ?";
+  let sql="SELECT * FROM videos WHERE views IS NOT NULL AND parent_id IS NULL AND COALESCE(publish_at,uploaded_at) <= ?";
   let db=self.lock()?;let mut q=db.prepare(sql)?;
   let rows=q.query_map([cutoff],row_json)?;
   Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
