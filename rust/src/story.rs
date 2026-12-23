@@ -23,8 +23,8 @@ fn deserialize_optional_score<'de,D>(deserializer:D)->std::result::Result<Option
 where D:serde::Deserializer<'de>{
  let value=Option::<Value>::deserialize(deserializer)?;
  Ok(value.and_then(|value|match value{
-  Value::Number(number)=>number.as_i64().map(|v|v.max(0) as u32)
-   .or_else(||number.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc().max(0.0) as u32)),
+  Value::Number(number)=>number.as_i64().map(|v|v.clamp(0,100) as u32)
+   .or_else(||number.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc().clamp(0.0,100.0) as u32)),
   _=>None
  }))
 }
