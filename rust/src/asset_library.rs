@@ -71,8 +71,14 @@ pub fn asset_path(root:impl AsRef<Path>,key:&str)->Result<Option<PathBuf>>{
  Ok((canonical_file.parent()==Some(canonical_root.as_path())).then_some(canonical_file))
 }
 pub fn get(root:impl AsRef<Path>,key:&str)->Result<Option<AssetRecord>>{
- let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let index=read_index(root)?;
- Ok(index.get(key).and_then(|r|safe_asset_file(root,&r.path).map(|path|(r.clone(),path))).map(|(mut r,path)|{r.path=path.display().to_string();r}))
+ let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());let mut index=read_index(root)?;
+ let Some(record)=index.get_mut(key)else{return Ok(None);};
+ let Some(path)=safe_asset_file(root,&record.path)else{return Ok(None);};
+ record.uses=record.uses.saturating_add(1);
+ record.last_used_at=chrono::Utc::now().to_rfc3339();
+ let mut result=record.clone();result.path=path.display().to_string();
+ write_index(root,&index)?;
+ Ok(Some(result))
 }
 pub fn register(root:impl AsRef<Path>,mut record:AssetRecord)->Result<AssetRecord>{
  let root=root.as_ref();let _guard=lock().lock().unwrap_or_else(|e|e.into_inner());fs::create_dir_all(root)?;
