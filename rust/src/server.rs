@@ -255,7 +255,9 @@ async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(Statu
  let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
  let timestamp=chrono::Utc::now().to_rfc3339();
  if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!(retention_errors));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
- report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+ let metrics=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+ let _=state.history.set_meta("growth_metrics",Some(&metrics.to_string()));
+ report["metrics"]=metrics;
  let metric_errors=report["metrics"]["errors"].as_array().cloned().unwrap_or_default();
  if let Some(errors)=report["errors"].as_array_mut(){errors.extend(metric_errors);}
  let report_text=report.to_string();let _=state.history.set_meta("growth_report",Some(&report_text));
@@ -484,13 +486,17 @@ async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.all_videos().unwrap_or_default();
     let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
-    report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+    let metrics=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+    let _=state.history.set_meta("growth_metrics",Some(&metrics.to_string()));
+    report["metrics"]=metrics;
     Json(report)
 }
 async fn stats(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.all_videos().unwrap_or_default();
     let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
-    report["metrics"]=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+    let metrics=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
+    let _=state.history.set_meta("growth_metrics",Some(&metrics.to_string()));
+    report["metrics"]=metrics;
     report["by_status"]=json!(state.history.stats().unwrap_or_default());
     Json(report)
 }
