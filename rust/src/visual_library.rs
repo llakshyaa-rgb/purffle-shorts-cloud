@@ -70,7 +70,12 @@ pub fn make_visual(spec:&VisualSpec)->String{
  let seed=u64::from_be_bytes(digest[..8].try_into().unwrap_or([0;8]));let (bg,accent,secondary)=palette(seed);
  let title=esc(&spec.query.chars().take(90).collect::<String>());
  let kind=if character_mode{"character"}else if !spec.mode.trim().is_empty(){spec.mode.as_str()}else{visual_type(&spec.query,&spec.prompt)};
- let center_x=w as f64*0.5;let center_y=h as f64*0.46;let radius=(w.min(h) as f64*0.19).max(24.0);
+ // Deterministic per-shot composition shifts keep repeated subjects from becoming identical icons.
+ let composition=(seed%4) as usize;
+ let x_shift=[-0.045,0.035,0.0,0.055][composition]*w as f64;
+ let y_shift=[-0.035,0.015,0.05,-0.01][composition]*h as f64;
+ let scale=[0.18,0.20,0.17,0.21][composition];
+ let center_x=w as f64*0.5+x_shift;let center_y=h as f64*0.46+y_shift;let radius=(w.min(h) as f64*scale).max(24.0);
  let (diagram_title,diagram_labels)=diagram_kind(&format!("{} {}",spec.query,spec.prompt));
  let subject=subject_kind(&format!("{} {}",spec.query,spec.prompt));
  let art=match kind{
@@ -209,6 +214,14 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
   let _=std::fs::remove_file(root);
  }}
 
+#[cfg(test)]mod composition_tests{
+ use super::*;
+ #[test]fn local_art_composition_changes_with_shot_variation(){
+  let base=VisualSpec{query:"a human brain".into(),prompt:"A detailed brain in a research laboratory".into(),style:String::new(),mode:"illustration".into(),style_key:String::new(),variation:0,width:720,height:1280,seed:10};
+  let mut next=base.clone();next.variation=1;
+  assert_ne!(make_visual(&base),make_visual(&next));
+ }
+}
 #[cfg(test)]mod native_subject_art_tests{
  use super::*;
  #[test]fn common_subjects_render_nontrivial_native_art(){
