@@ -48,7 +48,7 @@ fn split_cjk_part(out: &mut Vec<String>, part: &str) {
     }
 }
 fn norm_len(token: &str) -> usize {
-    token.chars().filter(|c| c.is_alphanumeric() || *c == '_').count()
+    token.chars().filter(|c| c.is_ascii_alphanumeric()).count()
 }
 fn weight(token: &str) -> f64 {
     let mut w = norm_len(token) as f64 + 2.0;
