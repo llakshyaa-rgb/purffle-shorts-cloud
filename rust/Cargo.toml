@@ -22,7 +22,7 @@ dotenvy = "0.15"
 futures = "0.3"
 hex = "0.4"
 regex = "1"
-resvg = { version = "0.45", default-features = false }
+resvg = "0.45"
 tiny-skia = "0.11"
 rusqlite = { version = "0.32", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart", "stream", "gzip", "brotli", "zstd"] }
