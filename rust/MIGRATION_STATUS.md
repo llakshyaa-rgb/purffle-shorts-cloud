@@ -111,3 +111,6 @@ Do not make the Rust binary the default command, remove Python, or change the Py
 - Edge neural speech synthesis now uses a native Rust websocket adapter rather than invoking Python `edge_tts`; streamed audio and word-boundary metadata are parsed in Rust.
 
 - Native whisper.cpp word-timestamp alignment is now attempted when a local GGML model and `whisper-cli` are available; faster-whisper remains a fallback for existing cached model installations.
+
+- Native Rust follow-through: clip covers use FFmpeg thumbnail selection; visual preview and reusable character assets use Rust SVG generation; timeline captions use Rust ASS; the Python/Pillow overlay builder and character-artwork bridge are no longer invoked; Edge voice listing is now a curated Rust catalogue.
+- Kokoro/Coqui and faster-whisper remain explicit optional Python model-runtime dependencies; the native whisper.cpp adapter is attempted first. These have not been represented as complete native model ports.
