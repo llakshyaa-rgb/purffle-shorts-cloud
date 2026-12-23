@@ -424,7 +424,12 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
    }
   }
   if index%3==0{
-   if let Ok(output)=Command::new("tesseract").arg(path).arg("stdout").args(["--psm","11"]).output().await{
+   let ocr_result=tokio::select!{
+    _=token.cancelled()=>anyhow::bail!("clip analysis cancelled during OCR"),
+    result=tokio::time::timeout(std::time::Duration::from_secs(8),
+     Command::new("tesseract").arg(path).arg("stdout").args(["--psm","11"]).kill_on_drop(true).output())=>result
+   };
+   if let Ok(Ok(output))=ocr_result{
     if output.status.success(){
      let detected=String::from_utf8_lossy(&output.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
      if detected.chars().count()>=4{ocr=true;if !texts.contains(&detected)&&texts.len()<20{texts.push(detected.chars().take(160).collect());}}
