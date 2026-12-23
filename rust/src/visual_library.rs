@@ -86,13 +86,13 @@ pub fn make_visual(spec:&VisualSpec)->String{
  let horror=scene_words.iter().any(|word|["horror","haunted","ghost","shadow","dark","night","creepy","scary","door","wardrobe","basement","monster","mystery","secret","whisper","knock","boy","girl","room","discovered","behind","missing","vanished","disappear","stranger","haunting","eerie","attic","corridor"].contains(&word.as_str()));
  let room_context=if !matches!(kind,"character"|"diagram")&&(["wardrobe","door","bedroom","room"].contains(&subject)||(horror&&["behind","knock","sealed","opened"].iter().any(|word|scene_words.contains(*word)))){
   format!(r#"<g fill="none" stroke="#44506a" stroke-width="5" opacity=".8"><path d="M {x1:.1} {y1:.1} H {x2:.1} V {y2:.1} H {x1:.1} Z M {x1:.1} {y1:.1} L {cx:.1} {roof:.1} L {x2:.1} {y1:.1}"/></g><rect x="{wx:.1}" y="{wy:.1}" width="{ww:.1}" height="{wh:.1}" fill="#10192f" stroke="{secondary}" stroke-width="5"/><path d="M {wxm:.1} {wy:.1} V {wyb:.1} M {wx:.1} {wym:.1} H {wxb:.1}" stroke="{secondary}" stroke-width="4"/><path d="M {bx:.1} {by:.1} L {br:.1} {by:.1} L {bedr:.1} {bedb:.1} L {bedl:.1} {bedb:.1} Z" fill="#20253a" stroke="{accent}" stroke-width="5"/><path d="M {bedl:.1} {bedb:.1} L {legl:.1} {legb:.1} M {bedr:.1} {bedb:.1} L {legr:.1} {legb:.1}" stroke="{secondary}" stroke-width="6"/>"#,
-   x1=w as f64*.1,y1=h as f64*.2,x2=w as f64*.9,y2=h as f64*.64,cx=w as f64*.5,roof=h as f64*.34,
-   wx=w as f64*.68,wy=h as f64*.28,ww=w as f64*.14,wh=h as f64*.20,wxm=w as f64*.75,wyb=h as f64*.48,wym=h as f64*.38,wxb=w as f64*.82,
-   bx=w as f64*.16,by=h as f64*.61,br=w as f64*.68,bedr=w as f64*.82,bedb=h as f64*.75,bedl=w as f64*.23,legl=w as f64*.21,legb=h as f64*.82,legr=w as f64*.79,accent=accent,secondary=secondary)
+   x1=w as f64*0.1,y1=h as f64*0.2,x2=w as f64*0.9,y2=h as f64*0.64,cx=w as f64*0.5,roof=h as f64*0.34,
+   wx=w as f64*0.68,wy=h as f64*0.28,ww=w as f64*0.14,wh=h as f64*0.20,wxm=w as f64*0.75,wyb=h as f64*0.48,wym=h as f64*0.38,wxb=w as f64*0.82,
+   bx=w as f64*0.16,by=h as f64*0.61,br=w as f64*0.68,bedr=w as f64*0.82,bedb=h as f64*0.75,bedl=w as f64*0.23,legl=w as f64*0.21,legb=h as f64*0.82,legr=w as f64*0.79,accent=accent,secondary=secondary)
  }else{String::new()};
  let room_figure=if !matches!(kind,"character"|"diagram")&&scene_words.iter().any(|word|["boy","girl","person","someone","figure","standing"].contains(&word.as_str())){
   format!(r#"<g fill="{secondary}" fill-opacity=".25" stroke="{accent}" stroke-width="7"><circle cx="{cx:.1}" cy="{head:.1}" r="{headr:.1}"/><path d="M {cx:.1} {neck:.1} L {cx:.1} {body:.1} M {cx:.1} {arm:.1} L {left:.1} {hand:.1} M {cx:.1} {arm:.1} L {right:.1} {hand:.1} M {cx:.1} {body:.1} L {left:.1} {feet:.1} M {cx:.1} {body:.1} L {right:.1} {feet:.1}"/></g>"#,
-   cx=w as f64*.72,head=h as f64*.50,headr=w.min(h) as f64*.035,neck=h as f64*.55,body=h as f64*.68,arm=h as f64*.60,left=w as f64*.67,right=w as f64*.77,hand=h as f64*.64,feet=h as f64*.77,secondary=secondary,accent=accent)
+   cx=w as f64*0.72,head=h as f64*0.50,headr=w.min(h) as f64*0.035,neck=h as f64*0.55,body=h as f64*0.68,arm=h as f64*0.60,left=w as f64*0.67,right=w as f64*0.77,hand=h as f64*0.64,feet=h as f64*0.77,secondary=secondary,accent=accent)
  }else{String::new()};
 
  let character_type=character_kind(&format!("{} {}",spec.query,spec.prompt));
