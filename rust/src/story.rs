@@ -234,6 +234,7 @@ impl ScriptDocument {
         self.cast=cast;
         if let Some(score)=self.score.as_mut(){*score=(*score).min(100);}
         self.review.truncate(8);
+        if let Some(score)=crate::script_doctor::rubric_score(&Value::Object(self.rubric.clone())){self.score=Some(score as u32);}
         let rubric_keys=["hook","curiosity","pacing","specificity","payoff","accuracy"];
         self.rubric.retain(|key,value|{
             if !rubric_keys.contains(&key.as_str()){return false;}
