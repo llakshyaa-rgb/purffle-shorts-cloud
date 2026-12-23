@@ -359,7 +359,8 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
 }
 
 /// Optional local CV/OCR enrichment. Missing OpenCV/Tesseract leaves the pixel-only analysis intact.
-pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,features:&mut [VisualFeature],every:f64,max_samples:usize)->Result<Value>{
+pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,features:&mut [VisualFeature],every:f64,max_samples:usize,token:&CancellationToken)->Result<Value>{
+ if token.is_cancelled(){anyhow::bail!("clip analysis cancelled");}
  let mut result=json!({"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"scene_changes":0});
  if features.is_empty()||duration<=0.0{return Ok(result);}
  for frame in features.iter_mut(){frame.scene_cut=frame.change>=0.42;}
@@ -369,9 +370,12 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
   if entry.path().extension().and_then(|v|v.to_str())==Some("jpg"){let _=tokio::fs::remove_file(entry.path()).await;}
  }}
  let interval=every.max(duration/max_samples.max(1) as f64);let pattern=folder.join("context-%04d.jpg");
- let extracted=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
-  .args(["-vf",&format!("fps={:.6},scale=320:180:flags=area",1.0/interval),"-frames:v",&max_samples.to_string(),"-q:v","7"])
-  .arg(&pattern).output().await?;
+ let extracted=tokio::select!{
+  _=token.cancelled()=>anyhow::bail!("clip analysis cancelled"),
+  result=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-i"]).arg(source)
+   .args(["-vf",&format!("fps={:.6},scale=320:180:flags=area",1.0/interval),"-frames:v",&max_samples.to_string(),"-q:v","7"])
+   .arg(&pattern).output()=>result?,
+ };
  if !extracted.status.success(){return Ok(result);}
  let py=r#"import json,os,sys,subprocess,glob
 try:
@@ -422,7 +426,10 @@ out["face_track_spans"]=[{"start":round(t["first"],2),"end":round(t["last"],2),"
 print(json.dumps(out))
 "#;
  for python in ["python3","python"]{
-  let run=Command::new(python).arg("-c").arg(py).arg(&folder).arg(format!("{interval:.6}")).arg(format!("{duration:.3}")).output().await;
+  let run=tokio::select!{
+   _=token.cancelled()=>anyhow::bail!("clip analysis cancelled"),
+   result=Command::new(python).kill_on_drop(true).arg("-c").arg(py).arg(&folder).arg(format!("{interval:.6}")).arg(format!("{duration:.3}")).output()=>result,
+  };
   if let Ok(output)=run{if output.status.success(){if let Ok(value)=serde_json::from_slice::<Value>(&output.stdout){
    let signals=value["frame_signals"].as_array().cloned().unwrap_or_default();
    let n=features.len() as f64;
