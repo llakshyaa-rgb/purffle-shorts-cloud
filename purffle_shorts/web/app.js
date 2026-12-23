@@ -486,7 +486,7 @@ document.addEventListener("click", e => {
 function payload(extra = {}) {
   const f = S.form;
   const p = {
-    style: f.style || "auto", language: f.language, duration: f.duration, aspect: f.aspect,
+    style: f.style || "auto", language: f.language, duration: f.duration, aspect: f.aspect, resolution_quality: f.resolution_quality === "4k" ? "4k" : "1080p",
     caption_style: f.caption_style, caption_position: f.caption_position, grade: f.grade, transition: f.transition,
     tts: f.tts, voice: f.voice, voice_b: f.voice_b, provider: f.provider, model: f.model, review: f.review,
     also_langs: f.also_langs, music: f.music, upload: f.upload && S.info.upload && !f.offline,
