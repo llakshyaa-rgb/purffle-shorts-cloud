@@ -443,7 +443,8 @@ impl SpeechEngine {
                 json!({"model":"kokoro","input":text,"voice":if voice.is_empty(){default_kokoro_voice(language)}else{voice},
                     "response_format":"wav","speed":speed})
             } else {
-                json!({"text":text,"speaker":voice,"language":language.split('-').next().unwrap_or("en"),"speed":speed})
+                json!({"text":text,"language":language.split('-').next().unwrap_or("en"),
+                    "model":self.config.string("TTS_MODEL").unwrap_or("tts_models/en/ljspeech/vits")})
             };
             let response=self.client.post(endpoint).json(&request).send().await
                 .with_context(||format!("{engine} local inference endpoint request failed"))?;
