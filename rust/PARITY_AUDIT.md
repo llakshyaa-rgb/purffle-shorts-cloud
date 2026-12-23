@@ -546,3 +546,14 @@ These are implementation-level parity improvements. They do not establish that e
 - Live provider handshakes, local model inference, Android/Termux builds, FFmpeg renders, YouTube/Instagram publishing and Studio/MCP contract tests remain unverified until run on the target environment.
 
 - The native Edge TTS voice-status endpoint no longer requires or probes the Python `edge_tts` package; it returns a curated multilingual Rust catalogue. Kokoro and Coqui remain explicitly reported as optional Python model runtimes.
+
+
+## Port of the 13 newer `main` commits
+
+- Ported the distinct shot-level composition briefs from Python's visual pipeline into Rust generation for both the first shot and additional cuts. Hybrid/default and other non-character scenes now use establishing, detail, action, top-down, consequence and alternate-perspective briefs; Character Film retains speaker/cast continuity-specific coverage.
+- Added the separate per-video `resolution_quality` selector to the Rust Studio UI. `1080p` remains the default; `4k` doubles the selected aspect's width and height after aspect selection, and the resulting pixel dimensions are persisted in the video metadata.
+- Ported persistent publishing visibility to the Auto Creator control and request payload. Visibility is stored separately from the per-video upload toggle and remains private by default.
+- Added the asynchronous `/api/refresh` job to refresh video stats/retention, subscriber/YPP metrics and the creator-learning report in one pass. Channel, Growth and Learning UI refresh actions now use that unified job and refresh the active view on completion.
+- Ported the clip editor multi-selector fix so all crop/style buttons update together. Upload byte progress was already surfaced by the Rust resumable-upload callback and job progress events, so no Python log-parsing bridge was needed.
+- The Rust clip analysis already includes the multimodal storyboard selection path; it was verified in the existing source and retained.
+- The Python `main` branch remains unchanged. These changes are source-level ports; they have not been compiled or exercised in a running Studio.
