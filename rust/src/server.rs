@@ -248,13 +248,24 @@ async fn channel(State(state):State<AppState>)->Json<Value>{
 }
 
 async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let updated=youtube::sync_stats(&state.config,&state.history).await.map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("YouTube stats refresh failed: {e:#}")}))))?;
- let (retention,retention_errors)=youtube::sync_retention_detailed(&state.config,&state.history).await
-  .map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("YouTube retention refresh failed: {e:#}"),"updated":updated}))))?;
+ // A failed live sync must not erase the local-history report. Keep the warning
+ // visible and still refresh the evidence snapshot, matching Python's best-effort
+ // analytics path.
+ let (updated,mut refresh_errors)=match youtube::sync_stats(&state.config,&state.history).await{
+  Ok(count)=>(count,Vec::<String>::new()),
+  Err(error)=>(0,vec![format!("Live YouTube stats unavailable: {error:#}")])
+ };
+ let (retention,retention_errors)=if refresh_errors.is_empty(){
+  match youtube::sync_retention_detailed(&state.config,&state.history).await{
+   Ok((count,errors))=>(count,errors),
+   Err(error)=>(0,vec![format!("YouTube retention refresh failed: {error:#}")])
+  }
+ }else{(0,Vec::new())};
+ refresh_errors.extend(retention_errors);
  let rows=state.history.all_videos().unwrap_or_default();
  let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
  let timestamp=chrono::Utc::now().to_rfc3339();
- if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!(retention_errors));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
+ if let Some(o)=report.as_object_mut(){o.insert("updated_at".into(),json!(timestamp));o.insert("errors".into(),json!(refresh_errors));o.insert("updated".into(),json!(updated));o.insert("retention_updated".into(),json!(retention));}
  let metrics=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
  let _=state.history.set_meta("growth_metrics",Some(&metrics.to_string()));
  report["metrics"]=metrics;
