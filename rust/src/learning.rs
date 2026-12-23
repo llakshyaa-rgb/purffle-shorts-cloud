@@ -131,7 +131,6 @@ pub fn refresh(history:&History,timezone:&str)->Value{
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
   score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict,
   if creative_notes.is_empty(){String::new()}else{format!("\n\n{creative_notes}")});
- let notes=if prompt_insights.is_empty(){notes}else{format!("{notes}\n\n{prompt_insights}")};
  let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),
   "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
