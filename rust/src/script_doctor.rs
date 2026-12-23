@@ -65,7 +65,10 @@ fn python_round_usize(value:f64)->usize{
  rounded.max(0.0) as usize
 }
 fn python_narration_only(script:&ScriptDocument)->String{
- script.scenes.iter().map(|scene|scene.narration.trim()).filter(|text|!text.is_empty()).collect::<Vec<_>>().join(" ")
+ script.scenes.iter().map(|scene|{
+  let narration=scene.narration.trim();
+  if narration.is_empty(){scene.dialogue.trim()}else{narration}
+ }).filter(|text|!text.is_empty()).collect::<Vec<_>>().join(" ")
 }
 fn spoken_count(value:&str,language:&str)->usize{
  let language=language.split('-').next().unwrap_or("en");
