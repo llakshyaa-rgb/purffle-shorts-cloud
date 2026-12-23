@@ -1679,6 +1679,7 @@ function drawGrowth(data) {
   main.innerHTML = `
     ${head("growth", "Growth Manager", "A realistic path to monetization: discovery through Shorts, watch time through long-form.", `<button class="btn" id="growth-refresh" type="button">${I.refresh} Refresh progress</button>`)}
     <div class="banner">${I.info}<p><b>YouTube Studio → Earn is the final authority.</b> These API figures are planning estimates; Shorts views here may not exactly match eligible public Shorts views, and not all watch time qualifies.</p></div>
+    ${(data.errors || m.errors || []).length ? `<section class="card"><b>Some analytics could not be refreshed</b><ul class="steps">${(data.errors || m.errors || []).map(error => `<li><div><small>${esc(error)}</small></div></li>`).join("")}</ul></section>` : ""}
     <section class="card">
       ${sh("01", "Full ad-revenue eligibility")}
       ${growthProgress("Subscribers", subs, 1000, "1,000 required", subs == null)}
