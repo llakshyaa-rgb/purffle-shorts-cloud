@@ -609,8 +609,10 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  add(Some(voice_ok),"Voice",format!("{engine}{}",config.string("TTS_VOICE").map(|v|format!(" / {v}")).unwrap_or_default()));
  if engine=="elevenlabs"&&!voice_ok{add(Some(false),"ElevenLabs key","ELEVENLABS_API_KEY missing".into());}
  add(if engine=="edge"{Some(true)}else{None},"Edge TTS","native Rust websocket adapter; no Python package required".into());
- add(if engine=="kokoro"{Some(false)}else{None},"Kokoro local TTS","Current adapter still invokes the legacy Python model worker; native Rust inference migration remains pending".into());
- add(if engine=="coqui"{Some(false)}else{None},"Coqui local TTS","Current adapter still invokes the legacy Python model worker; native Rust inference migration remains pending".into());
+   let kokoro_endpoint=config.string("KOKORO_TTS_URL").filter(|v|!v.trim().is_empty());
+  add(if engine=="kokoro"{Some(kokoro_endpoint.is_some())}else{None},"Kokoro local TTS",if kokoro_endpoint.is_some(){"native Rust HTTP adapter using configured local inference endpoint".into()}else{"KOKORO_TTS_URL not set; compatibility Python worker remains available".into()});
+   let coqui_endpoint=config.string("COQUI_TTS_URL").filter(|v|!v.trim().is_empty());
+  add(if engine=="coqui"{Some(coqui_endpoint.is_some())}else{None},"Coqui local TTS",if coqui_endpoint.is_some(){"native Rust HTTP adapter using configured local inference endpoint".into()}else{"COQUI_TTS_URL not set; compatibility Python worker remains available".into()});
  let sources=config.list("VISUAL_SOURCES");let mut usable=0usize;
  for source in &sources{
   let key=match source.as_str(){"pexels"=>"PEXELS_API_KEY","pixabay"=>"PIXABAY_API_KEY","openai-images"=>"OPENAI_API_KEY","pollinations"=>"POLLINATIONS_API_KEY","cloudflare"=>"CLOUDFLARE_API_TOKEN",_=>""};
@@ -659,7 +661,7 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let mut clip=Vec::new();if config.boolean("CLIP_JUMP_CUTS"){clip.push(format!("jump cuts (pauses over {}s, fillers)",config.number("CLIP_MAX_PAUSE").unwrap_or(0.6)));}if config.boolean("CLIP_ZOOM"){clip.push("sentence punch-in zoom".into());}
  add(None,"Clip editing",if clip.is_empty(){"off".into()}else{clip.join(", ")});
  add(if ytdlp_ok{Some(true)}else{None},"Clip from URLs",if ytdlp_ok{"yt-dlp installed".into()}else{"optional: install yt-dlp for public video URLs".into()});
- add(None,"Face framing for clips","Optional OpenCV/Python detection bridge remains in the current implementation; centre-crop fallback is used when unavailable".into());
+   add(None,"Face framing for clips","Native Rust skin-region tracking over FFmpeg RGB samples; heuristic detection, no Python/OpenCV/model download".into());
  if config.string("NOTIFY_WEBHOOK").is_some_and(|v|!v.trim().is_empty()){add(Some(true),"Notifications","webhook set".into());}
  if config.boolean("LEARN_FROM_STATS"){add(Some(true),"Learn from stats",if config.string("YOUTUBE_API_KEY").is_some(){"YOUTUBE_API_KEY".into()}else{"via OAuth (authorize once)".into()});}
  let pending=state.history.ideas("pending",100).map(|v|v.len()).unwrap_or(0);
@@ -2584,52 +2586,12 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
 async fn tts_status(State(state):State<AppState>)->Json<Value>{
  let config=&state.config;
  let engine=config.string("TTS_ENGINE").unwrap_or("edge");
- let checks=[("kokoro","kokoro","pip install kokoro soundfile"),("coqui","TTS","pip install coqui-tts")];
  let mut engines=serde_json::Map::new();
- engines.insert("edge".into(),json!({"installed":true,"module":"native-rust-websocket","install_command":Value::Null}));
- for (name,module,install) in checks{
-  let installed=python_has_module(module);
-  engines.insert(name.into(),json!({"installed":installed,"module":module,"install_command":install}));
- }
- let model=config.string("TTS_MODEL").unwrap_or(if engine=="coqui"{"tts_models/en/ljspeech/vits"}else{""});
- let model_cache=config.cache_dir.join("models");
- let cache_dir=model_cache.join(if engine=="kokoro"{"huggingface"}else{"coqui"});
- let cache_exists=cache_dir.is_dir();
- let active=engines.get(engine).and_then(|v|v["installed"].as_bool()).unwrap_or(matches!(engine,"edge"|"openai"|"elevenlabs"|"system"|"silent"));
- let key_ready=match engine{
-  "openai"=>config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()),
-  "elevenlabs"=>config.string("ELEVENLABS_API_KEY").or_else(||config.string("XI_API_KEY")).is_some_and(|v|!v.trim().is_empty()),
-  _=>true
- };
- Json(json!({"engine":engine,"voice":config.string("TTS_VOICE").unwrap_or(""),"language":config.string("LANGUAGE").unwrap_or("en"),
-  "model":model,"ready":active&&key_ready,"credential_ready":key_ready,"engines":engines,
-  "model_cache_dir":model_cache.display().to_string(),"model_cache_present":cache_exists,
-  "notes":"Kokoro and Coqui download model weights on first synthesis into this cache. Packages are never installed or models downloaded merely by opening Studio."}))
-}
-
-async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
-    let out=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
-    match state.speech.synthesize(request,&out).await{
-        Ok(result)=>Ok(Json(serde_json::to_value(result).unwrap_or_else(|_|json!({"error":"serialization failed"})))),
-        Err(error)=>{tracing::error!("speech synthesis failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
-    }
-}
-
-#[derive(serde::Deserialize)]
-struct AssetLibraryFilter{#[serde(default="default_asset_limit")] limit:usize}
-fn default_asset_limit()->usize{120}
-async fn asset_library_list(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<AssetLibraryFilter>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
- match crate::asset_library::list(&root,filter.limit){
-  Ok(items)=>{
-   let rows=items.iter().map(|item|{
-    let mut value=json!(item);
-    if let Some(name)=Path::new(&item.path).file_name().and_then(|v|v.to_str()){
-     value["url"]=json!(format!("/library-assets/{}",name));
-    }
-    value
-   }).collect::<Vec<_>>();
-   Ok(Json(json!({"items":rows,"count":rows.len()})))
+  engines.insert("edge".into(),json!({"installed":true,"module":"native-rust-websocket","install_command":Value::Null}));
+  for (name,key) in [("kokoro","KOKORO_TTS_URL"),("coqui","COQUI_TTS_URL")] {
+   let endpoint=config.string(key).filter(|v|!v.trim().is_empty());
+   engines.insert(name.into(),json!({"installed":endpoint.is_some(),"module":"local-http-inference","endpoint_config":key,
+    "install_command":Value::Null,"note":"Configure a local inference server URL; otherwise the compatibility Python worker is used."}));
   },
   Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
  }
