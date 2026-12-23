@@ -303,6 +303,8 @@ pub fn export_resolution(aspect:Option<&str>,base:&str,quality:&str)->(u32,u32){
   "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
   "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(parse_resolution(base))
  };
+ // libx264/yuv420p requires even dimensions; 21:9's 823px reference height is floored by one.
+ let w=w-w%2;let h=h-h%2;
  if quality.eq_ignore_ascii_case("4k"){(w.saturating_mul(2),h.saturating_mul(2))}else{(w,h)}
 }
 
@@ -336,6 +338,8 @@ mod tests {
   assert_eq!(export_resolution(Some("1:1"),"1080x1920","4K"),(2160,2160));
   assert_eq!(export_resolution(None,"1920x1080","1080p"),(1920,1080));
   assert_eq!(export_resolution(None,"1920x1080","4k"),(3840,2160));
+  assert_eq!(export_resolution(Some("21:9"),"1080x1920","1080p"),(1920,822));
+  assert_eq!(export_resolution(Some("21:9"),"1080x1920","4k"),(3840,1644));
  }
     #[test] fn list_parser_accepts_semicolons(){assert_eq!(parse_value("NICHES","one; two,three"),json!(["one","two","three"]));}
     #[test] fn boolean_parser_is_case_insensitive(){assert_eq!(parse_value("UPLOAD","YES"),json!(true));}
