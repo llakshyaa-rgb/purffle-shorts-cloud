@@ -2,10 +2,28 @@
 use anyhow::{Context,Result};
 use serde::{Deserialize,Serialize};
 use std::path::Path;
-use sha2::{Digest,Sha256};
 
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct VisualSpec{pub query:String,pub prompt:String,pub style:String,#[serde(default)]pub mode:String,#[serde(default)]pub style_key:String,#[serde(default)]pub variation:u32,pub width:u32,pub height:u32,pub seed:u64}
+fn sha1_prefix_u32(input:&[u8])->u32{
+ let mut bytes=input.to_vec();let bit_len=(bytes.len() as u64).wrapping_mul(8);bytes.push(0x80);
+ while bytes.len()%64!=56{bytes.push(0);}bytes.extend_from_slice(&bit_len.to_be_bytes());
+ let mut state=[0x67452301u32,0xEFCDAB89,0x98BADCFE,0x10325476,0xC3D2E1F0];
+ for chunk in bytes.chunks_exact(64){
+  let mut words=[0u32;80];
+  for i in 0..16{words[i]=u32::from_be_bytes([chunk[i*4],chunk[i*4+1],chunk[i*4+2],chunk[i*4+3]]);}
+  for i in 16..80{words[i]=(words[i-3]^words[i-8]^words[i-14]^words[i-16]).rotate_left(1);}
+  let(mut a,mut b,mut c,mut d,mut e)=(state[0],state[1],state[2],state[3],state[4]);
+  for i in 0..80{
+   let(f,k)=match i{0..=19=>((b&c)|(!b&d),0x5A827999),20..=39=>(b^c^d,0x6ED9EBA1),40..=59=>((b&c)|(b&d)|(c&d),0x8F1BBCDC),_ =>(b^c^d,0xCA62C1D6)};
+   let temp=a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(words[i]);
+   e=d;d=c;c=b.rotate_left(30);b=a;a=temp;
+  }
+  state[0]=state[0].wrapping_add(a);state[1]=state[1].wrapping_add(b);state[2]=state[2].wrapping_add(c);
+  state[3]=state[3].wrapping_add(d);state[4]=state[4].wrapping_add(e);
+ }
+ state[0]
+}
 fn words(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_owned).collect()}
 pub fn visual_type(query:&str,prompt:&str)-> &'static str{
  let t=format!("{} {}",query,prompt).to_lowercase().replace('_'," ");
@@ -68,12 +86,10 @@ fn palette(seed:u64)->(&'static str,&'static str,&'static str,&'static str){
 }
 pub fn make_visual(spec:&VisualSpec)->String{
  let w=spec.width.clamp(128,4096);let h=spec.height.clamp(128,4096);
- let mut hash=Sha256::new();
  let character_mode=spec.mode.eq_ignore_ascii_case("character");
- if character_mode && !spec.style_key.trim().is_empty(){hash.update(b"character:");hash.update(spec.style_key.to_lowercase().as_bytes());}
- else {hash.update(spec.query.as_bytes());hash.update(b"|");hash.update(spec.prompt.as_bytes());hash.update(b"|style:");hash.update(spec.style_key.as_bytes());hash.update(b"|variation:");hash.update(spec.variation.to_string().as_bytes());}
- let digest=hash.finalize();
- let seed=u64::from_be_bytes(digest[..8].try_into().unwrap_or([0;8]));let (bg,accent,secondary,ink)=palette(seed);
+ let seed_text=if character_mode{format!("character|{}",spec.style_key.to_lowercase())}
+  else{format!("{}|{}|style:{}|variation:{}",spec.query,spec.prompt,spec.style_key,spec.variation)};
+ let seed=sha1_prefix_u32(seed_text.as_bytes()) as u64;let (bg,accent,secondary,ink)=palette(seed);
  let title=esc(&spec.query.chars().take(90).collect::<String>());
  let kind=if character_mode{"character"}else if !spec.mode.trim().is_empty(){spec.mode.as_str()}else{visual_type(&spec.query,&spec.prompt)};
  // Deterministic per-shot composition shifts keep repeated subjects from becoming identical icons.
@@ -280,6 +296,7 @@ pub fn rasterize_png(svg:&str,path:impl AsRef<Path>,width:u32,height:u32)->Resul
   assert!(explorer.contains("rect"));
  }
 }
+#[cfg(test)]mod python_seed_tests{use super::*;#[test]fn sha1_prefix_matches_standard_digest(){assert_eq!(sha1_prefix_u32(b"abc"),0xA9993E36);}}
 #[cfg(test)]mod narrative_room_tests{use super::*;#[test]fn horror_room_prompts_receive_perspective_context(){
  let door=make_visual(&VisualSpec{query:"A sealed door behind a wardrobe".into(),prompt:"A person standing in a dark hallway".into(),style:String::new(),mode:"illustration".into(),style_key:String::new(),variation:0,width:720,height:1280,seed:1});
  let brain=make_visual(&VisualSpec{query:"A human brain".into(),prompt:"Neural pathways".into(),style:String::new(),mode:"illustration".into(),style_key:String::new(),variation:0,width:720,height:1280,seed:1});
