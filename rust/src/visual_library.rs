@@ -95,7 +95,8 @@ pub fn make_visual(spec:&VisualSpec)->String{
    cx=w as f64*0.72,head=h as f64*0.50,headr=w.min(h) as f64*0.035,neck=h as f64*0.55,body=h as f64*0.68,arm=h as f64*0.60,left=w as f64*0.67,right=w as f64*0.77,hand=h as f64*0.64,feet=h as f64*0.77,secondary=secondary,accent=accent)
  }else{String::new()};
 
- let character_type=character_kind(&format!("{} {}",spec.query,spec.prompt));
+ let character_source=if spec.style_key.trim().is_empty(){format!("{} {}",spec.query,spec.prompt)}else{spec.style_key.clone()};
+ let character_type=character_kind(&character_source);
  let character_detail=match character_type{
   "detective"=>format!(r#"<path d="M {x1:.1} {y:.1} Q {cx:.1} {hat:.1} {x2:.1} {y:.1} L {x2:.1} {brim:.1} L {x1:.1} {brim:.1} Z" fill="{secondary}" stroke="{accent}" stroke-width="8"/><circle cx="{glass:.1}" cy="{gy:.1}" r="{gr:.1}" fill="none" stroke="{accent}" stroke-width="8"/><path d="M {glass:.1} {gy:.1} L {handle:.1} {hy:.1}" stroke="{accent}" stroke-width="9"/>"#,
    x1=center_x-radius*0.5,x2=center_x+radius*0.5,cx=center_x,y=center_y-radius*0.92,hat=center_y-radius*1.38,brim=center_y-radius*0.72,
