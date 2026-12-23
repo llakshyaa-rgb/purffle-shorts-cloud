@@ -1935,7 +1935,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     =>result.unwrap_or_else(|_|json!({})),
   };
   let brief=body.get("brief").or_else(||body.get("prompt")).and_then(Value::as_str).unwrap_or("").trim();
-  let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,candidate_count,brief,&token).await.ok().flatten();
+  let semantic=crate::clip_analysis::semantic_starts(&config,&source_path,&analysis_work,duration,clip_len,min_seconds,max_seconds,candidate_count,brief,&token).await.ok().flatten();
   let transcript_path=if source_path.with_extension("srt").is_file(){source_path.with_extension("srt")}else{analysis_work.join("transcript.srt")};
   let transcript_raw=tokio::fs::read_to_string(&transcript_path).await.ok();
   let existing_word_audio=analysis_work.join("transcript-audio.wav");
