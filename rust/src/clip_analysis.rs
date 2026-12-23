@@ -192,78 +192,58 @@ pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_
   if sw==0||sh==0{return Ok(None);}
   let target=out_w as f64/out_h.max(1) as f64;
  if sw as f64/sh as f64<=target+0.01{return Ok(None);}
- let model_dir=cache_dir.join("models");
- tokio::fs::create_dir_all(&model_dir).await?;
- let yunet=model_dir.join("face_detection_yunet_2023mar.onnx");
- let py=r#"import cv2,json,sys,os,urllib.request
-path,start,duration,yunet=sys.argv[1],float(sys.argv[2]),float(sys.argv[3]),sys.argv[4]
-cap=cv2.VideoCapture(path)
-if not cap.isOpened(): print("[]"); raise SystemExit(0)
-# Prefer OpenCV Zoo YuNet, then MediaPipe, then Haar.
-kind=None; detector=None
-try:
- if hasattr(cv2,"FaceDetectorYN"):
-  if not os.path.isfile(yunet) or os.path.getsize(yunet)<100000:
-   os.makedirs(os.path.dirname(yunet),exist_ok=True)
-   tmp=yunet+".part"
-   with urllib.request.urlopen("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",timeout=20) as response:
-    data=response.read(5*1024*1024+1)
-   if not data or len(data)>5*1024*1024: raise RuntimeError("YuNet model missing or too large")
-   with open(tmp,"wb") as model_file: model_file.write(data)
-   os.replace(tmp,yunet)
-  detector=cv2.FaceDetectorYN.create(yunet,"",(320,320),0.6,0.3,20); kind="yunet"
-except Exception: detector=None
-if detector is None:
- try:
-  import mediapipe as mp
-  detector=mp.solutions.face_detection.FaceDetection(model_selection=1,min_detection_confidence=0.5);kind="mediapipe"
- except Exception: detector=None
-cascade=None
-if detector is None:
- cascade=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
- if cascade.empty(): print("[]"); raise SystemExit(0)
-samples=[]
-count=max(1,min(100,int(duration/0.5+0.999999)))
-for i in range(count):
- t=min(duration,(i+0.5)*0.5)
- cap.set(cv2.CAP_PROP_POS_MSEC,(start+t)*1000)
- ok,frame=cap.read()
- if not ok: continue
- scale=min(1.0,640.0/max(frame.shape[1],1))
- if scale<1: frame=cv2.resize(frame,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
- h0,w0=frame.shape[:2]
- boxes=[]
- if kind=="yunet":
-  detector.setInputSize((w0,h0)); _,faces=detector.detect(frame)
-  for face in (faces if faces is not None else []):
-   x,y,w,h=map(float,face[:4]); boxes.append((x+w/2,y+h/2,w*h,float(face[-1])))
- elif kind=="mediapipe":
-  result=detector.process(cv2.cvtColor(frame,cv2.COLOR_BGR2RGB))
-  for detection in (result.detections or []):
-   box=detection.location_data.relative_bounding_box
-   x=max(0.0,box.xmin); y=max(0.0,box.ymin); w=max(0.0,box.width); h=max(0.0,box.height)
-   boxes.append(((x+w/2)*w0,(y+h/2)*h0,w*h*w0*h0,float(detection.score[0]) if detection.score else 0.0))
- else:
-  gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-  for x,y,w,h in cascade.detectMultiScale(gray,scaleFactor=1.10,minNeighbors=5,minSize=(24,24)):
-   boxes.append((x+w/2,y+h/2,w*h,1.0))
- if boxes:
-  cx=max(boxes,key=lambda b:b[2]*b[3])[0]/max(w0,1)
-  samples.append([round(t,3),round(min(1.0,max(0.0,cx)),6)])
-cap.release()
-if kind=="mediapipe": detector.close()
-print(json.dumps(samples))
-"#;
+ // Decode a low-resolution RGB sample stream with FFmpeg and perform a
+ // lightweight skin-region tracker in Rust. This keeps face-follow cropping
+ // available on Android without Python, OpenCV wheels, or a downloaded model.
+ let _ = cache_dir;
+ const FW:usize=320;const FH:usize=180;const PIXELS:usize=FW*FH;const FRAME_BYTES:usize=PIXELS*3;
+ let ffmpeg=crate::process::ffmpeg_bin()?;
+ let sampled=tokio::time::timeout(std::time::Duration::from_secs(120),
+  Command::new(ffmpeg).kill_on_drop(true)
+   .args(["-hide_banner","-loglevel","error","-nostdin","-ss"])
+   .arg(format!("{start:.3}")).arg("-t").arg(format!("{duration:.3}"))
+   .arg("-i").arg(source)
+   .args(["-an","-sn","-dn","-vf","fps=2,scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black",
+          "-pix_fmt","rgb24","-f","rawvideo","-"])
+   .output()).await.context("face tracking frame sampling timed out")??;
+ if !sampled.status.success(){return Ok(None);}
+ let bytes=&sampled.stdout;
  let mut centres:Vec<(f64,f64)>=Vec::new();
- for python in ["python3","python"]{
-  let result=Command::new(python).arg("-c").arg(py).arg(source).arg(format!("{start:.3}")).arg(format!("{duration:.3}")).arg(&yunet).output().await;
-  if let Ok(output)=result{
-   if output.status.success(){
-    if let Ok(rows)=serde_json::from_slice::<Vec<Vec<f64>>>(&output.stdout){
-     centres=rows.into_iter().filter_map(|r|if r.len()>=2&&r[0].is_finite()&&r[1].is_finite(){Some((r[0].clamp(0.0,duration),r[1].clamp(0.0,1.0)))}else{None}).collect();
-     if !centres.is_empty(){break;}
-    }
+ for (frame_index,frame) in bytes.chunks_exact(FRAME_BYTES).enumerate(){
+  let mut skin=vec![false;PIXELS];
+  for i in 0..PIXELS{
+   let p=i*3;let r=frame[p] as f32;let g=frame[p+1] as f32;let b=frame[p+2] as f32;
+   let max=r.max(g).max(b);let min=r.min(g).min(b);
+   let cb=128.0-0.168736*r-0.331264*g+0.5*b;
+   let cr=128.0+0.5*r-0.418688*g-0.081312*b;
+   skin[i]=r>70.0&&g>25.0&&b>10.0&&(max-min)>12.0&&(r-g)>8.0&&cb>=77.0&&cb<=127.0&&cr>=132.0&&cr<=180.0;
+  }
+  let mut visited=vec![false;PIXELS];
+  let mut best:Option<(usize,usize,usize,usize,usize)>=None;
+  let mut queue=Vec::<usize>::new();
+  for seed in 0..PIXELS{
+   if !skin[seed]||visited[seed]{continue;}
+   queue.clear();queue.push(seed);visited[seed]=true;
+   let(mut min_x,mut max_x,mut min_y,mut max_y)=(FW,FH,0usize,0usize);
+   let mut count=0usize;let mut cursor=0usize;
+   while cursor<queue.len(){
+    let index=queue[cursor];cursor+=1;count+=1;
+    let x=index%FW;let y=index/FW;
+    min_x=min_x.min(x);max_x=max_x.max(x);min_y=min_y.min(y);max_y=max_y.max(y);
+    if x>0{let n=index-1;if skin[n]&&!visited[n]{visited[n]=true;queue.push(n);}}
+    if x+1<FW{let n=index+1;if skin[n]&&!visited[n]{visited[n]=true;queue.push(n);}}
+    if y>0{let n=index-FW;if skin[n]&&!visited[n]{visited[n]=true;queue.push(n);}}
+    if y+1<FH{let n=index+FW;if skin[n]&&!visited[n]{visited[n]=true;queue.push(n);}}
    }
+   let w=max_x-min_x+1;let h=max_y-min_y+1;
+   let area=count as f64/PIXELS as f64;let aspect=w as f64/h.max(1) as f64;
+   if area<0.002||area>0.16||!(0.48..=1.9).contains(&aspect){continue;}
+   let score=count;
+   if best.as_ref().is_none_or(|v|score>v.4){best=Some((min_x,max_x,min_y,max_y,score));}
+  }
+  if let Some((min_x,max_x,_,_,_))=best{
+   let x=(min_x+max_x) as f64/(2.0*FW as f64);
+   centres.push((frame_index as f64*0.5,x.clamp(0.0,1.0)));
   }
  }
  if centres.is_empty(){return Ok(None);}
