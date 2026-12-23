@@ -616,7 +616,8 @@ async fn doctor(State(state):State<AppState>)->Json<Value>{
  let whisper_cli=std::process::Command::new(std::env::var("WHISPER_CPP_BINARY").unwrap_or_else(|_|"whisper-cli".into())).arg("--help").output().is_ok_and(|o|o.status.success());
  let whisper_model=std::env::var("WHISPER_MODEL_PATH").or_else(|_|std::env::var("WHISPER_CPP_MODEL")).ok()
   .or_else(||config.string("ALIGNMENT_MODEL_PATH").map(str::to_owned))
-  .or_else(||config.string("WHISPER_MODEL").filter(|v|std::path::Path::new(v).is_file()).map(str::to_owned));
+  .or_else(||config.string("WHISPER_MODEL").filter(|v|std::path::Path::new(v).is_file()).map(str::to_owned))
+  .or_else(||["models/ggml-base.en.bin","models/ggml-base.bin","models/ggml-small.bin"].iter().find(|p|std::path::Path::new(p).is_file()).map(|p|(*p).to_owned()));
  let whisper_native=whisper_cli&&whisper_model.as_ref().is_some_and(|v|std::path::Path::new(v).is_file());
  let openai= config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty());
  add(if whisper_native||faster||openai{Some(true)}else{None},"Clipping long videos",
