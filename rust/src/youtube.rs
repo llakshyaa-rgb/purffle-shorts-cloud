@@ -342,32 +342,94 @@ pub async fn sync_retention(config:&crate::config::EngineConfig,history:&crate::
 
 
 pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>{
- let bearer=access_token(config).await?;let client=Client::new();let mut errors=Vec::new();
+ let updated_at=Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true);
+ let bearer=match access_token(config).await{
+  Ok(token)=>token,
+  Err(_)=>return Ok(json!({
+   "subscribers":null,"total_views":null,"video_count":null,
+   "longform_watch_hours_365d":null,"shorts_views_90d":null,
+   "updated_at":updated_at,
+   "errors":["subscriber_count_unavailable","analytics_metrics_unavailable"]
+  }))
+ };
+ let client=Client::new();
+ let mut errors=Vec::<String>::new();
+
+ // Python keeps subscriber lookup independent from the Analytics reports: a
+ // missing channel-statistics scope must not suppress otherwise available YPP data.
  let channel=client.get(format!("{API}/channels")).header(AUTHORIZATION,auth(&bearer))
-  .query(&[("part","statistics"),("mine","true")]).send().await?.error_for_status()?.json::<Value>().await?;
- let stats=channel["items"].as_array().and_then(|v|v.first()).map(|v|&v["statistics"]);
- let subscribers=stats.and_then(|v|v["subscriberCount"].as_str()).and_then(|v|v.parse::<i64>().ok());
- let total_views=stats.and_then(|v|v["viewCount"].as_str()).and_then(|v|v.parse::<i64>().ok());
- let video_count=stats.and_then(|v|v["videoCount"].as_str()).and_then(|v|v.parse::<i64>().ok());
+  .query(&[("part","statistics"),("mine","true")]).send().await;
+ let (subscribers,total_views,video_count)=match channel{
+  Ok(response) if response.status().is_success()=>{
+   match response.json::<Value>().await{
+    Ok(body)=>{
+     let stats=body["items"].as_array().and_then(|items|items.first()).map(|v|&v["statistics"]);
+     let number=|key:&str|stats.and_then(|v|v.get(key)).and_then(|v|{
+      v.as_i64().or_else(||v.as_str().and_then(|s|s.parse::<i64>().ok()))
+     });
+     (number("subscriberCount"),number("viewCount"),number("videoCount"))
+    },
+    Err(_)=>{errors.push("subscriber_count_unavailable".into());(None,None,None)}
+   }
+  },
+  _=>{errors.push("subscriber_count_unavailable".into());(None,None,None)}
+ };
+
+ // YouTube Analytics reports are delayed by two days. The inclusive windows
+ // are 365 and 90 days, matching analytics.sync_growth_metrics in Python.
  let end=Utc::now().date_naive()-chrono::Days::new(2);
- let start_365=end-chrono::Days::new(365);let start_90=end-chrono::Days::new(90);
- let start_365_text=start_365.to_string();let start_90_text=start_90.to_string();let end_text=end.to_string();
- let longform_response=client.get("https://youtubeanalytics.googleapis.com/v2/reports").header(AUTHORIZATION,auth(&bearer))
-  .query(&[("ids","channel==MINE"),("startDate",start_365_text.as_str()),("endDate",end_text.as_str()),("metrics","estimatedMinutesWatched"),("filters","videoType==VIDEO")]).send().await;
- let longform=match longform_response{
-  Ok(r)if r.status().is_success()=>r.json::<Value>().await.ok().and_then(|v|v["rows"].as_array().and_then(|a|a.first()).and_then(|r|r.get(0)).and_then(Value::as_f64)).map(|m|m/60.0),
-  Ok(r)=>{errors.push(format!("Long-form Analytics API HTTP {}",r.status()));None},
-  Err(e)=>{errors.push(format!("Long-form Analytics API: {e}"));None}
+ let start_365=end-chrono::Days::new(364);
+ let start_90=end-chrono::Days::new(89);
+ let start_365_text=start_365.to_string();
+ let start_90_text=start_90.to_string();
+ let end_text=end.to_string();
+
+ let long_response=client.get("https://youtubeanalytics.googleapis.com/v2/reports")
+  .header(AUTHORIZATION,auth(&bearer))
+  .query(&[
+   ("ids","channel==MINE"),("startDate",start_365_text.as_str()),("endDate",end_text.as_str()),
+   ("metrics","estimatedMinutesWatched"),("dimensions","creatorContentType"),
+   ("filters","creatorContentType==VIDEO"),("maxResults","10")
+  ]).send().await;
+ let longform=match long_response{
+  Ok(response) if response.status().is_success()=>{
+   match response.json::<Value>().await{
+    Ok(body)=>body["rows"].as_array().and_then(|rows|rows.first())
+     .and_then(|row|row.get(1).or_else(||row.get(0)))
+     .and_then(|v|v.as_f64().or_else(||v.as_i64().map(|n|n as f64))
+      .or_else(||v.as_str().and_then(|s|s.parse::<f64>().ok())))
+     .map(|minutes|(minutes/60.0*10.0).round()/10.0),
+    Err(_)=>{errors.push("analytics_metrics_unavailable".into());None}
+   }
+  },
+  _=>{errors.push("analytics_metrics_unavailable".into());None}
  };
- let shorts_response=client.get("https://youtubeanalytics.googleapis.com/v2/reports").header(AUTHORIZATION,auth(&bearer))
-  .query(&[("ids","channel==MINE"),("startDate",start_90_text.as_str()),("endDate",end_text.as_str()),("metrics","views"),("filters","videoType==SHORTS")]).send().await;
+
+ let shorts_response=client.get("https://youtubeanalytics.googleapis.com/v2/reports")
+  .header(AUTHORIZATION,auth(&bearer))
+  .query(&[
+   ("ids","channel==MINE"),("startDate",start_90_text.as_str()),("endDate",end_text.as_str()),
+   ("metrics","views"),("dimensions","creatorContentType"),
+   ("filters","creatorContentType==SHORTS"),("maxResults","10")
+  ]).send().await;
  let shorts=match shorts_response{
-  Ok(r)if r.status().is_success()=>r.json::<Value>().await.ok().and_then(|v|v["rows"].as_array().and_then(|a|a.first()).and_then(|r|r.get(0)).and_then(|v|v.as_i64().or_else(||v.as_f64().map(|n|n as i64)))),
-  Ok(r)=>{errors.push(format!("Shorts Analytics API HTTP {}",r.status()));None},
-  Err(e)=>{errors.push(format!("Shorts Analytics API: {e}"));None}
+  Ok(response) if response.status().is_success()=>{
+   match response.json::<Value>().await{
+    Ok(body)=>body["rows"].as_array().and_then(|rows|rows.first())
+     .and_then(|row|row.get(1).or_else(||row.get(0)))
+     .and_then(|v|v.as_i64().or_else(||v.as_f64().map(|n|n as i64))
+      .or_else(||v.as_str().and_then(|s|s.parse::<i64>().ok()))),
+    Err(_)=>{if !errors.iter().any(|e|e=="analytics_metrics_unavailable"){errors.push("analytics_metrics_unavailable".into());}None}
+   }
+  },
+  _=>{if !errors.iter().any(|e|e=="analytics_metrics_unavailable"){errors.push("analytics_metrics_unavailable".into());}None}
  };
- Ok(json!({"subscribers":subscribers,"total_views":total_views,"video_count":video_count,
-  "longform_watch_hours_365d":longform,"shorts_views_90d":shorts,"updated_at":Utc::now().to_rfc3339(),"errors":errors}))
+
+ Ok(json!({
+  "subscribers":subscribers,"total_views":total_views,"video_count":video_count,
+  "longform_watch_hours_365d":longform,"shorts_views_90d":shorts,
+  "updated_at":updated_at,"errors":errors
+ }))
 }
 
 pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{
