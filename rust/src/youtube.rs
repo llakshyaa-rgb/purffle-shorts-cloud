@@ -315,6 +315,11 @@ pub async fn sync_retention_detailed(config:&crate::config::EngineConfig,history
    Err(error)=>{errors.push(format!("Retention batch {} returned invalid JSON: {error}",batch_index+1));continue;}
   };
   let headers=report["columnHeaders"].as_array().cloned().unwrap_or_default().into_iter().map(|v|v["name"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
+  let required=["video","averageViewDuration","averageViewPercentage","estimatedMinutesWatched"];
+  if required.iter().any(|name|!headers.iter().any(|header|header==name)){
+   errors.push(format!("Retention batch {} response omitted required analytics columns",batch_index+1));
+   continue;
+  }
   for row in report["rows"].as_array().into_iter().flatten(){
    let values=row.as_array().cloned().unwrap_or_default();
    let get=|key:&str|headers.iter().position(|h|h==key).and_then(|i|values.get(i));
