@@ -1236,7 +1236,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][(shot.index+shot.part)%6].to_owned();
        }
        let effect=effect_plan.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
-       scenes.push(RenderScene{path:asset_path,duration:(shot.end-shot.start).max(0.1),is_image,effect,camera});
+       scenes.push(RenderScene{path:asset_path,duration:(shot.end-shot.start).max(0.1),is_image,effect,camera,join_previous:shot_index>0&&shots.get(shot_index-1).is_some_and(|previous|previous.index==shot.index)});
       }
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
@@ -2353,7 +2353,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     let mut camera=shot_plan.get(shot.index).and_then(|v|v.get("camera")).and_then(Value::as_str).unwrap_or("push_in").to_owned();
     if script.style.eq_ignore_ascii_case("fantasy")||shot.part>0{camera=["push_in","pan_left","pull_out","pan_right","tilt_up","tilt_down"][(shot.index+shot.part)%6].to_owned();}
     let effect=translation_effects.get(shot_index).map(|v|v.id.clone()).unwrap_or_default();
-    scenes.push(RenderScene{path,duration:(shot.end-shot.start).max(0.1),is_image:asset["is_image"].as_bool().unwrap_or(false),effect,camera});
+    scenes.push(RenderScene{path,duration:(shot.end-shot.start).max(0.1),is_image:asset["is_image"].as_bool().unwrap_or(false),effect,camera,join_previous:shot_index>0&&translation_shots.get(shot_index-1).is_some_and(|previous|previous.index==shot.index)});
    }
   }}
   let out=folder.join("video.mp4");
