@@ -93,7 +93,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
    wx=w as f64*0.68,wy=h as f64*0.28,ww=w as f64*0.14,wh=h as f64*0.20,wxm=w as f64*0.75,wyb=h as f64*0.48,wym=h as f64*0.38,wxb=w as f64*0.82,
    bx=w as f64*0.16,by=h as f64*0.61,br=w as f64*0.68,bedr=w as f64*0.82,bedb=h as f64*0.75,bedl=w as f64*0.23,legl=w as f64*0.21,legb=h as f64*0.82,legr=w as f64*0.79,accent=accent,secondary=secondary)
  }else{String::new()};
- let room_figure=if !matches!(kind,"character"|"diagram")&&scene_words.iter().any(|word|["boy","girl","person","someone","figure","standing"].contains(&word.as_str())){
+ let room_figure=if !room_context.is_empty()&&!matches!(kind,"character"|"diagram")&&scene_words.iter().any(|word|["boy","girl","person","someone","figure","standing"].contains(&word.as_str())){
   format!(r#"<g fill="{secondary}" fill-opacity=".25" stroke="{accent}" stroke-width="7"><circle cx="{cx:.1}" cy="{head:.1}" r="{headr:.1}"/><path d="M {cx:.1} {neck:.1} L {cx:.1} {body:.1} M {cx:.1} {arm:.1} L {left:.1} {hand:.1} M {cx:.1} {arm:.1} L {right:.1} {hand:.1} M {cx:.1} {body:.1} L {left:.1} {feet:.1} M {cx:.1} {body:.1} L {right:.1} {feet:.1}"/></g>"#,
    cx=w as f64*0.72,head=h as f64*0.50,headr=w.min(h) as f64*0.035,neck=h as f64*0.55,body=h as f64*0.68,arm=h as f64*0.60,left=w as f64*0.67,right=w as f64*0.77,hand=h as f64*0.64,feet=h as f64*0.77,secondary=secondary,accent=accent)
  }else{String::new()};
