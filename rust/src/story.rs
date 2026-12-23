@@ -195,7 +195,7 @@ impl ScriptDocument {
     }
     /// Apply the core Python normalize() contract without rejecting merely imperfect editorial output.
     pub fn normalize(&mut self,subject:&str,style:&str,language:&str,target_seconds:u32)->Result<()>{
-        if self.topic.trim().is_empty(){self.topic=subject.trim().to_owned();}
+        self.topic=if self.topic.trim().is_empty(){subject.trim().to_owned()}else{self.topic.trim().to_owned()};
         // An explicit requested format is authoritative. In auto mode, retain the
         // model-selected style from the prompt, but reject unknown labels.
         if style.eq_ignore_ascii_case("auto"){
@@ -231,6 +231,14 @@ impl ScriptDocument {
         }else{cast.clear();}
         self.cast=cast;
         if let Some(score)=self.score.as_mut(){*score=(*score).min(100);}
+        self.review.truncate(8);
+        let rubric_keys=["hook","curiosity","pacing","specificity","payoff","accuracy"];
+        self.rubric.retain(|key,value|{
+            rubric_keys.contains(&key.as_str())&&match value{
+                Value::Number(n)=>n.as_i64().is_some()||n.as_f64().is_some_and(f64::is_finite),
+                _=>false
+            }
+        });
         let mut clean=Vec::new();
         for mut scene in self.scenes.drain(..){
             scene.narration=clean_narration_text(&scene.narration);
