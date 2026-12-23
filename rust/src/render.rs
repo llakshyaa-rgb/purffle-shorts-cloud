@@ -284,6 +284,10 @@ pub async fn build_clip_overlay_assets(
  let alignment=std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into());
  let y=match alignment.as_str(){"top"=>height as i32/4,"bottom"=>height as i32*4/5,_=>height as i32*3/5};
  let outline=if clip_style=="manga"{6}else{4};
+ let style=request.caption_style.to_ascii_lowercase();
+ let (primary,secondary,outline_colour,back_colour,bold,border_style,outline,shadow)=caption_ass_preset(&style);
+ let font=if request.caption_font.trim().is_empty(){if style=="manga"{"DejaVu Sans"}else{"Arial"}}else{request.caption_font.as_str()};
+ let font_size=if request.caption_fontsize==0{(request.height as f64*0.035).round().clamp(24.0,144.0) as u32}else{request.caption_fontsize.clamp(18,160)};
  let mut ass=format!(r#"[Script Info]
 ScriptType: v4.00+
 WrapStyle: 2
@@ -293,56 +297,11 @@ PlayResY: {height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},{font_size},&H00FFFFFF,&H0000FFFF,&H80000000,&H64000000,-1,0,0,0,100,100,0,0,1,{outline},1,5,48,48,80,1
-Style: Hook,Arial,54,&H00FFFFFF,&H0000FFFF,&H90000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,8,50,50,50,1
+Style: Default,{font},{font_size},{primary},{secondary},{outline_colour},{back_colour},{bold},0,0,0,100,100,0,0,{border_style},{outline},{shadow},5,48,48,80,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"#);
- let mut events=ass_caption_events(words,max_words,uppercase,width,y);
- let hook_duration=(total*0.4).min(2.8);
- if hook_enabled&&!hook_text.trim().is_empty()&&hook_duration>0.05{
-  events.push_str(&format!("Dialogue: 1,0:00:00.00,{},Hook,,0,0,0,,{{\\an8\\pos({},{})\\fad(120,120)}}{}\n",
-   ass_time(hook_duration),width/2,(height as f64*0.105) as u32,ass_escape(hook_text.trim())));
- }
- let cta_duration=(total*0.16).min(1.6);
- let cta_start=(total-cta_duration).max(0.0);
- if !cta_text.trim().is_empty()&&cta_duration>0.05{
-  events.push_str(&format!("Dialogue: 1,{},{},Hook,,0,0,0,,{{\\an8\\pos({},{})\\fad(120,120)}}{}\n",
-   ass_time(cta_start),ass_time(total),width/2,(height as f64*0.15) as u32,ass_escape(cta_text.trim())));
- }
- ass.push_str(&events);
- tokio::fs::write(&ass_path,ass).await?;
- Ok(ClipOverlayAssets{captions:None,captions_ass:Some((ass_path,asset_dir)),overlays:Vec::new()})
-}
-
-
-fn ass_clock(seconds:f64)->String{
- let cs=(seconds.max(0.0)*100.0).round() as u64;
- format!("{}:{:02}:{:02}.{:02}",cs/360000,(cs/6000)%60,(cs/100)%60,cs%100)
-}
-fn ass_text(value:&str)->String{
- value.replace('\\',r"\\").replace('{',r"\{").replace('}',r"\}").replace('\n',r"\N")
-}
-fn timeline_caption_ass(request:&RenderRequest,total:f64)->String{
- let mut ass=format!(r#"[Script Info]
-ScriptType: v4.00+
-WrapStyle: 2
-ScaledBorderAndShadow: yes
-PlayResX: {}
-PlayResY: {}
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{}, {},&H00FFFFFF,&H0000FFFF,&H80000000,&H64000000,-1,0,0,0,100,100,0,0,1,{},1,{},48,48,80,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"#,request.width,request.height,
-  if request.caption_font.trim().is_empty(){"Arial"}else{request.caption_font.as_str()},
-  request.caption_fontsize.max(18),
-  if request.caption_style=="manga"{6}else{4},
-  if request.caption_style=="manga"{5}else{2});
+"#,width=request.width,height=request.height);
  let max_words=request.caption_max_words.clamp(1,12);
  let mut groups=Vec::<Vec<&crate::timing::Word>>::new();
  let mut current=Vec::new();
