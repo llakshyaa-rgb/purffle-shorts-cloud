@@ -2015,7 +2015,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
 from pathlib import Path
 from PIL import Image,ImageFilter,ImageStat
 video,dest,work,total,ffmpeg=sys.argv[1],sys.argv[2],sys.argv[3],float(sys.argv[4]),sys.argv[5]
-start=min(0.35,total/4); end=max(start+0.4,min(3.0,total-0.1)); n=12; rate=n/max(0.01,end-start)
+start=min(0.35,total/4); until=min(3.0,total*0.4); end=max(start+0.4,min(until,total-0.1)); n=12; rate=n/max(0.01,end-start)
 cand=Path(work); cand.mkdir(parents=True,exist_ok=True)
 subprocess.run([ffmpeg,"-hide_banner","-loglevel","error","-y","-ss",f"{start:.3f}","-t",f"{end-start:.3f}","-i",video,"-vf",f"fps={rate:.4f},scale=270:-2",str(cand/"c%02d.png")],check=True,timeout=90)
 best_t=min(1.2,total/3); best_q=-1.0
