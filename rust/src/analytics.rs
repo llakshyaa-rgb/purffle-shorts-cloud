@@ -17,9 +17,10 @@ pub fn score(row:&Value)->f64{
  log_views(row)+engagement(row)+retention.map(|v|(v.clamp(0.0,110.0)-50.0)/100.0).unwrap_or(0.0)
 }
 fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
- row.get("uploaded_at").or_else(||row.get("created_at")).and_then(Value::as_str)
-  .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
-  .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
+ row.get("parent_id").is_none_or(Value::is_null)
+  &&row.get("publish_at").or_else(||row.get("uploaded_at")).and_then(Value::as_str)
+   .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
+   .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
 }
 /// Prompt guidance from the ten most recently uploaded mature videos, matching Python analytics.insights.
 pub fn prompt_insights(rows:&[&Value],limit:usize)->String{
