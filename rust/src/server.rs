@@ -1373,10 +1373,14 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       if scenes.is_empty()&&!full_background{jobs.fail(id,"No scene visuals were generated; configure Cloudflare image credentials or add a visual source.".into());return;}
       let resolution=body.get("resolution").and_then(Value::as_str).or_else(||config.string("RESOLUTION")).unwrap_or("1080x1920");
       let (default_w,default_h)=crate::config::parse_resolution(resolution);
-      let (w,h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
+      let (mut w,mut h)=match body.get("aspect").and_then(Value::as_str).unwrap_or("9:16"){
        "16:9"=>(1920,1080),"1:1"=>(1080,1080),"4:5"=>(1080,1350),"2:3"=>(1080,1620),
        "3:2"=>(1620,1080),"3:4"=>(1080,1440),"21:9"=>(1920,823),_=>(default_w,default_h)
       };
+      // Separate per-video 4K export selection; scale only after aspect and format resolution.
+      if body.get("resolution_quality").and_then(Value::as_str).is_some_and(|v|v.eq_ignore_ascii_case("4k")){
+       w=w.saturating_mul(2);h=h.saturating_mul(2);
+      }
       let output_root=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos"));
       let out_dir=output_root.join(id.to_string());
       let _=tokio::fs::create_dir_all(&out_dir).await;
