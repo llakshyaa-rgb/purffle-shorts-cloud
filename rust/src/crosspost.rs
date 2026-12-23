@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use tokio::fs;
 
 const API:&str="https://api.upload-post.com/api";
+fn posted_at()->String{chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true)}
 fn cap(platform:&str)->usize{match platform{"x"=>280,"bluesky"=>300,"threads"=>500,"pinterest"=>500,_=>2200}}
 fn caption(row:&Value,platform:&str)->String{
  let title_raw=row["title"].as_str().unwrap_or("Purffle video");
@@ -32,21 +33,21 @@ pub async fn publish(config:&crate::config::EngineConfig,row:&Value,token:&Cance
  let relay=requested.iter().filter(|p|!(*p=="instagram"&&direct_instagram)).cloned().collect::<Vec<_>>();
  if direct_instagram{
   let path=row["video_path"].as_str().unwrap_or("");
-  let result=if path.is_empty()||!Path::new(path).is_file(){json!({"status":"failed","error":"Video file is missing."})}
-   else{publish_instagram(config,row,path,ig_user,ig_token,token).await.unwrap_or_else(|e|json!({"status":"failed","error":format!("{e:#}")}))};
+  let result=if path.is_empty()||!Path::new(path).is_file(){json!({"status":"failed","error":"Video file is missing.","at":posted_at()})}
+   else{publish_instagram(config,row,path,ig_user,ig_token,token).await.unwrap_or_else(|e|json!({"status":"failed","error":format!("{e:#}"),"at":posted_at()}))};
   results.insert("instagram".into(),result);
  }
  if !relay.is_empty(){
   let key=config.string("UPLOAD_POST_API_KEY").unwrap_or("").trim();
   let user=config.string("UPLOAD_POST_USER").unwrap_or("").trim();
   if key.is_empty()||user.is_empty(){
-   for p in relay{results.insert(p,json!({"status":"skipped","error":"Set UPLOAD_POST_API_KEY and UPLOAD_POST_USER to enable this network. Instagram can also publish directly with its Meta API credentials."}));}
+   for p in relay{results.insert(p,json!({"status":"skipped","error":"Set UPLOAD_POST_API_KEY and UPLOAD_POST_USER to enable this network. Instagram can also publish directly with its Meta API credentials.","at":posted_at()}));}
   }else{
    let path=row["video_path"].as_str().unwrap_or("");
    let published=if path.is_empty()||!Path::new(path).is_file(){Err(anyhow::anyhow!("Video file is missing."))}
     else{publish_relay(config,row,path,&relay,key,user,token).await};
    match published{Ok(v)=>if let Some(map)=v.as_object(){for(k,value)in map{results.insert(k.clone(),value.clone());}},
-    Err(e)=>for p in relay{results.insert(p,json!({"status":"failed","error":format!("{e:#}")}));}}
+    Err(e)=>for p in relay{results.insert(p,json!({"status":"failed","error":format!("{e:#}"),"at":posted_at()}));}}
   }
  }
  Value::Object(results)
@@ -81,7 +82,7 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
   }
  }
  if !finished {
-  return Ok(json!({"status":"submitted","id":id,"error":"Instagram is still processing this Reel; it has not been published yet."}));
+  return Ok(json!({"status":"submitted","id":id,"error":"Instagram is still processing this Reel; it has not been published yet.","at":posted_at()}));
  }
  let response=tokio::select!{_ = cancel.cancelled()=>anyhow::bail!("Publishing cancelled"),result=client.post(format!("{api}/{user}/media_publish")).query(&[("creation_id",id)])
   .header(AUTHORIZATION,format!("OAuth {access_token}")).send()=>result?};
@@ -93,7 +94,7 @@ async fn publish_instagram(config:&crate::config::EngineConfig,row:&Value,path:&
    Err(_)=>String::new()
   }
  };
- Ok(json!({"status":"posted","id":media_id,"url":permalink}))
+ Ok(json!({"status":"posted","id":media_id,"url":permalink,"at":posted_at()}))
 }
 async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,platforms:&[String],key:&str,user:&str,cancel:&CancellationToken)->Result<Value>{
  anyhow::ensure!(!cancel.is_cancelled(),"Publishing cancelled");
@@ -128,7 +129,7 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
  }
  let parsed:Value=serde_json::from_str(&body).context("Upload-Post returned invalid JSON")?;
  if status.as_u16()==202||parsed.get("job_id").is_some(){
-  return Ok(Value::Object(platforms.iter().map(|p|(p.clone(),json!({"status":"scheduled","id":parsed["job_id"]}))).collect()));
+  return Ok(Value::Object(platforms.iter().map(|p|(p.clone(),json!({"status":"scheduled","id":parsed["job_id"],"at":posted_at()}))).collect()));
  }
  if let Some(results)=parsed.get("results").and_then(Value::as_object){return Ok(normalize(results,platforms));}
  let request_id=parsed["request_id"].as_str().unwrap_or("");
@@ -150,7 +151,7 @@ async fn publish_relay(config:&crate::config::EngineConfig,row:&Value,path:&str,
    return Ok(normalized);
   }
  }
- Ok(Value::Object(platforms.iter().map(|p|(p.clone(),json!({"status":"submitted","id":request_id,"note":"Upload-Post is still processing this network."}))).collect()))
+ Ok(Value::Object(platforms.iter().map(|p|(p.clone(),json!({"status":"submitted","id":request_id,"note":"Upload-Post is still processing this network.","at":posted_at()}))).collect()))
 }
 fn normalize(results:&serde_json::Map<String,Value>,platforms:&[String])->Value{
  Value::Object(platforms.iter().map(|p|{
@@ -164,6 +165,6 @@ fn normalize(results:&serde_json::Map<String,Value>,platforms:&[String])->Value{
     else if skipped{Some("This network is not connected in Upload-Post.".into())}else{None});
   let id=v["post_id"].as_str().or(v["publish_id"].as_str()).or(v["container_id"].as_str())
    .or(v["job_id"].as_str()).or(v["id"].as_str());
-  (p.clone(),json!({"status":status,"url":v["url"],"id":id,"error":error}))
+  (p.clone(),json!({"status":status,"url":v["url"],"id":id,"error":error,"at":posted_at()}))
  }).collect())
 }
