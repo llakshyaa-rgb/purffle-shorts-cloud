@@ -546,6 +546,9 @@ pre.code { margin: 0; background: var(--well); border: 1px solid var(--rule); bo
 .create-auto-row b{display:block;font-size:14px}
 .create-auto-row .hint{margin:3px 0 0}
 .create-auto-row .btn{flex-shrink:0}
+.create-auto-row .auto-privacy{margin:0;min-width:112px;flex-shrink:0}
+.create-auto-row .auto-privacy span{display:block;font-size:11px;color:var(--ink-3);margin-bottom:4px}
+.create-auto-row .auto-privacy select{min-width:112px;padding:7px 26px 7px 9px}
 .queue-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
 .queue-tools .hint{margin:0}
 .job-history-list{display:flex;flex-direction:column;gap:8px;max-height:68vh;overflow:auto;padding:2px}
