@@ -82,6 +82,25 @@ fn default_encoder()->String{"libx264".into()} fn default_preset()->String{"very
 fn default_width()->u32{1080} fn default_height()->u32{1920} fn default_fps()->u32{30} fn default_crf()->u32{21} fn default_voice_volume()->f32{1.0} fn default_loudness_lufs()->f32{-14.0} fn default_voice_enhance()->bool{true} fn default_transition()->String{"random".into()} fn default_transition_seconds()->f64{0.35} fn default_ken_burns()->bool{true} fn default_caption_words()->usize{4} fn default_caption_uppercase()->bool{true} fn default_caption_emphasis()->bool{true}
 #[derive(Clone,Debug,Serialize)]
 pub struct RenderResult {pub output_path:String,pub duration:f64,pub bytes:u64,pub background_path:Option<String>}
+
+/// Group consecutive split shots from one narration scene so they hard-cut internally.
+fn render_groups(scenes:&[RenderScene])->Vec<Vec<usize>>{
+ let mut groups=Vec::<Vec<usize>>::new();
+ for i in 0..scenes.len(){
+  if i>0&&scenes[i].join_previous{groups.last_mut().expect("first scene creates a group").push(i);}
+  else{groups.push(vec![i]);}
+ }
+ groups
+}
+
+/// Add the half-transition handles required at each scene boundary. Crossfades then
+/// consume exactly the added duration, keeping the rendered picture aligned to narration.
+fn pad_transition_groups(lengths:&mut [f64],transition:f64){
+ if lengths.len()<2||transition<=0.0{return;}
+ for i in 0..lengths.len(){
+  lengths[i]+=if i==0||i+1==lengths.len(){transition/2.0}else{transition};
+ }
+}
 fn esc_filter(s:&str)->String{s.replace('\\',"\\\\").replace(':',"\\:").replace(',',"\\,").replace('[',"\\[").replace(']',"\\]").replace('\'',"\\'").replace('%',"\\%").replace('\n',"\\n")}
 /// Pillow assets are full-timeline inputs, so their alpha fades must use the
 /// overlay's absolute timeline rather than a clip-local offset.
@@ -446,11 +465,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  // Preserve narration timing: shots split from one spoken scene hard-cut together;
  // only scene boundaries crossfade. Add half a transition handle at each boundary
  // so the final video duration remains aligned with the voice track.
- let mut groups=Vec::<Vec<usize>>::new();
- for i in 0..request.scenes.len(){
-  if i>0&&request.scenes[i].join_previous{groups.last_mut().expect("first scene creates a group").push(i);}
-  else{groups.push(vec![i]);}
- }
+ let groups=render_groups(&request.scenes);
  let mut labels=Vec::<String>::new();let mut group_lengths=Vec::<f64>::new();
  for (gi,group) in groups.iter().enumerate(){
   let raw=group.iter().map(|i|request.scenes[*i].duration).sum::<f64>();
@@ -465,9 +480,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  }
  let can_transition=t>0.0&&labels.len()>1&&(tr_allowed.contains(&transition.as_str())||transition=="random");
  if can_transition{
-  for i in 0..group_lengths.len(){
-   group_lengths[i]+=if i==0||i+1==group_lengths.len(){t/2.0}else{t};
-  }
+  pad_transition_groups(&mut group_lengths,t);
   let mut elapsed=group_lengths[0];
   for i in 1..labels.len(){
    let label=format!("xfgroup{i}");
@@ -707,6 +720,28 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  let _=tokio::fs::remove_dir_all(&audio_work).await;
  let bytes=tokio::fs::metadata(&output).await?.len();
  Ok(RenderResult{output_path:output.display().to_string(),duration:total,bytes,background_path:background.as_ref().map(|p|p.display().to_string())})
+}
+
+#[cfg(test)]
+mod transition_parity_tests{
+ use super::*;
+ fn scene(join_previous:bool)->RenderScene{RenderScene{path:"unused".into(),duration:3.0,is_image:true,effect:String::new(),camera:"static".into(),join_previous}}
+ #[test]fn split_shots_from_same_scene_are_grouped_for_hard_cuts(){
+  let groups=render_groups(&[scene(false),scene(true),scene(false),scene(true),scene(true)]);
+  assert_eq!(groups,vec![vec![0,1],vec![2,3,4]]);
+ }
+ #[test]fn transition_handles_preserve_total_picture_duration(){
+  let mut lengths=vec![3.0,4.0,5.0];
+  pad_transition_groups(&mut lengths,0.4);
+  assert_eq!(lengths,vec![3.2,4.4,5.2]);
+  let crossfade_time=0.4*2.0;
+  let rendered=lengths.iter().sum::<f64>()-crossfade_time;
+  assert!((rendered-12.0).abs()<1e-9);
+ }
+ #[test]fn no_handles_are_added_for_single_group_or_hard_cuts(){
+  let mut one=vec![3.0];pad_transition_groups(&mut one,0.4);assert_eq!(one,vec![3.0]);
+  let mut cuts=vec![3.0,4.0];pad_transition_groups(&mut cuts,0.0);assert_eq!(cuts,vec![3.0,4.0]);
+ }
 }
 
 #[cfg(test)]
