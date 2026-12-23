@@ -30,7 +30,12 @@ fn echo_root(word:&str)->String{
  else{word.to_owned()}
 }
 fn sentence_parts(value:&str)->Vec<&str>{
- value.split(|c|matches!(c,'.'|'!'|'?')).map(str::trim).filter(|v|!v.is_empty()).collect()
+ value.split(|c|matches!(c,'.'|'!'|'?'|'。'|'！'|'？')).map(str::trim).filter(|v|!v.is_empty()).collect()
+}
+fn spoken_count(value:&str,language:&str)->usize{
+ let language=language.split('-').next().unwrap_or("en");
+ if language=="zh"||language=="ja"{(value.chars().filter(|c|!c.is_whitespace()).count() as f64/2.2).round() as usize}
+ else{value.split_whitespace().count()}
 }
 fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
  let mut out=Vec::new();let lang=script.language.split('-').next().unwrap_or("en");let english=lang=="en";
@@ -133,14 +138,14 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
  let language=script.language.split('-').next().unwrap_or("en");
  let first=&script.scenes[0].narration;
  let opening_sentence=sentence_parts(first).first().copied().unwrap_or(first.as_str());
- let hook_words=opening_sentence.split_whitespace().count();
+ let hook_words=spoken_count(opening_sentence,&script.language);
  if !matches!(script.style.as_str(),"chat"|"dialogue"|"fantasy")&&hook_words>16{
   out.push(format!("The opening scene has {hook_words} words; consider tightening the first spoken sentence."));
  }
  if language=="en"&&["hi","hey","hello","welcome","what's up","whats up","in this video","today we're","today we are","today i'm","today i am","let's talk","lets talk"].iter().any(|v|first.trim().to_lowercase().starts_with(v)){
   out.push("The hook opens with a greeting or generic intro; consider starting closer to the subject.".into());
  }
- let total=script.narration_text().split_whitespace().count();
+ let total=spoken_count(&script.narration_text(),&script.language);
  let expected=(target_seconds.max(1) as f64*3.8).round() as usize;
  let scene_cap=match script.style.as_str(){"longform"=>90,"fantasy"=>60,"chat"=>20,_=>16};
  let ideal=match script.style.as_str(){"longform"=>(target_seconds as f64/8.0).round() as usize,"chat"=>(target_seconds as f64/2.8).round() as usize,_=>(target_seconds as f64/3.5).round() as usize}.clamp(3,scene_cap);
@@ -235,6 +240,11 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
   let checks=lint(&script,40);
   assert!(checks.iter().any(|v|v.contains("word-echo")));
   assert!(checks.iter().any(|v|v.contains("word sentence")));
+ }
+ #[test]fn cjk_script_lint_uses_python_character_word_heuristic(){
+  let mut script=ScriptDocument::default();script.language="ja".into();script.style="facts".into();
+  script.scenes=vec![crate::story::Scene{narration:"こんにちは世界。今日は天気がいいです。".into(),search_query:"天気 今日は".into(),visual_prompt:"晴れた日の街並みを歩く人々の風景".into(),..Default::default()}];
+  assert_eq!(spoken_count(&script.scenes[0].narration,"ja"),14);
  }
  #[test]fn partial_rubric_defaults_missing_dimensions_to_average(){
   assert_eq!(rubric_score(&json!({"hook":10.0})),Some(65));
