@@ -72,7 +72,7 @@ fn spoken_count(value:&str,language:&str)->usize{
 fn python_parity_checks(script:&ScriptDocument)->Vec<String>{
  let mut out=Vec::new();let lang=script.language.split('-').next().unwrap_or("en");let english=lang=="en";
  if script.scenes.len()>1{
-  let normalized=script.scenes.iter().map(|sc|sc.search_query.to_ascii_lowercase().chars().map(|c|if c.is_ascii_alphanumeric()||c==' ' {c}else{' '}).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>();
+  let normalized=script.scenes.iter().map(|sc|sc.search_query.to_ascii_lowercase().chars().filter(|c|c.is_ascii_alphanumeric()||*c==' ').collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>();
   let mut seen=std::collections::HashMap::<String,usize>::new();
   for (i,q) in normalized.iter().enumerate(){
    if q.is_empty(){out.push(format!("Scene {} has no usable visual search query; provide a concrete subject that can be found or illustrated.",i+1));break;}
@@ -257,6 +257,10 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn query_normalization_removes_punctuation_without_inserting_spaces(){
+  let normalize=|value:&str|value.to_ascii_lowercase().chars().filter(|c|c.is_ascii_alphanumeric()||*c==' ').collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+  assert_eq!(normalize("new-york"),"newyork");assert_eq!(normalize("new york"),"new york");
+ }
  #[test]fn factual_number_lint_accepts_number_words(){
   assert!(contains_python_number("There are three reasons."));
   assert!(contains_python_number("It happened twice."));
