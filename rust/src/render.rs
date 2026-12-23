@@ -235,7 +235,7 @@ fn ass_time(seconds:f64)->String{
 fn ass_escape(input:&str)->String{
  input.replace('\\',r"\\").replace('{',r"\{").replace('}',r"\}").replace('\n',r"\N")
 }
-fn ass_caption_events(words:&[crate::clipper_parity::TimedWord],max_words:usize,uppercase:bool)->String{
+fn ass_caption_events(words:&[crate::clipper_parity::TimedWord],max_words:usize,uppercase:bool,width:u32,y:i32)->String{
  let mut groups=Vec::<Vec<&crate::clipper_parity::TimedWord>>::new();
  let mut current=Vec::new();
  for word in words.iter().filter(|w|w.end>w.start&&!w.text.trim().is_empty()){
@@ -299,7 +299,7 @@ Style: Hook,Arial,54,&H00FFFFFF,&H0000FFFF,&H90000000,&H64000000,-1,0,0,0,100,10
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 "#);
- let mut events=ass_caption_events(words,max_words,uppercase);
+ let mut events=ass_caption_events(words,max_words,uppercase,width,y);
  let hook_duration=(total*0.4).min(2.8);
  if hook_enabled&&!hook_text.trim().is_empty()&&hook_duration>0.05{
   events.push_str(&format!("Dialogue: 1,0:00:00.00,{},Hook,,0,0,0,,{{\\an8\\pos({},{})\\fad(120,120)}}{}\n",
@@ -777,7 +777,7 @@ mod native_clip_ass_tests{
    crate::clipper_parity::TimedWord{start:0.1,end:0.4,text:"Hello".into()},
    crate::clipper_parity::TimedWord{start:0.42,end:0.8,text:"{world}".into()},
   ];
-  let events=ass_caption_events(&words,4,true);
+  let events=ass_caption_events(&words,4,true,1080,1160);
   assert!(events.contains(r"{\\kf30}HELLO"));
   assert!(events.contains(r"\\{WORLD\\}"));
   assert!(events.contains("0:00:00.10"));
