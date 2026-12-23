@@ -1035,17 +1035,17 @@ async fn fetch_article_prompt(url:&str)->anyhow::Result<String>{
   if let Some(size)=response.content_length(){anyhow::ensure!(size<=1024*1024,"Reddit post feed exceeds the 1 MB limit");}
   let xml=response.text().await?;
   anyhow::ensure!(xml.len()<=1024*1024,"Reddit post feed exceeds the 1 MB limit");
-  let entry=regex::Regex::new(r"(?is)<(?:[\\w.-]+:)?entry\\b[^>]*>(.*?)</(?:[\\w.-]+:)?entry\\s*>")?.captures(&xml).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())).ok_or_else(||anyhow::anyhow!("Reddit returned no post entry"))?;
+  let entry=regex::Regex::new(r"(?is)<(?:[\w.-]+:)?entry\b[^>]*>(.*?)</(?:[\w.-]+:)?entry\s*>")?.captures(&xml).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())).ok_or_else(||anyhow::anyhow!("Reddit returned no post entry"))?;
   let field=|name:&str|->String{
-   regex::Regex::new(&format!(r"(?is)<(?:[\\w.-]+:)?{name}\\b[^>]*>(.*?)</(?:[\\w.-]+:)?{name}\\s*>")).ok()
+   regex::Regex::new(&format!(r"(?is)<(?:[\w.-]+:)?{name}\b[^>]*>(.*?)</(?:[\w.-]+:)?{name}\s*>")).ok()
     .and_then(|r|r.captures(&entry).and_then(|c|c.get(1).map(|m|m.as_str().to_owned())))
     .map(|v|clean(&v)).unwrap_or_default()
   };
   let title=field("title");
   let mut body=field("content");
-  if let Ok(author)=regex::Regex::new(r"(?is)\\s*submitted by\\s+/u/\\S+.*$"){body=author.replace(&body,"").trim().to_owned();}
+  if let Ok(author)=regex::Regex::new(r"(?is)\s*submitted by\s+/u/\S+.*$"){body=author.replace(&body,"").trim().to_owned();}
   anyhow::ensure!(!title.is_empty(),"Could not read the Reddit post title");
-  return Ok(format!("Create a video in the Reddit story format based on this post. Preserve its details and do not invent claims.\\nSource URL: {url}\\n\\n{title}\\n\\n{body}").chars().take(7000).collect());
+  return Ok(format!("Create a video in the Reddit story format based on this post. Preserve its details and do not invent claims.\nSource URL: {url}\n\n{title}\n\n{body}").chars().take(7000).collect());
  }
  let response=client.get(parsed).header("Accept","text/html,application/xhtml+xml").send().await?.error_for_status()?;
  if let Some(size)=response.content_length(){anyhow::ensure!(size<=5*1024*1024,"article page exceeds the 5 MB extraction limit");}
