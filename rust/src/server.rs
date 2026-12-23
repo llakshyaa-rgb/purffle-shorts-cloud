@@ -2595,7 +2595,8 @@ async fn tts_status(State(state):State<AppState>)->Json<Value>{
    engines.insert(name.into(),json!({"installed":endpoint.is_some()||native_ready,"native_onnx":native_ready,"module":if native_ready{"native-rust-onnx"}else{"local-http-inference"},
     "endpoint_config":key,"install_command":Value::Null,"note":"Kokoro supports native ONNX model/voice packs or a local HTTP endpoint; Coqui uses a local HTTP endpoint or the compatibility Python worker."}));
   }
-  let model=config.string("TTS_MODEL").unwrap_or(if engine=="coqui"{"tts_models/en/ljspeech/vits"}else{""});
+  let model=if engine=="kokoro"{config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty()).unwrap_or("model_quantized.onnx")}
+   else{config.string("TTS_MODEL").unwrap_or(if engine=="coqui"{"tts_models/en/ljspeech/vits"}else{""})};
   let model_cache=config.cache_dir.join("models");
   let legacy_cache=model_cache.join(if engine=="kokoro"{"huggingface"}else{"coqui"});
   let native_kokoro_model=config.string("KOKORO_MODEL_PATH").filter(|v|!v.trim().is_empty()).map(PathBuf::from).unwrap_or_else(||model_cache.join("kokoro/model_quantized.onnx"));
