@@ -502,3 +502,5 @@ These are implementation-level parity improvements. They do not establish that e
 - Auto Creator `run --count` now counts successful videos, not attempted jobs, matching Python `Studio.autopilot`. Failed batches no longer consume the requested success count; three consecutive empty batches stop the loop with a diagnostic, and `--once` still stops after one batch. Added pure regression tests for all three stop conditions.
 - Completed the missing `run` CLI render overrides: Ken Burns disable, progress-bar disable, hook disable, watermark, music/voice/SFX volumes and CRF now reach the `make_next` request, matching the shared Python CLI generation options.
 - Source tests added only; neither Rust formatting, compilation nor tests have been run in this environment.
+
+- Article and Reddit source text now passes through a shared entity-decoding/HTML-fragment cleaner before prompt construction, so Atom `content type=html` bodies no longer retain escaped markup. Added a regression test for entity decoding and tag removal.
