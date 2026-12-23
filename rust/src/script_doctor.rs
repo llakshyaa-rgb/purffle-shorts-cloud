@@ -224,7 +224,7 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
  }
  #[test]fn parity_lint_detects_morphology_echo_and_long_sentences(){
   let mut script=ScriptDocument::default();script.style="facts".into();script.language="en".into();script.title="A bustling city".into();
-  script.scenes=vec![crate::story::Scene{narration:"The bustling city bustles through the night while people keep walking along the streets and looking at every bright sign.".into(),search_query:"bustling city streets".into(),visual_prompt:"A bustling city street filled with people walking under bright neon signs at night".into(),..Default::default()}];
+  script.scenes=vec![crate::story::Scene{narration:"The bustling city bustles through the night while people keep walking along the streets and looking at every bright sign, creating a restless rhythm that continues until dawn.".into(),search_query:"bustling city streets".into(),visual_prompt:"A bustling city street filled with people walking under bright neon signs at night".into(),..Default::default()}];
   let checks=lint(&script,40);
   assert!(checks.iter().any(|v|v.contains("word-echo")));
   assert!(checks.iter().any(|v|v.contains("word sentence")));
