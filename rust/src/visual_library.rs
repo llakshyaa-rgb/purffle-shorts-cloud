@@ -9,7 +9,7 @@ pub struct VisualSpec{pub query:String,pub prompt:String,pub style:String,#[serd
 fn words(s:&str)->Vec<String>{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_owned).collect()}
 pub fn visual_type(query:&str,prompt:&str)-> &'static str{
  let t=format!("{} {}",query,prompt).to_lowercase().replace('_'," ");
- let diagram=["diagram","flowchart","how it works","how does","how the","mechanism","process","step by step","steps of","cause and effect","timeline","water cycle","cross section","cross-section","floor plan","map of","map route","orbit","food chain","life cycle","network","system architecture","anatomy","structure of","inside the engine","explained"].iter().any(|p|t.contains(p));
+ let diagram=["diagram","flowchart","how it works","how does","how the","mechanism","process","step by step","steps of","cause and effect","timeline","water cycle","cross section","cross-section","floor plan","map of","map route","route of","orbit","food chain","life cycle","network","system architecture","anatomy","structure of","inside the engine","explained"].iter().any(|p|t.contains(p));
  let horror=["horror","haunted","ghost","shadow","dark","night","creepy","scary","door","wardrobe","basement","monster","mystery","secret","whisper","knock","boy","girl","room","discovered","behind","missing","vanished","disappear","stranger","haunting","eerie","attic","corridor"].iter().any(|w|words(&t).iter().any(|v|v==w));
  let explicit=["diagram","flowchart","how it works","step by step","cause and effect","anatomy","timeline"].iter().any(|p|t.contains(p));
  if diagram && !(horror && !explicit){"diagram"}else{"illustration"}
