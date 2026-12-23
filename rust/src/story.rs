@@ -171,10 +171,10 @@ impl ScriptDocument {
         // model-selected style from the prompt, but reject unknown labels.
         if style.eq_ignore_ascii_case("auto"){
             let candidate=self.style.trim().to_ascii_lowercase();
-            self.style=if matches!(candidate.as_str(),"hybrid"|"story"|"fantasy"|"character_film"|"longform"|"mystery"|"adventure"|"comedy"|"dialogue"|"chat"|"reddit"|"gaming"|"facts"|"explainer"|"quiz"|"myth"|"listicle"|"motivational"|"news"|"whatif"){
-                if candidate=="character_film"{"fantasy".into()}else{candidate}
+            self.style=if matches!(candidate.as_str(),"hybrid"|"story"|"fantasy"|"character_film"|"longform"|"long_form"|"mystery"|"adventure"|"comedy"|"dialogue"|"chat"|"reddit"|"gaming"|"facts"|"explainer"|"quiz"|"myth"|"listicle"|"motivational"|"news"|"whatif"){
+                if candidate=="character_film"{"fantasy".into()}else if candidate=="long_form"{"longform".into()}else{candidate}
             }else{"story".into()};
-        }else{let requested=style.trim().to_ascii_lowercase();self.style=if requested=="character_film"{"fantasy".into()}else{requested};}
+        }else{let requested=style.trim().to_ascii_lowercase().replace('-',"_").replace(' ',"_");self.style=if requested=="character_film"{"fantasy".into()}else if requested=="long_form"{"longform".into()}else{requested};}
         self.language=language.to_owned();
         self.title=regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
             .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
@@ -385,6 +385,11 @@ impl ScriptDocument {
   d.normalize("The escape","fantasy","en",40).unwrap();
   assert_eq!(d.scenes[0].narration,"Mira: We have to leave now.");
   assert_eq!(d.narration_text(),"Mira: We have to leave now.");
+ }
+ #[test] fn long_form_style_alias_normalizes_to_longform(){
+  let mut d=ScriptDocument::from_json(r#"{"title":"A long journey","scenes":[{"narration":"The journey begins."}]}"#).unwrap();
+  d.normalize("A long journey","Long-Form","en",360).unwrap();
+  assert_eq!(d.style,"longform");
  }
  #[test] fn character_film_alias_uses_fantasy_continuity_rules(){
   let mut d=ScriptDocument::from_json(r#"{"title":"The voyage","cast":["Mira","Kael"],"scenes":[{"speaker":"B","narration":"The explorer opens the ancient gate."}]}"#).unwrap();
