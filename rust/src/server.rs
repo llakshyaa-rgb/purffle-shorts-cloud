@@ -2584,18 +2584,32 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
 }
 
 async fn tts_status(State(state):State<AppState>)->Json<Value>{
- let config=&state.config;
- let engine=config.string("TTS_ENGINE").unwrap_or("edge");
- let mut engines=serde_json::Map::new();
+  let config=&state.config;
+  let engine=config.string("TTS_ENGINE").unwrap_or("edge");
+  let mut engines=serde_json::Map::new();
   engines.insert("edge".into(),json!({"installed":true,"module":"native-rust-websocket","install_command":Value::Null}));
   for (name,key) in [("kokoro","KOKORO_TTS_URL"),("coqui","COQUI_TTS_URL")] {
    let endpoint=config.string(key).filter(|v|!v.trim().is_empty());
    engines.insert(name.into(),json!({"installed":endpoint.is_some(),"module":"local-http-inference","endpoint_config":key,
     "install_command":Value::Null,"note":"Configure a local inference server URL; otherwise the compatibility Python worker is used."}));
-  },
-  Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
- }
+  }
+  let model=config.string("TTS_MODEL").unwrap_or(if engine=="coqui"{"tts_models/en/ljspeech/vits"}else{""});
+  let model_cache=config.cache_dir.join("models");
+  let cache_dir=model_cache.join(if engine=="kokoro"{"huggingface"}else{"coqui"});
+  let cache_exists=cache_dir.is_dir();
+  let active=engines.get(engine).and_then(|v|v["installed"].as_bool())
+   .unwrap_or(matches!(engine,"openai"|"elevenlabs"|"system"|"silent"));
+  let key_ready=match engine{
+   "openai"=>config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()),
+   "elevenlabs"=>config.string("ELEVENLABS_API_KEY").or_else(||config.string("XI_API_KEY")).is_some_and(|v|!v.trim().is_empty()),
+   _=>true
+  };
+  Json(json!({"engine":engine,"voice":config.string("TTS_VOICE").unwrap_or(""),"language":config.string("LANGUAGE").unwrap_or("en"),
+   "model":model,"ready":active&&key_ready,"credential_ready":key_ready,"engines":engines,
+   "model_cache_dir":model_cache.display().to_string(),"model_cache_present":cache_exists,
+   "notes":"Kokoro/Coqui use configured local HTTP inference endpoints when set; otherwise the compatibility Python worker remains available."}))
 }
+
 async fn asset_library_delete(State(state):State<AppState>,axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let Some(key)=q.get("key")else{return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"key is required"}))));};
  let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
