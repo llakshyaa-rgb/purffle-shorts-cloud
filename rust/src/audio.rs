@@ -153,6 +153,94 @@ fn default_second_edge_voice(language:&str)->&'static str{
   "uk"=>"uk-UA-PolinaNeural","sv"=>"sv-SE-SofieNeural",_=>"en-US-AvaMultilingualNeural"
  }
 }
+
+fn xml_escape(input:&str)->String{
+ input.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;").replace('\'',"&apos;")
+}
+fn edge_timestamp()->String{
+ chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true)
+}
+fn edge_sec_ms_gec()->String{
+ const TOKEN:&str="6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+ let unix=chrono::Utc::now().timestamp().max(0) as i128;
+ let ticks=((unix+11_644_473_600)/300*300)*10_000_000;
+ hex::encode_upper(Sha256::digest(format!("{ticks}{TOKEN}").as_bytes()))
+}
+async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(Vec<u8>,Vec<Word>)>{
+ use futures::{SinkExt,StreamExt};
+ use tokio_tungstenite::tungstenite::{client::IntoClientRequest,Message};
+ static EDGE_REQUESTS:AtomicUsize=AtomicUsize::new(0);
+ let stamp=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs();
+ let connection=format!("{:032x}",stamp ^ ((std::process::id() as u128)<<64) ^ EDGE_REQUESTS.fetch_add(1,Ordering::Relaxed) as u128);
+ let mut url=reqwest::Url::parse("wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1")?;
+ {
+  let mut q=url.query_pairs_mut();
+  q.append_pair("TrustedClientToken","6A5AA1D4EAFF4E9FB37E23D68491D6F4");
+  q.append_pair("ConnectionId",&connection);
+  q.append_pair("Sec-MS-GEC",&edge_sec_ms_gec());
+  q.append_pair("Sec-MS-GEC-Version","1-130.0.2849.68");
+  q.append_pair("isTrustedClient","true");
+ }
+ let request=url.as_str().into_client_request()?;
+ let (mut socket,_)=tokio_tungstenite::connect_async(request).await
+  .context("could not connect to the Edge speech websocket")?;
+ let config=r#"{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":false,"wordBoundaryEnabled":true},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"#;
+ let config_message=format!("X-Timestamp:{}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{config}",edge_timestamp());
+ socket.send(Message::Text(config_message.into())).await?;
+ let lang=language.split('-').next().unwrap_or("en");
+ let locale=if voice.len()>5&&voice.as_bytes().get(2)==Some(&b'-'){voice.split('-').take(2).collect::<Vec<_>>().join("-")}else{language.to_owned()};
+ let request_id=format!("{:032x}",stamp.rotate_left(17)^EDGE_REQUESTS.fetch_add(1,Ordering::Relaxed) as u128);
+ let ssml=format!("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='{}'><voice name='{}'><prosody rate='{}'>{}</prosody></voice></speak>",
+  xml_escape(&locale),xml_escape(voice),xml_escape(rate),xml_escape(text));
+ let ssml_message=format!("X-RequestId:{request_id}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:{}Z\r\nPath:ssml\r\n\r\n{ssml}",edge_timestamp().trim_end_matches('Z'));
+ socket.send(Message::Text(ssml_message.into())).await?;
+ let mut audio=Vec::<u8>::new();
+ let mut words=Vec::<Word>::new();
+ let receive=async{
+  loop{
+   let message=socket.next().await.context("Edge speech websocket closed before turn.end")??;
+   match message{
+    Message::Binary(frame)=>{
+     if frame.len()<2{continue;}
+     let header_len=u16::from_be_bytes([frame[0],frame[1]]) as usize;
+     if frame.len()<2+header_len{continue;}
+     let header=String::from_utf8_lossy(&frame[2..2+header_len]);
+     let body=&frame[2+header_len..];
+     if header.to_ascii_lowercase().contains("path:audio.metadata"){
+      if let Ok(value)=serde_json::from_slice::<serde_json::Value>(body){
+       if let Some(items)=value.get("Metadata").and_then(serde_json::Value::as_array){
+        for item in items{
+         if item.get("Type").and_then(serde_json::Value::as_str)!=Some("WordBoundary"){continue;}
+         let data=&item["Data"];
+         let offset=data["Offset"].as_f64().unwrap_or(0.0)/10_000_000.0;
+         let duration=data["Duration"].as_f64().unwrap_or(0.0)/10_000_000.0;
+         let value=data["text"]["Text"].as_str().or_else(||data["Text"].as_str()).unwrap_or("").trim();
+         if !value.is_empty()&&duration>0.0{words.push(Word::new(value,offset,offset+duration));}
+        }
+       }
+      }
+     }else if header.to_ascii_lowercase().contains("path:audio"){
+      audio.extend_from_slice(body);
+     }
+    }
+    Message::Text(message)=>{
+     let text=message.as_str();
+     if text.contains("Path:turn.end")||text.contains("Path:turn.end\r\n"){break;}
+     if text.contains("Path:response")&&text.contains("403"){anyhow::bail!("Edge speech service rejected the request (HTTP 403)");}
+    }
+    Message::Close(frame)=>anyhow::bail!("Edge speech websocket closed: {}",frame.map(|v|v.reason.to_string()).unwrap_or_else(||"no close reason".into())),
+    _=>{}
+   }
+  }
+  anyhow::ensure!(!audio.is_empty(),"Edge speech completed without audio data");
+  Ok::<(),anyhow::Error>(())
+ };
+ tokio::time::timeout(Duration::from_secs(55),receive).await
+  .context("Edge speech synthesis timed out after 55 seconds")??;
+ let _=lang;
+ Ok((audio,words))
+}
+
 impl SpeechEngine {
     pub fn new(config: EngineConfig) -> Result<Self> {
         let client = Client::builder().connect_timeout(Duration::from_secs(12))
@@ -358,63 +446,15 @@ impl SpeechEngine {
         Ok(())
     }
 
-    async fn edge_tts(&self, text:&str, language:&str, voice:&str, path:&Path)->Result<Option<Vec<Word>>> {
+    async fn edge_tts(&self,text:&str,language:&str,voice:&str,path:&Path)->Result<Option<Vec<Word>>>{
         let voice=if voice.is_empty(){default_edge_voice(language)}else{voice};
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
-        let sidecar=path.with_extension("words.json");
-        let py=r#"import sys,json,asyncio,edge_tts
-text,voice,rate,out,words_path=sys.argv[1:]
-async def main():
-    comm=edge_tts.Communicate(text,voice,rate=rate,boundary="WordBoundary",receive_timeout=25)
-    words=[]
-    with open(out,"wb") as f:
-        async for item in comm.stream():
-            if item["type"]=="audio": f.write(item["data"])
-            elif item["type"]=="WordBoundary":
-                start=item["offset"]/1e7; end=start+item["duration"]/1e7
-                words.append({"text":item["text"],"start":start,"end":end,"speaker":"A"})
-    with open(words_path,"w",encoding="utf-8") as f: json.dump(words,f,ensure_ascii=False)
-asyncio.run(main())"#;
-        let mut python_available = false;
-        for attempt in 0..2 {
-            for python in ["python3","python"] {
-                let execution=tokio::time::timeout(Duration::from_secs(55),
-                    Command::new(python).arg("-c").arg(py).args([text,voice,rate]).arg(path).arg(&sidecar)
-                        .kill_on_drop(true).output()).await;
-                match execution {
-                    Ok(Ok(output)) => {
-                        python_available = true;
-                        if output.status.success() && fs::metadata(path).await.is_ok_and(|m|m.len()>0) {
-                            let aligned=fs::read_to_string(&sidecar).await.ok().and_then(|raw|serde_json::from_str::<Vec<Word>>(&raw).ok()).filter(|v|!v.is_empty());
-                            let _=fs::remove_file(&sidecar).await;
-                            return Ok(aligned);
-                        }
-                        let detail=String::from_utf8_lossy(&output.stderr);
-                        tracing::warn!("Edge TTS attempt {} failed: {}",attempt+1,detail.chars().take(300).collect::<String>());
-                        let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
-                        break;
-                    }
-                    Ok(Err(_)) => continue,
-                    Err(_) => {
-                        python_available=true;
-                        tracing::warn!("Edge TTS attempt {} timed out after 55 seconds",attempt+1);
-                        let _=fs::remove_file(path).await;let _=fs::remove_file(&sidecar).await;
-                        break;
-                    }
-                }
-            }
-            if !python_available { break; }
-            if attempt == 0 { tokio::time::sleep(Duration::from_secs(2)).await; }
-        }
-        let mut cli=Command::new("edge-tts");
-        cli.args(["--voice",voice,"--rate",rate,"--text",text,"--write-media"]).arg(path)
-            .stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
-        let status=tokio::time::timeout(Duration::from_secs(55),cli.status()).await
-            .context("edge-tts CLI timed out after 55 seconds")?
-            .context("edge-tts CLI/package is not installed; install edge-tts or select another TTS_ENGINE")?;
-        anyhow::ensure!(status.success(),"edge-tts exited with {status}");
-        anyhow::ensure!(fs::metadata(path).await?.len()>0,"edge-tts generated an empty audio file");
-        Ok(None)
+        let (audio,words)=edge_synthesize(text,language,voice,rate).await?;
+        anyhow::ensure!(!audio.is_empty(),"Edge speech service returned no audio");
+        let tmp=path.with_extension("mp3.tmp");
+        fs::write(&tmp,&audio).await?;
+        fs::rename(&tmp,path).await?;
+        Ok((!words.is_empty()).then_some(words))
     }
 
     async fn openai(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
