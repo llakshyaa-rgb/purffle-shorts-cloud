@@ -2189,7 +2189,7 @@ async fn make_next(State(state):State<AppState>,Json(mut body):Json<Value>)->Res
  }
 }
 #[derive(serde::Deserialize,Default)]
-struct AssetFilter {q:Option<String>,kind:Option<String>}
+struct AssetFilter {q:Option<String>,kind:Option<String>,limit:Option<usize>}
 async fn list_assets(State(state):State<AppState>,axum::extract::Query(filter):axum::extract::Query<AssetFilter>)->Json<Value>{
  let dir=state.config.cache_dir.join("visuals");
  let q=filter.q.unwrap_or_default().to_lowercase();
@@ -2264,7 +2264,8 @@ print(json.dumps([{**r,"path":str(root/r["file"]),"url":"/character-assets/"+r["
   else if kind=="illustration"{prompt.contains("illustration")||prompt.contains("illustrated")||prompt.contains("art")}
   else{ty==kind}
  }).collect::<Vec<_>>();
- Json(json!(items))
+ let limit=filter.limit.unwrap_or(500).clamp(1,500);
+ Json(json!(items.into_iter().take(limit).collect::<Vec<_>>()))
 }
 async fn voices(axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Json<Value>{
  let lang=q.get("lang").map(String::as_str).unwrap_or("en");
