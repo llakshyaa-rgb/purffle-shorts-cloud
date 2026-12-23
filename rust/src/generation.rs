@@ -824,20 +824,8 @@ fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
  if evidence.is_empty(){return 0.5;}
  subject.intersection(&evidence).count() as f64/subject.len() as f64
 }
-fn directed_stock_query(prompt:&str)->String{
- let mut clean=prompt.trim().to_owned();
- for marker in ["DIAGRAM / EXPLANATORY GRAPHIC:","ORIGINAL DRAWN ILLUSTRATION:","SYMBOLIC VISUAL METAPHOR:","REAL-WORLD DOCUMENTARY FOOTAGE:","REALISTIC EDITORIAL PHOTOGRAPH:","FANTASY CINEMATIC FOOTAGE:","GAMEPLAY NATIVE FOOTAGE:"]{
-  if clean.to_ascii_uppercase().starts_with(marker){clean=clean[marker.len()..].trim().to_owned();break;}
- }
- if let Some(i)=clean.to_ascii_uppercase().find("REUSABLE CHARACTER:"){clean.truncate(i);}
- if clean.to_ascii_uppercase().starts_with("OPENING HOOK FRAME:"){
-  if let Some(i)=clean.find(". "){clean=clean[i+2..].to_owned();}
- }
- let stop=["cinematic","documentary","style","real","world","realistic","editorial","photograph","portrait","vertical","framing","no","text","letters","watermark","clear","specific","visible","action","lighting","composition","illustration","footage","photography","high","detail","detailed","dramatic","shot","showing","camera","angle"];
- let words=clean.split(|c:char|!c.is_alphanumeric()&&c!='-'&&c!='\'')
-  .filter(|w|w.chars().count()>1&&!stop.contains(&w.to_ascii_lowercase().as_str())).take(9).collect::<Vec<_>>();
- if words.len()>=2{words.join(" ")}else{String::new()}
-}
+fn directed_stock_query(prompt:&str)->String{crate::media::director_search_query(prompt)}
+
 fn simplify_stock_query(query:&str)->String{
  let stop=["the","a","an","of","and","in","on","with","for","to","at","by","from","closeup","how","what","why","when","where","who","show","explain","describe","tell","make","create","communicate","communicates","communicating","communicated"];
  query.to_lowercase().split(|c:char|!c.is_ascii_alphabetic())
