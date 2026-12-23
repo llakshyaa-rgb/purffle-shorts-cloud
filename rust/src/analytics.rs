@@ -35,7 +35,7 @@ pub fn choose_style_with_seed(history:&History,candidates:&[String],seed:u64)->O
  if rows.len()<MIN_STYLE_RESULTS{return None;}
  let values=rows.iter().map(score).collect::<Vec<_>>();
  let mean0=values.iter().sum::<f64>()/values.len() as f64;
- let variance=values.iter().map(|value|(value-mean0).powi(2)).sum::<f64>()/(values.len().saturating_sub(1).max(1) as f64);
+ let variance=values.iter().map(|value|(value-mean0).powi(2)).sum::<f64>()/values.len() as f64;
  let sd0=variance.sqrt().max(0.35);let mut random=seed;
  let mut best:Option<String>=None;let mut best_draw=f64::NEG_INFINITY;
  for style in candidates{
