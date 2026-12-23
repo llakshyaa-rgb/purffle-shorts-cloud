@@ -87,7 +87,8 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
 }
 
 /// Build and persist the full local learning snapshot. Network syncing is performed by the caller.
-pub fn refresh(history:&History,timezone:&str)->Value{
+pub fn refresh(history:&History,timezone:&str)->Value{refresh_with_stats(history,timezone,0)}
+pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->Value{
  // Python refresh_learning counts only the latest 1,000 uploads, but its mature
  // performance sample comes from History.results() across the complete database.
  let rows=history.recent(1000).unwrap_or_default();
@@ -133,7 +134,7 @@ pub fn refresh(history:&History,timezone:&str)->Value{
   uploaded.len(),uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),retention.len(),
   score_views.map(|v|format!("{v:.3}")).unwrap_or_else(||"not enough data".into()),verdict,
   if creative_notes.is_empty(){String::new()}else{format!("\n\n{creative_notes}")});
- let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"tracked_videos":uploaded.len(),
+ let payload=json!({"updated_at":chrono::Utc::now().to_rfc3339(),"stats_updated":stats_updated,"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),
   "videos_with_stats":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())).count(),
   "videos_with_retention":uploaded.iter().filter(|r|r.get("views").is_some_and(|v|!v.is_null())&&r.get("average_view_percentage").is_some_and(|v|!v.is_null())).count(),
