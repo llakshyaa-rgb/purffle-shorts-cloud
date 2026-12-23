@@ -319,7 +319,7 @@ async fn main() -> Result<()> {
                 }
                 made+=succeeded;
                 empty_batches=if succeeded==0{empty_batches+1}else{0};
-                if empty_batches>=3{eprintln!(\"Three batches in a row produced nothing; stopping Auto Creator. Check the preceding job errors.\");}
+                if empty_batches>=3{eprintln!("Three batches in a row produced nothing; stopping Auto Creator. Check the preceding job errors.");}
                 if autopilot_should_stop(once,count,made,empty_batches){break;}
                 tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }
