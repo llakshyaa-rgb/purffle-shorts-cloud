@@ -357,77 +357,95 @@ pub async fn enrich_native_visual_context(source:&Path,duration:f64,work:&Path,f
    .arg(&pattern).output()=>result?,
  };
  if !extracted.status.success(){return Ok(result);}
- let py=r#"import json,os,sys,subprocess,glob
-try:
- import cv2
-except Exception:
- cv2=None
-folder,interval,duration=sys.argv[1],float(sys.argv[2]),float(sys.argv[3])
-out={"face_frames":0,"eye_frames":0,"face_tracks":0,"ocr_frames":0,"texts":[],"animation_like_frames":0,"face_track_spans":[],"frame_signals":[]}
-face=eye=None
-if cv2 is not None:
- try:
-  face=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_frontalface_default.xml")
-  eye=cv2.CascadeClassifier(cv2.data.haarcascades+"haarcascade_eye_tree_eyeglasses.xml")
-  if face.empty(): face=None
-  if eye.empty(): eye=None
- except Exception: face=eye=None
-tracks=[]
-for index,path in enumerate(sorted(glob.glob(os.path.join(folder,"context-*.jpg")))):
- has_face=False;has_eye=False;animation_like=False
- if cv2 is not None:
-  frame=cv2.imread(path)
-  if frame is not None:
-   gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-   faces=face.detectMultiScale(gray,scaleFactor=1.12,minNeighbors=4,minSize=(22,22)) if face is not None else []
-   has_face=len(faces)>0
-   if has_face:
-    out["face_frames"]+=1
-    for x,y,w,h in faces[:5]:
-     centre=((x+w/2)/max(1,frame.shape[1]),(y+h/2)/max(1,frame.shape[0]))
-     match=next((t for t in tracks if index*interval-t["last"]<=5.0 and ((t["centre"][0]-centre[0])**2+(t["centre"][1]-centre[1])**2)**0.5<0.22),None)
-     if match is None: tracks.append({"first":index*interval,"last":index*interval,"centre":centre,"hits":1})
-     else: match["last"]=index*interval;match["centre"]=centre;match["hits"]+=1
-     if eye is not None and len(eye.detectMultiScale(gray[y:y+h,x:x+w],scaleFactor=1.1,minNeighbors=3,minSize=(5,5)))>=1: has_eye=True;out["eye_frames"]+=1
-   animation_like=cv2.Canny(gray,80,160).mean()/255.0>0.16 and cv2.cvtColor(frame,cv2.COLOR_BGR2HSV)[:,:,1].mean()/255.0>0.42
- if animation_like: out["animation_like_frames"]+=1
- has_ocr=False
- if index%3==0:
-  try:
-   p=subprocess.run(["tesseract",path,"stdout","--psm","11"],capture_output=True,text=True,timeout=4,check=False)
-   detected=" ".join(p.stdout.split())
-   if len(detected)>=4:
-    has_ocr=True
-    if detected not in out["texts"] and len(out["texts"])<20: out["texts"].append(detected[:160]);out["ocr_frames"]+=1
-  except (OSError,subprocess.TimeoutExpired): pass
- out["frame_signals"].append({"time":round(index*interval,3),"face":has_face,"eye":has_eye,"animation":animation_like,"ocr":has_ocr})
-out["face_tracks"]=sum(1 for t in tracks if t["hits"]>=2)
-out["face_track_spans"]=[{"start":round(t["first"],2),"end":round(t["last"],2),"observations":t["hits"]} for t in tracks if t["hits"]>=2][:30]
-print(json.dumps(out))
-"#;
- for python in ["python3","python"]{
-  let run=tokio::select!{
-   _=token.cancelled()=>anyhow::bail!("clip analysis cancelled"),
-   result=Command::new(python).kill_on_drop(true).arg("-c").arg(py).arg(&folder).arg(format!("{interval:.6}")).arg(format!("{duration:.3}")).output()=>result,
-  };
-  if let Ok(output)=run{if output.status.success(){if let Ok(value)=serde_json::from_slice::<Value>(&output.stdout){
-   let signals=value["frame_signals"].as_array().cloned().unwrap_or_default();
-   let n=features.len() as f64;
-   let face=value["face_frames"].as_f64().unwrap_or(0.0)/n;
-   let eye=value["eye_frames"].as_f64().unwrap_or(0.0)/n;
-   let animation=value["animation_like_frames"].as_f64().unwrap_or(0.0)/n;
-   for f in features.iter_mut(){
-    let index=(f.time/interval).round().max(0.0) as usize;
-    if let Some(signal)=signals.get(index){
-     f.face_signal=if signal["face"].as_bool()==Some(true){1.0}else{0.0};
-     f.eye_signal=if signal["eye"].as_bool()==Some(true){1.0}else{0.0};
-     f.animation_texture=if signal["animation"].as_bool()==Some(true){1.0}else{0.0};
-     f.ocr_signal=if signal["ocr"].as_bool()==Some(true){1.0}else{0.0};
-    }else{f.face_signal=face.min(1.0);f.eye_signal=eye.min(1.0);f.animation_texture=animation.min(1.0);f.ocr_signal=0.0;}
-   }
-   result=value;break;
-  }}}
+ // Native RGB frame analysis replaces the optional Python/OpenCV worker.
+ let mut frame_signals=Vec::<Value>::new();
+ let mut texts=Vec::<String>::new();
+ let mut face_frames=0usize;let mut eye_frames=0usize;let mut animation_frames=0usize;let mut ocr_frames=0usize;
+ let mut previous_face:Option<(f64,f64)>=None;let mut face_tracks=0usize;
+ let mut files=tokio::fs::read_dir(&folder).await?;
+ let mut paths=Vec::<PathBuf>::new();
+ while let Some(entry)=files.next_entry().await?{
+  let path=entry.path();
+  if path.file_name().and_then(|v|v.to_str()).is_some_and(|v|v.starts_with("context-")&&v.ends_with(".jpg")){paths.push(path);}
  }
+ paths.sort();
+ for (index,path) in paths.iter().enumerate(){
+  if token.is_cancelled(){anyhow::bail!("clip analysis cancelled");}
+  let decoded=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true)
+   .args(["-hide_banner","-loglevel","error","-i"]).arg(path)
+   .args(["-frames:v","1","-vf","scale=160:90:flags=area,format=rgb24","-f","rawvideo","-"])
+   .output().await;
+  let(mut has_face,mut has_eye,mut animation,mut ocr)=(false,false,false,false);
+  if let Ok(decoded)=decoded{
+   let pixels=&decoded.stdout;let w=160usize;let h=90usize;let count=w*h;
+   if decoded.status.success()&&pixels.len()>=count*3{
+    let mut mask=vec![false;count];let mut visited=vec![false;count];
+    for p in 0..count{
+     let i=p*3;let r=pixels[i] as f32;let g=pixels[i+1] as f32;let b=pixels[i+2] as f32;
+     let cb=128.0-0.168736*r-0.331264*g+0.5*b;let cr=128.0+0.5*r-0.418688*g-0.081312*b;
+     mask[p]=r>70.0&&g>25.0&&b>10.0&&(r.max(g).max(b)-r.min(g).min(b))>12.0&&(r-g)>8.0&&(77.0..=127.0).contains(&cb)&&(132.0..=180.0).contains(&cr);
+    }
+    let mut largest:Option<(usize,usize,usize,usize,usize)>=None;let mut queue=Vec::<usize>::new();
+    for seed in 0..count{
+     if !mask[seed]||visited[seed]{continue;}
+     queue.clear();queue.push(seed);visited[seed]=true;
+     let(mut x0,mut x1,mut y0,mut y1)=(w,h,0usize,0usize);let mut area=0usize;let mut cursor=0usize;
+     while cursor<queue.len(){
+      let p=queue[cursor];cursor+=1;area+=1;let x=p%w;let y=p/w;
+      x0=x0.min(x);x1=x1.max(x);y0=y0.min(y);y1=y1.max(y);
+      for n in [if x>0{Some(p-1)}else{None},if x+1<w{Some(p+1)}else{None},if y>0{Some(p-w)}else{None},if y+1<h{Some(p+w)}else{None}].into_iter().flatten(){
+       if mask[n]&&!visited[n]{visited[n]=true;queue.push(n);}
+      }
+     }
+     let bw=x1-x0+1;let bh=y1-y0+1;let ratio=bw as f64/bh.max(1) as f64;let portion=area as f64/count as f64;
+     if portion>=0.003&&portion<=0.20&&(0.45..=2.0).contains(&ratio)&&largest.as_ref().is_none_or(|v|area>v.4){largest=Some((x0,x1,y0,y1,area));}
+    }
+    if let Some((x0,x1,y0,y1,_))=largest{
+     has_face=true;let cx=(x0+x1) as f64/(2.0*w as f64);let cy=(y0+y1) as f64/(2.0*h as f64);
+     if previous_face.is_some_and(|(px,py)|((px-cx).powi(2)+(py-cy).powi(2)).sqrt()<0.25){face_tracks+=1;}
+     previous_face=Some((cx,cy));
+     let mut dark=0usize;
+     for y in y0+(y1-y0)/4..y0+(y1-y0)*3/4{for x in x0+(x1-x0)/6..x0+(x1-x0)*5/6{
+      let p=(y*w+x)*3;let lum=0.2126*pixels[p] as f32+0.7152*pixels[p+1] as f32+0.0722*pixels[p+2] as f32;
+      if lum<55.0{dark+=1;}
+     }}
+     has_eye=dark>=3;
+    }else{previous_face=None;}
+    let mut edges=0usize;let mut saturated=0usize;
+    for y in 1..h{for x in 1..w{
+     let p=(y*w+x)*3;let q=p-3;let v=(pixels[p] as i16-pixels[q] as i16).abs()+(pixels[p+1] as i16-pixels[q+1] as i16).abs()+(pixels[p+2] as i16-pixels[q+2] as i16).abs();
+     if v>95{edges+=1;}
+     let rr=pixels[p] as i16;let gg=pixels[p+1] as i16;let bb=pixels[p+2] as i16;
+     if rr.max(gg).max(bb)-rr.min(gg).min(bb)>90{saturated+=1;}
+    }}
+    animation=edges as f64/(w*h) as f64>0.11&&saturated as f64/(w*h) as f64>0.20;
+   }
+  }
+  if index%3==0{
+   if let Ok(output)=Command::new("tesseract").arg(path).arg("stdout").args(["--psm","11"]).output().await{
+    if output.status.success(){
+     let detected=String::from_utf8_lossy(&output.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+     if detected.chars().count()>=4{ocr=true;if !texts.contains(&detected)&&texts.len()<20{texts.push(detected.chars().take(160).collect());}}
+    }
+   }
+  }
+  if has_face{face_frames+=1;}if has_eye{eye_frames+=1;}if animation{animation_frames+=1;}if ocr{ocr_frames+=1;}
+  frame_signals.push(json!({"time":index as f64*interval,"face":has_face,"eye":has_eye,"animation":animation,"ocr":ocr}));
+ }
+ let n=features.len().max(1) as f64;
+ for feature in features.iter_mut(){
+  let index=(feature.time/interval).round().max(0.0) as usize;
+  if let Some(signal)=frame_signals.get(index){
+   feature.face_signal=if signal["face"].as_bool()==Some(true){1.0}else{0.0};
+   feature.eye_signal=if signal["eye"].as_bool()==Some(true){1.0}else{0.0};
+   feature.animation_texture=if signal["animation"].as_bool()==Some(true){1.0}else{0.0};
+   feature.ocr_signal=if signal["ocr"].as_bool()==Some(true){1.0}else{0.0};
+  }
+ }
+ result=json!({"face_frames":face_frames,"eye_frames":eye_frames,"face_tracks":if face_tracks>=2{1}else{0},
+  "ocr_frames":ocr_frames,"texts":texts,"animation_like_frames":animation_frames,
+  "face_track_spans":[],"frame_signals":frame_signals});
+
  Ok(result)
 }
 
