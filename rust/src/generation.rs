@@ -478,6 +478,11 @@ impl GenerationEngine {
                     &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))
                         ||(is_character_scene&&!(self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()))));
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
+                let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||upper_prompt.contains("FANTASY CINEMATIC FOOTAGE:");
+                let fantasy_visual_prompt=if fantasy_mode{
+                    let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
+                    format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the creature/person's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face/muzzle prominently. Preserve this exact character identity: {identity}. Scene action: {prompt}")
+                }else{prompt.to_owned()};
                 if reference_image.is_none()&&openai_reference_enabled&&is_character_scene&&character_identity!="none"&&!character_identity.trim().is_empty(){
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
                     let digest=ContentCache::key(&[b"character-sheet-v2",identity.to_lowercase().as_bytes()]);
@@ -517,7 +522,7 @@ impl GenerationEngine {
                         ||(visual_mode.is_empty()&&visual_kind=="diagram")
                         ||(visual_mode.is_empty()&&preference));
                 let need_seconds=scene.duration.unwrap_or(4.0)+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
-                let mut remote=||self.generate_remote_visual(&scene.search_query,&script.topic,prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                let mut remote=||self.generate_remote_visual(&scene.search_query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if upper_prompt.contains("ABSTRACT GRADIENT BACKGROUND:"){
                     self.generate_intentional_gradient(prompt,index+1).await
                 }else if character_film&&scene_sources.is_empty(){
@@ -569,6 +574,7 @@ impl GenerationEngine {
                     &&(visual_sources.iter().any(|v|["openai","openai-images","ai","dalle","gpt-image"].contains(&v.to_ascii_lowercase().as_str()))
                         ||(character_film&&!(self.config.string("CLOUDFLARE_ACCOUNT_ID").is_some_and(|v|!v.trim().is_empty())&&self.config.string("CLOUDFLARE_API_TOKEN").is_some_and(|v|!v.trim().is_empty()))));
                 let character_identity=if !scene.speaker.trim().is_empty(){scene.speaker.as_str()}else{character};
+                let fantasy_mode=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let mut reference_image=scene.extra.get("reference_image").or_else(||scene.extra.get("reference_image_path")).or_else(||scene.extra.get("reference_path")).or_else(||script.extra.get("reference_image")).or_else(||script.extra.get("reference_image_path")).and_then(Value::as_str).map(PathBuf::from).filter(|p|p.is_file());
                 if reference_image.is_none()&&openai_reference_enabled&&character_film&&character_identity!="none"&&!character_identity.trim().is_empty(){
                     let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
@@ -619,8 +625,12 @@ impl GenerationEngine {
                     }else{
                         format!("{base_prompt}\n\nSHOT VARIATION: {angle}. This is a distinct cut within the same narrated scene, not a duplicate frame. Preserve the exact narrated subject, event, period and factual details, but change camera position, framing and visible action to fit this shot. Avoid repeating the previous composition or generic symbolic wallpaper unless that exact subject is required by the narration. No text, labels or watermark. Shot detail: {query}.")
                     };
+                    let fantasy_visual_prompt=if fantasy_mode{
+                        let identity=crate::director::character_bible(&script,character_identity,&script.cast.join("; "));
+                        format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the character's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face prominently. Preserve this exact character identity: {identity}. Scene action: {shot_prompt}")
+                    }else{shot_prompt.clone()};
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
-                    let mut remote=||self.generate_remote_visual(&query,&script.topic,&shot_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                    let mut remote=||self.generate_remote_visual(&query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                     let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,if matches!(visual_mode,"illustration"|"diagram"){visual_mode}else{"illustration"},style_key);
                     let visual=if shot_prompt.to_ascii_uppercase().contains("ABSTRACT GRADIENT BACKGROUND:"){
                         self.generate_intentional_gradient(&shot_prompt,index+1+part*1000).await
