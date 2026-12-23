@@ -2009,8 +2009,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   let clip_metadata=ranked_candidates.into_iter().take(actual).map(|(_,_,metadata)|metadata).collect::<Vec<_>>();
   let crop=match body.get("crop").and_then(Value::as_str).unwrap_or("center"){"center"|"blur"|"face"=>body.get("crop").and_then(Value::as_str).unwrap_or("center"),_=>"center"};
   let style=match body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"){"auto"|"cinematic"|"hype"|"manga"=>body.get("edit_style").and_then(Value::as_str).unwrap_or("auto"),_=>"auto"};
-  let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(true);
-  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(true);
+  let zoom=body.get("zoom").and_then(Value::as_bool).unwrap_or(config.boolean("CLIP_ZOOM").unwrap_or(true));
+  let jump_cuts=body.get("jump_cuts").and_then(Value::as_bool).unwrap_or(config.boolean("CLIP_JUMP_CUTS").unwrap_or(true));
   let mut results=Vec::new();
   let mut face_tracked=0usize;
   for index in 0..actual{
