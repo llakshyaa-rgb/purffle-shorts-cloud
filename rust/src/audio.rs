@@ -428,7 +428,7 @@ impl SpeechEngine {
         let wav=kokoro_samples_to_wav(&samples,24_000)?;
         let wav_path=path.with_extension("native-kokoro.wav");
         fs::write(&wav_path,wav).await.context("could not write native Kokoro WAV")?;
-        let status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg")))
+        let status=Command::new(crate::process::ffmpeg_bin()?)
             .kill_on_drop(true).args(["-y","-i"]).arg(&wav_path)
             .args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
             .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
