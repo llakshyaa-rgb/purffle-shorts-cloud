@@ -454,8 +454,17 @@ impl SpeechEngine {
     async fn edge_tts(&self,text:&str,language:&str,voice:&str,path:&Path)->Result<Option<Vec<Word>>>{
         let voice=if voice.is_empty(){default_edge_voice(language)}else{voice};
         let rate=self.config.string("TTS_RATE").unwrap_or("+8%");
-        let (audio,words)=edge_synthesize(text,language,voice,rate).await?;
-        anyhow::ensure!(!audio.is_empty(),"Edge speech service returned no audio");
+        let mut last_error=None;
+        let mut result=None;
+        for attempt in 0..2{
+            match edge_synthesize(text,language,voice,rate).await{
+                Ok(value) if !value.0.is_empty()=>{result=Some(value);break;},
+                Ok(_)=>last_error=Some(anyhow::anyhow!("Edge speech service returned no audio")),
+                Err(error)=>last_error=Some(error),
+            }
+            if attempt==0{tokio::time::sleep(Duration::from_secs(2)).await;}
+        }
+        let (audio,words)=result.ok_or_else(||last_error.unwrap_or_else(||anyhow::anyhow!("Edge speech synthesis failed")))?;
         let tmp=path.with_extension("mp3.tmp");
         fs::write(&tmp,&audio).await?;
         fs::rename(&tmp,path).await?;
