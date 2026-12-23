@@ -240,6 +240,7 @@ impl ScriptDocument {
             if !rubric_keys.contains(&key.as_str()){return false;}
             let number=match value{
                 Value::Number(n)=>n.as_i64().or_else(||n.as_f64().filter(|v|v.is_finite()).map(|v|v.trunc() as i64)),
+                Value::Bool(value)=>Some(if *value{1}else{0}),
                 _=>None
             };
             if let Some(number)=number{*value=json!(number.clamp(0,10));true}else{false}
