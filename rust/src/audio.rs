@@ -697,6 +697,67 @@ pub async fn transcribe_words_for_clipper(path:&Path,language:&str,config:&Engin
     None
 }
 
+
+fn whisper_timestamp(value:&serde_json::Value)->Option<f64>{
+ if let Some(number)=value.as_f64(){return Some(number);}
+ let raw=value.as_str()?;
+ let mut parts=raw.split(':');
+ let h=parts.next()?.parse::<f64>().ok()?;
+ let m=parts.next()?.parse::<f64>().ok()?;
+ let s=parts.next()?.parse::<f64>().ok()?;
+ Some(h*3600.0+m*60.0+s)
+}
+fn parse_whisper_cpp_words(raw:&str)->Option<Vec<Word>>{
+ let value:serde_json::Value=serde_json::from_str(raw).ok()?;
+ let segments=value.get("transcription")?.as_array()?;
+ let mut pieces=Vec::<(String,f64,f64)>::new();
+ for segment in segments{
+  let Some(tokens)=segment.get("tokens").and_then(serde_json::Value::as_array)else{continue;};
+  for token in tokens{
+   let text=token.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
+   let stamps=&token["timestamps"];
+   let start=whisper_timestamp(&stamps["from"])?;
+   let end=whisper_timestamp(&stamps["to"])?;
+   if !text.trim().is_empty()&&end>start{pieces.push((text.to_owned(),start,end));}
+  }
+ }
+ if pieces.is_empty(){return None;}
+ let mut words=Vec::<Word>::new();
+ let mut current=String::new();let mut start=0.0;let mut end=0.0;
+ for (piece,a,b) in pieces{
+  let begins_word=piece.chars().next().is_some_and(char::is_whitespace);
+  if begins_word&&!current.trim().is_empty(){
+   words.push(Word::new(current.trim().to_owned(),start,end));
+   current.clear();
+  }
+  if current.is_empty(){start=a;}
+  current.push_str(&piece);end=b;
+ }
+ if !current.trim().is_empty(){words.push(Word::new(current.trim().to_owned(),start,end));}
+ (!words.is_empty()).then_some(words)
+}
+async fn align_with_whisper_cpp(audio:&Path,language:&str,config:&EngineConfig,explicit_model:&str)->Option<Vec<Word>>{
+ let mut candidates=Vec::<PathBuf>::new();
+ if !explicit_model.trim().is_empty(){candidates.push(PathBuf::from(explicit_model));}
+ if let Ok(path)=std::env::var("WHISPER_MODEL_PATH"){candidates.push(PathBuf::from(path));}
+ if let Ok(path)=std::env::var("WHISPER_CPP_MODEL"){candidates.push(PathBuf::from(path));}
+ candidates.extend(["models/ggml-base.en.bin","models/ggml-base.bin","models/ggml-small.bin"]
+  .into_iter().map(PathBuf::from));
+ let model=candidates.into_iter().find(|p|p.is_file())?;
+ let binary=std::env::var("WHISPER_CPP_BINARY").unwrap_or_else(|_|"whisper-cli".into());
+ let prefix=audio.with_extension(format!("whisper-{}",std::process::id()));
+ let output=tokio::process::Command::new(binary).args(["-m"]).arg(&model).arg("-f").arg(audio)
+  .args(["-l",language.split('-').next().unwrap_or(language),"-ojf","-of"]).arg(&prefix)
+  .args(["-np","-ng"]).kill_on_drop(true).output().await.ok()?;
+ if !output.status.success(){return None;}
+ let json_path=prefix.with_extension("json");
+ let raw=tokio::fs::read_to_string(&json_path).await.ok()?;
+ let _=tokio::fs::remove_file(json_path).await;
+ let words=parse_whisper_cpp_words(&raw)?;
+ let _=&config;
+ Some(words)
+}
+
 /// Optional true audio-to-text forced alignment for providers that do not return
 /// word timestamps. Requires whisper_timestamped plus an existing local model file.
 async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineConfig)->Option<Vec<Word>> {
@@ -742,6 +803,7 @@ async fn align_audio_words(path:&Path, language:&str, text:&str, config:&EngineC
     };
     if local_model.is_empty() && !cached_named{return None;}
     if !local_model.is_empty() && !std::path::Path::new(local_model).exists(){return None;}
+    if let Some(words)=align_with_whisper_cpp(path,language,config,local_model).await{return Some(words);}
     let python=std::env::var("PYTHON").unwrap_or_else(|_|"python3".into());
     let script=r#"import json,sys,os,subprocess
 audio,model,language,prompt,local_model,mode,cache=sys.argv[1:]
@@ -948,5 +1010,25 @@ mod edge_native_tests{
  }
  #[test]fn edge_ssml_escapes_user_text(){
   assert_eq!(xml_escape("<hello & 'world'>"),"&lt;hello &amp; &apos;world&apos;&gt;");
+ }
+}
+
+#[cfg(test)]
+mod whisper_cpp_native_tests{
+ use super::*;
+ #[test]fn whisper_cpp_token_timestamps_are_grouped_into_words(){
+  let raw=r#"{"transcription":[{"tokens":[
+   {"text":" Hello","timestamps":{"from":"00:00:00.100","to":"00:00:00.300"}},
+   {"text":" there","timestamps":{"from":"00:00:00.310","to":"00:00:00.500"}},
+   {"text":"!","timestamps":{"from":"00:00:00.500","to":"00:00:00.560"}}
+  ]}]}"#;
+  let words=parse_whisper_cpp_words(raw).unwrap();
+  assert_eq!(words.len(),2);
+  assert_eq!(words[0].text,"Hello");
+  assert_eq!(words[1].text,"there!");
+  assert!((words[1].end-0.56).abs()<0.001);
+ }
+ #[test]fn whisper_cpp_parser_rejects_json_without_word_tokens(){
+  assert!(parse_whisper_cpp_words(r#"{"transcription":[{"text":"hello"}]}"#).is_none());
  }
 }
