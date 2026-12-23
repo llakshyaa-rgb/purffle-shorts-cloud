@@ -62,7 +62,10 @@ fn diagram_kind(text:&str)->(&'static str,[&'static str;3]){
  else{("CAUSE & EFFECT",["CAUSE","PROCESS","EFFECT"])}
 }
 fn esc(s:&str)->String{s.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;").replace('\'',"&apos;")}
-fn palette(seed:u64)->(&'static str,&'static str,&'static str){let p=[("#101827","#65d6ce","#f4b860"),("#17142b","#b6a0ff","#ff8c9b"),("#0e2230","#80c7ff","#a8e6a1"),("#241b18","#ffb36b","#f4e7ce")];p[(seed as usize)%p.len()]}
+fn palette(seed:u64)->(&'static str,&'static str,&'static str,&'static str){
+ let p=[("#0b1120","#5bdcd3","#ffae69","#ebeff8"),("#131023","#b38fff","#ff6885","#f4f0ff"),("#0d1b22","#7cdea9","#ffcf69","#ebf6f2"),("#1e1319","#ff9371","#a0beff","#ffeee0")];
+ p[(seed as usize)%p.len()]
+}
 pub fn make_visual(spec:&VisualSpec)->String{
  let w=spec.width.clamp(128,4096);let h=spec.height.clamp(128,4096);
  let mut hash=Sha256::new();
@@ -70,7 +73,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
  if character_mode && !spec.style_key.trim().is_empty(){hash.update(b"character:");hash.update(spec.style_key.to_lowercase().as_bytes());}
  else {hash.update(spec.query.as_bytes());hash.update(b"|");hash.update(spec.prompt.as_bytes());hash.update(b"|style:");hash.update(spec.style_key.as_bytes());hash.update(b"|variation:");hash.update(spec.variation.to_string().as_bytes());}
  let digest=hash.finalize();
- let seed=u64::from_be_bytes(digest[..8].try_into().unwrap_or([0;8]));let (bg,accent,secondary)=palette(seed);
+ let seed=u64::from_be_bytes(digest[..8].try_into().unwrap_or([0;8]));let (bg,accent,secondary,ink)=palette(seed);
  let title=esc(&spec.query.chars().take(90).collect::<String>());
  let kind=if character_mode{"character"}else if !spec.mode.trim().is_empty(){spec.mode.as_str()}else{visual_type(&spec.query,&spec.prompt)};
  // Deterministic per-shot composition shifts keep repeated subjects from becoming identical icons.
@@ -235,7 +238,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
   };format!(r#"<g>{detail}</g>"#)}
  };
 
- format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="g"><stop stop-color="{accent}" stop-opacity=".22"/><stop offset="1" stop-color="{bg}"/></radialGradient></defs><rect width="100%" height="100%" fill="{bg}"/><rect width="100%" height="100%" fill="url(#g)"/><rect x="4%" y="3%" width="92%" height="94%" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"/>{room_context}{art}{room_figure}<text x="50%" y="91%" fill="#ffffff" font-family="sans-serif" font-size="{}" text-anchor="middle" opacity=".92">{title}</text></svg>"#,(w.min(h) as f64*0.045).clamp(18.0,64.0) as u32)
+ format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><radialGradient id="g"><stop stop-color="{accent}" stop-opacity=".22"/><stop offset="1" stop-color="{bg}"/></radialGradient></defs><rect width="100%" height="100%" fill="{bg}"/><rect width="100%" height="100%" fill="url(#g)"/><rect x="4%" y="3%" width="92%" height="94%" rx="28" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="3"/>{room_context}{art}{room_figure}<text x="50%" y="91%" fill="{ink}" font-family="sans-serif" font-size="{}" text-anchor="middle" opacity=".92">{title}</text></svg>"#,(w.min(h) as f64*0.045).clamp(18.0,64.0) as u32,ink=ink)
 }
 
 /// Rasterize a generated SVG into a real PNG using the pure-Rust resvg/tiny-skia stack.
