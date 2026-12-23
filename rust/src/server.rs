@@ -2539,9 +2539,9 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
 async fn tts_status(State(state):State<AppState>)->Json<Value>{
  let config=&state.config;
  let engine=config.string("TTS_ENGINE").unwrap_or("edge");
- let python=if std::process::Command::new("python3").arg("--version").output().is_ok_and(|v|v.status.success()){"python3"}else{"python"};
- let checks=[("edge","edge_tts","pip install edge-tts"),("kokoro","kokoro","pip install kokoro soundfile"),("coqui","TTS","pip install coqui-tts")];
+ let checks=[("kokoro","kokoro","pip install kokoro soundfile"),("coqui","TTS","pip install coqui-tts")];
  let mut engines=serde_json::Map::new();
+ engines.insert("edge".into(),json!({"installed":true,"module":"native-rust-websocket","install_command":Value::Null}));
  for (name,module,install) in checks{
   let installed=python_has_module(module);
   engines.insert(name.into(),json!({"installed":installed,"module":module,"install_command":install}));
@@ -2550,14 +2550,14 @@ async fn tts_status(State(state):State<AppState>)->Json<Value>{
  let model_cache=config.cache_dir.join("models");
  let cache_dir=model_cache.join(if engine=="kokoro"{"huggingface"}else{"coqui"});
  let cache_exists=cache_dir.is_dir();
- let active=engines.get(engine).and_then(|v|v["installed"].as_bool()).unwrap_or(matches!(engine,"openai"|"elevenlabs"|"system"|"silent"));
+ let active=engines.get(engine).and_then(|v|v["installed"].as_bool()).unwrap_or(matches!(engine,"edge"|"openai"|"elevenlabs"|"system"|"silent"));
  let key_ready=match engine{
   "openai"=>config.string("OPENAI_API_KEY").is_some_and(|v|!v.trim().is_empty()),
   "elevenlabs"=>config.string("ELEVENLABS_API_KEY").or_else(||config.string("XI_API_KEY")).is_some_and(|v|!v.trim().is_empty()),
   _=>true
  };
  Json(json!({"engine":engine,"voice":config.string("TTS_VOICE").unwrap_or(""),"language":config.string("LANGUAGE").unwrap_or("en"),
-  "model":model,"python":python,"ready":active&&key_ready,"credential_ready":key_ready,"engines":engines,
+  "model":model,"ready":active&&key_ready,"credential_ready":key_ready,"engines":engines,
   "model_cache_dir":model_cache.display().to_string(),"model_cache_present":cache_exists,
   "notes":"Kokoro and Coqui download model weights on first synthesis into this cache. Packages are never installed or models downloaded merely by opening Studio."}))
 }
