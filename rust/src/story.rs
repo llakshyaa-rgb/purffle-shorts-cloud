@@ -248,7 +248,8 @@ impl ScriptDocument {
             scene.emoji=first_emoji(&scene.emoji);
             if matches!(self.style.as_str(),"dialogue"|"chat"|"fantasy"){scene.speaker=normalized_speaker(&scene.speaker);}
             else{scene.speaker="A".into();}
-            if scene.visual_prompt.trim().is_empty(){scene.visual_prompt=scene.search_query.clone();}
+            scene.visual_prompt=scene.visual_prompt.trim().to_owned();
+            if scene.visual_prompt.is_empty(){scene.visual_prompt=scene.search_query.clone();}
             clean.push(scene);
         }
         self.scenes=clean;
