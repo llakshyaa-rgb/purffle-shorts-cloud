@@ -346,6 +346,11 @@ fn ypp_report_dates(today:chrono::NaiveDate)->(chrono::NaiveDate,chrono::NaiveDa
  (end-chrono::Days::new(364),end-chrono::Days::new(89),end)
 }
 
+fn python_round_decimal(value:f64,places:u32)->f64{
+ let factor=10_f64.powi(places as i32);let scaled=value*factor;let floor=scaled.floor();let fraction=scaled-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as i64)%2==0{floor}else{floor+1.0};
+ rounded/factor
+}
 pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>{
  let updated_at=Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs,true);
  let bearer=match access_token(config).await{
@@ -402,7 +407,7 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
      .and_then(|row|row.as_array().and_then(|values|values.last()))
      .and_then(|v|v.as_f64().or_else(||v.as_i64().map(|n|n as f64))
       .or_else(||v.as_str().and_then(|s|s.parse::<f64>().ok())))
-     .map(|minutes|(minutes/60.0*10.0).round()/10.0),
+     .map(|minutes|python_round_decimal(minutes/60.0,1)),
     Err(_)=>{errors.push("analytics_metrics_unavailable".into());None}
    }
   },
@@ -468,6 +473,8 @@ mod retention_report_tests {
 #[cfg(test)]
 mod ypp_window_tests{
  use super::*;
+ #[test]
+ fn ypp_rounding_uses_python_ties_to_even(){assert_eq!(python_round_decimal(2.25,1),2.2);assert_eq!(python_round_decimal(2.75,1),2.8);}
  #[test]
  fn ypp_windows_match_python_inclusive_365_and_90_day_ranges(){
   let today=chrono::NaiveDate::from_ymd_opt(2026,12,23).unwrap();
