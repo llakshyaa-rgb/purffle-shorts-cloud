@@ -302,6 +302,47 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
  });
  Json(json!({"job":id}))
 }
+async fn refresh_all(State(state):State<AppState>)->Json<Value>{
+ let (id,token)=state.jobs.create("refresh","Refresh all channel analytics and creator report");
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
+ tokio::spawn(async move{
+  let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},p=slots.acquire()=>p};
+  let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  jobs.update(id,"running",12,"syncing_video_stats","Refreshing YouTube video statistics");
+  let (updated,mut errors)=match youtube::sync_stats(&config,&history).await{
+   Ok(count)=>(count,Vec::<String>::new()),
+   Err(error)=>(0,vec![format!("Live YouTube stats unavailable: {error:#}")])
+  };
+  if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+  let (retention,retention_errors)=if errors.is_empty(){
+   match youtube::sync_retention_detailed(&config,&history).await{
+    Ok((count,issues))=>(count,issues),
+    Err(error)=>(0,vec![format!("Retention analytics refresh failed: {error:#}")])
+   }
+  }else{(0,Vec::new())};
+  errors.extend(retention_errors);
+  jobs.update(id,"running",58,"syncing_growth","Refreshing subscriber and YPP metrics");
+  let metrics=youtube::channel_metrics(&config).await.unwrap_or_else(|error|json!({"errors":[format!("{error:#}")]}));
+  let _=history.set_meta("growth_metrics",Some(&metrics.to_string()));
+  if let Some(items)=metrics.get("errors").and_then(Value::as_array){errors.extend(items.iter().filter_map(Value::as_str).map(str::to_owned));}
+  let rows=history.all_videos().unwrap_or_default();
+  let timestamp=chrono::Utc::now().to_rfc3339();
+  let mut growth=crate::analytics::report_with_timezone(&rows,config.string("TIMEZONE").unwrap_or(""));
+  if let Some(object)=growth.as_object_mut(){
+   object.insert("updated_at".into(),json!(timestamp));object.insert("updated".into(),json!(updated));
+   object.insert("retention_updated".into(),json!(retention));object.insert("errors".into(),json!(errors));
+  }
+  growth["metrics"]=metrics;
+  let _=history.set_meta("growth_report",&Some(growth.to_string()));
+  let _=history.set_meta("growth_report_updated_at",Some(&timestamp));
+  if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
+  jobs.update(id,"running",82,"building_creator_report","Building the creator report from refreshed analytics and local history");
+  let learning=crate::learning::refresh(&history,config.string("TIMEZONE").unwrap_or(""));
+  let _=history.set_meta("learning_report_updated_at",Some(&timestamp));
+  jobs.finish(id,json!({"updated":updated,"retention_updated":retention,"growth":growth,"learning":learning,"errors":errors,"updated_at":timestamp}));
+ });
+ Json(json!({"job":id}))
+}
 async fn youtube_auth_status(State(state):State<AppState>)->Json<Value>{
  let status=youtube::status(&state.config).await;Json(json!(status))
 }
@@ -2692,6 +2733,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/options",get(provider_list))
         .route("/api/channel",get(channel))
         .route("/api/stats",get(stats).post(refresh_youtube_stats))
+         .route("/api/refresh",post(refresh_all))
         .route("/api/growth",get(growth))
         .route("/api/growth/refresh",post(growth_refresh))
         .route("/api/learning/refresh",post(learning_refresh))
