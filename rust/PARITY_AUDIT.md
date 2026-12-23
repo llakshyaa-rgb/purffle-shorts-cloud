@@ -488,3 +488,10 @@ These are implementation-level parity improvements. They do not establish that e
 - Changed Growth Refresh to keep producing and persisting its local-history report when live YouTube statistics or retention sync fail. The report retains explicit warnings and still attempts the independent channel/YPP metrics request rather than returning early with a 502.
 - Fixed RSS/Atom topic ingestion to extract article URLs from both RSS text-content links and Atom self-closing `<link href="…"/>` elements, preferring alternate article links over feed/self links. Added tests for Atom, RSS, entity decoding and alternate-link preference.
 - Source-level checks only: the new Rust tests were added but not executed because no Cargo/Rust compiler or connected Shellway device is available in this session. This does not remove the previously listed build, Android, rendering, provider, publishing or full API contract release blockers.
+
+
+## Article and source-ingestion follow-through
+
+- Replaced the Rust article-page flattening pass with Python-style editorial extraction: OpenGraph/Twitter title preference, page-title fallback with publisher suffix removal, readable heading/paragraph/list/blockquote blocks, removal of navigation and non-editorial chrome, duplicate-block suppression, and bounded output.
+- Added Reddit post URL handling through the public per-post Atom feed, matching the Python path rather than attempting to parse Reddit's JavaScript-rendered HTML. Handles rate limiting with an actionable error, bounds feed size, extracts title/body, and strips the submitted-by footer.
+- Added regression tests for OpenGraph metadata, editorial block extraction, duplicate suppression, and Reddit Atom parsing/error handling. These are source tests only; they have not been executed because this environment has no Rust toolchain.
