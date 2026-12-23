@@ -62,7 +62,7 @@ fn strip_emoji_text(value:&str)->String{
  value.chars().filter(|ch|{
   let n=*ch as u32;
   !(0x1F000..=0x1FAFF).contains(&n)&&!(0x2600..=0x27BF).contains(&n)
-   &&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
+   &&!(0x2B00..=0x2BFF).contains(&n)&&!(0xFE00..=0xFE0F).contains(&n)&&!(0x1F3FB..=0x1F3FF).contains(&n)
    &&n!=0x200D&&n!=0x20E3&&!(0xE0020..=0xE007F).contains(&n)
  }).collect()
 }
@@ -343,6 +343,9 @@ impl ScriptDocument {
   assert!(d.tags.iter().any(|v|v=="Ocean Animals"));
   assert!(d.tags.iter().any(|v|v=="shorts"));
   assert!(d.hashtags.iter().any(|v|v=="#shorts"));
+ }
+ #[test] fn strips_the_full_python_emoji_ranges_from_spoken_text(){
+  assert_eq!(strip_emoji_text("Plus ➕ and star ⭐ and brain 🧠"),"Plus  and star  and brain ");
  }
  #[test] fn accepts_python_string_or_list_shapes_and_coerces_scalar_fields(){
   let mut d=ScriptDocument::from_json(r#"{"title":42,"hashtags":"#ocean","cast":[1,"Mira"],"scenes":[{"narration":99,"speaker":2,"search_query":false,"emphasis":"99","image_prompt":17}]}"#).unwrap();
