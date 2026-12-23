@@ -557,6 +557,7 @@ impl GenerationEngine {
                 if parts<=1{continue;}
                 let directed=shot_plan.get(index).and_then(|v|v.get("visual_prompt")).and_then(Value::as_str).unwrap_or("");
                 let base_prompt=if !directed.trim().is_empty(){directed}else if scene.visual_prompt.trim().is_empty(){&scene.search_query}else{&scene.visual_prompt};
+                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let sentences=scene.narration.split(|ch|".!?".contains(ch)).map(str::trim).filter(|v|!v.is_empty()).collect::<Vec<_>>();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
@@ -585,7 +586,6 @@ impl GenerationEngine {
                     }
                 }
                 if offline{scene_sources.clear();}
-                let character_film=script.style.eq_ignore_ascii_case("fantasy")||base_prompt.to_ascii_uppercase().contains("REUSABLE CHARACTER:")||base_prompt.to_ascii_uppercase().contains("FANTASY CINEMATIC FOOTAGE:");
                 let scene_number=index.to_string();
                 let preference_key=ContentCache::key(&[script.topic.as_bytes(),scene_number.as_bytes(),scene.search_query.as_bytes()]);
                 let preference=u64::from_str_radix(&preference_key[..8],16).unwrap_or_default()%100<78;
