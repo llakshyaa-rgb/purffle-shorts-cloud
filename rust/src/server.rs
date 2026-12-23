@@ -1639,13 +1639,13 @@ async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
   let mut avoid=history.recent_titles(60).unwrap_or_default();
   avoid.extend(history.ideas("pending",10000).unwrap_or_default().into_iter().map(|i|i.subject));
   let mut seen=avoid.iter().map(|v|v.trim().to_lowercase()).collect::<std::collections::HashSet<_>>();
-  let niche_text=if niche.is_empty(){let configured=config.list("NICHES");if configured.is_empty(){"interesting science, true stories, mysteries and surprising real-world topics".to_owned()}else{configured.join("; ")}}else{niche};
+  let niche_text=if niche.is_empty(){let configured=config.list("NICHES").into_iter().take(3).collect::<Vec<_>>();if configured.is_empty(){"interesting facts".to_owned()}else{configured.join("; ")}}else{niche};
   let avoid_text=avoid.iter().take(80).map(|v|format!("- {v}")).collect::<Vec<_>>().join("\n");
   // Feed the same real YouTube autocomplete demand and saved creator-learning evidence
   // used by the Python planner into Rust planning, without making either a hard dependency.
   let mut searches=Vec::<String>::new();
   if config.boolean("SEO_KEYWORDS")&&!config.boolean("OFFLINE"){
-   let search_niches=if niches.is_empty(){config.list("NICHES")}else{niches.clone()};
+   let search_niches=if niches.is_empty(){config.list("NICHES").into_iter().take(3).collect::<Vec<_>>()}else{niches.clone()};
    for item in search_niches.iter().take(8){
     if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
     for phrase in crate::topic::youtube_keywords(item,&config).await{
