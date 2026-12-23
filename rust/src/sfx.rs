@@ -38,9 +38,14 @@ pub fn events_for(scene_starts:&[f64],message_starts:&[f64],hook:bool,min_gap:f6
 }
 pub async fn track(events:&[(f64,String)],total:f64,dest:&Path,volume:f64,seed:u64)->Result<Option<String>>{
  if total<=0.0||volume<=0.0{return Ok(None);}let events=events.iter().filter(|(t,k)|*t>=0.0&&*t<total&&matches!(k.as_str(),"whoosh"|"pop"|"hit"|"click"|"sparkle"|"boing"|"bass_drop"|"glitch"|"riser"|"record_scratch")).collect::<Vec<_>>();if events.is_empty(){return Ok(None);}
- let count=(total*RATE as f64).ceil() as usize;let mut pcm=vec![0i16;count];let mut rng=seed.max(1);
- for (time,kind) in events{let mut local=rng^time.to_bits()^(kind.len() as u64);let seconds=match kind.as_str(){"whoosh"=>0.5,"pop"=>0.09,"hit"=>0.65,"click"=>0.055,"sparkle"=>0.42,"boing"=>0.38,"bass_drop"=>0.72,"glitch"=>0.24,"riser"=>0.9,"record_scratch"=>0.32,_=>0.2};let samples=synth(kind,seconds,&mut local);let start=((*time-attack(kind))*RATE as f64).round() as isize;
-  for (i,value) in samples.iter().enumerate(){let index=start+i as isize;if index<0||index as usize>=count{continue;}let mixed=pcm[index as usize] as f64+value*32767.0*volume.clamp(0.0,2.0);pcm[index as usize]=mixed.round().clamp(-32767.0,32767.0) as i16;}
+ // Python allocates int(total * RATE) samples (floor), not a rounded-up tail sample.
+ let count=(total*RATE as f64).floor() as usize;let mut pcm=vec![0i16;count];let mut rng=seed.max(1);
+ for (time,kind) in events{let mut local=rng^time.to_bits()^(kind.len() as u64);let seconds=match kind.as_str(){"whoosh"=>0.5,"pop"=>0.09,"hit"=>0.65,"click"=>0.055,"sparkle"=>0.42,"boing"=>0.38,"bass_drop"=>0.72,"glitch"=>0.24,"riser"=>0.9,"record_scratch"=>0.32,_=>0.2};let samples=synth(kind,seconds,&mut local);// Python's int() truncates toward zero when converting the event offset to samples.
+  let start=((*time-attack(kind))*RATE as f64) as isize;
+  for (i,value) in samples.iter().enumerate(){let index=start+i as isize;if index<0||index as usize>=count{continue;}// Python converts each effect contribution to int before adding it to the PCM array.
+   let contribution=(value*32767.0*volume) as i32;
+   let mixed=pcm[index as usize] as i32+contribution;
+   pcm[index as usize]=mixed.clamp(-32767,32767) as i16;}
   rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;
  }
  let mut bytes=Vec::with_capacity(44+pcm.len()*2);bytes.extend_from_slice(b"RIFF");bytes.extend_from_slice(&((36+pcm.len()*2) as u32).to_le_bytes());bytes.extend_from_slice(b"WAVEfmt ");bytes.extend_from_slice(&16u32.to_le_bytes());bytes.extend_from_slice(&1u16.to_le_bytes());bytes.extend_from_slice(&1u16.to_le_bytes());bytes.extend_from_slice(&RATE.to_le_bytes());bytes.extend_from_slice(&(RATE*2).to_le_bytes());bytes.extend_from_slice(&2u16.to_le_bytes());bytes.extend_from_slice(&16u16.to_le_bytes());bytes.extend_from_slice(b"data");bytes.extend_from_slice(&((pcm.len()*2) as u32).to_le_bytes());for v in pcm{bytes.extend_from_slice(&v.to_le_bytes());}
