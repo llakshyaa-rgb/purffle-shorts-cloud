@@ -473,7 +473,7 @@ impl GenerationEngine {
                 let prompt=first_prompt.as_str();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let visual_kind=crate::visual_library::visual_type(&scene.search_query,prompt);
-                let local_mode=if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else if visual_mode.is_empty()&&visual_kind=="diagram"{"diagram"}else{"illustration"};
+                let local_mode=if visual_mode.is_empty(){visual_kind}else{visual_mode};
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let style_key=if character.is_empty(){self.config.string("VISUAL_STYLE").unwrap_or("cinematic, dramatic lighting, highly detailed, vertical composition")}else{character};
@@ -574,7 +574,7 @@ impl GenerationEngine {
                 let sentences=scene.narration.split(|ch|".!?".contains(ch)).map(str::trim).filter(|v|!v.is_empty()).collect::<Vec<_>>();
                 let visual_mode=shot_plan.get(index).and_then(|v|v.get("visual_mode")).and_then(Value::as_str).unwrap_or("");
                 let visual_kind=crate::visual_library::visual_type(&scene.search_query,base_prompt);
-                let local_mode=if matches!(visual_mode,"illustration"|"diagram"|"symbolic"){visual_mode}else if visual_mode.is_empty()&&visual_kind=="diagram"{"diagram"}else{"illustration"};
+                let local_mode=if visual_mode.is_empty(){visual_kind}else{visual_mode};
                 let local_assets=self.config.string("LOCAL_ASSET_LIBRARY").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(true);
                 let local_requested=visual_sources.iter().any(|v|v.eq_ignore_ascii_case("local"));
                 let character=shot_plan.get(index).and_then(|v|v.get("character")).and_then(Value::as_str).filter(|v|*v!="none").unwrap_or("");
