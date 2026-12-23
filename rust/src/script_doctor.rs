@@ -29,6 +29,11 @@ fn echo_root(word:&str)->String{
  else if word.len()>5&&word.ends_with("ed"){word[..word.len()-2].to_owned()}
  else{word.to_owned()}
 }
+fn contains_python_number(value:&str)->bool{
+ if value.chars().any(char::is_numeric){return true;}
+ const NUMBERS:&[&str]=&["one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety","hundred","thousand","million","billion","trillion","half","twice","dozen","percent"];
+ ascii_words(value).iter().any(|word|NUMBERS.contains(&word.as_str()))
+}
 fn contains_python_cta(value:&str)->bool{
  let words=ascii_words(value);let padded=format!(" {} ",words.join(" "));
  ["follow","comment","subscribe","share","like","save","tell me","let me know","which one","would you"]
@@ -224,7 +229,7 @@ pub fn lint(script:&ScriptDocument,target_seconds:u32)->Vec<String>{
   if !line.is_empty()&&line==previous{out.push(format!("Scenes {} and {} repeat the same narration; remove the duplicate.",i,i+1));break;}
   previous=line;
  }
- if matches!(script.style.as_str(),"facts"|"listicle"|"myth"|"news"|"explainer"|"quiz")&&!script.narration_text().chars().any(|c|c.is_ascii_digit()){
+ if matches!(script.style.as_str(),"facts"|"listicle"|"myth"|"news"|"explainer"|"quiz")&&!contains_python_number(&script.narration_text()){
   out.push("No concrete number appears in the script; a precise figure can help when it is relevant and verified, but is not mandatory.".into());
  }
  out.extend(python_parity_checks(script));
@@ -252,6 +257,12 @@ pub fn attach_lint(script:&mut ScriptDocument,target_seconds:u32)->Vec<String>{
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn factual_number_lint_accepts_number_words(){
+  assert!(contains_python_number("There are three reasons."));
+  assert!(contains_python_number("It happened twice."));
+  assert!(contains_python_number("One hundred people."));
+  assert!(!contains_python_number("A strange fact about oceans."));
+ }
  #[test]fn cta_lint_observes_python_word_boundaries(){
   assert!(contains_python_cta("Please LIKE and subscribe."));
   assert!(contains_python_cta("Tell me which one you prefer."));
