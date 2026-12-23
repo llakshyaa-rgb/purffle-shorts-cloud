@@ -119,6 +119,15 @@ fn clean_description_text(value:&str)->String{
  }
  out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+fn truncate_words_compat(value:&str,limit:usize)->String{
+ let text=value.trim();
+ let chars=text.chars().collect::<Vec<_>>();
+ if chars.len()<=limit{return text.to_owned();}
+ let prefix=chars.iter().take(limit).collect::<String>();
+ let cut=prefix.rsplit_once(char::is_whitespace).map(|(left,_)|left).unwrap_or(&prefix)
+  .trim_end_matches(|c:char|" ,.;:-".contains(c));
+ if cut.is_empty(){prefix}else{cut.to_owned()}
+}
 fn clean_search_text(value:&str)->String{
  strip_emoji_text(value).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'#')).collect::<String>()
   .split_whitespace().collect::<Vec<_>>().join(" ")
@@ -185,10 +194,11 @@ impl ScriptDocument {
         }else{let requested=style.trim().to_ascii_lowercase().replace('-',"_").replace(' ',"_");self.style=if requested=="character_film"{"fantasy".into()}else if requested=="long_form"{"longform".into()}else{requested};}
         self.language=language.to_owned();
         self.title=regex::Regex::new(r"(?u)#\w+").unwrap().replace_all(&strip_emoji_text(&self.title)," ").to_string().split_whitespace().collect::<Vec<_>>().join(" ")
-            .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']).chars().take(90).collect();
-        if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{subject.trim().chars().take(90).collect()};}
-        self.hook_text=strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().split_whitespace().take(48).collect::<Vec<_>>().join(" ");
-        if self.hook_text.is_empty(){self.hook_text=self.title.split_whitespace().take(40).collect::<Vec<_>>().join(" ");}
+            .chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>().trim().trim_matches(['-','\'',':']);
+        self.title=truncate_words_compat(&self.title,90);
+        if self.title.is_empty(){self.title=if subject.trim().is_empty(){"Untitled video".into()}else{truncate_words_compat(subject,90)};}
+        self.hook_text=truncate_words_compat(&strip_emoji_text(&self.hook_text).chars().filter(|ch|!matches!(ch,'<'|'>'|'"'|'“'|'”')).collect::<String>(),48);
+        if self.hook_text.is_empty(){self.hook_text=truncate_words_compat(&self.title,40);}
         self.description=clean_description_text(&self.description);
         self.category=self.category.to_ascii_lowercase();
         if !["education","science","entertainment","people","howto","news","gaming","autos","sports","travel","comedy","film","music","pets"].contains(&self.category.as_str()){self.category="education".into();}
@@ -221,7 +231,7 @@ impl ScriptDocument {
                     .take(6).collect::<Vec<_>>().join(" ");
                 if scene.search_query.is_empty(){scene.search_query=self.topic.clone();}
             }
-            scene.search_query=clean_search_text(&scene.search_query).split_whitespace().take(60).collect::<Vec<_>>().join(" ");
+            scene.search_query=truncate_words_compat(&clean_search_text(&scene.search_query),60);
             let spoken=scene.narration.split_whitespace().chain(scene.dialogue.split_whitespace())
                 .map(|v|v.chars().filter(|ch|ch.is_alphanumeric()).collect::<String>().to_lowercase())
                 .filter(|v|!v.is_empty()).collect::<std::collections::HashSet<_>>();
@@ -271,7 +281,7 @@ impl ScriptDocument {
             if !next.narration.is_empty(){if !first.narration.is_empty(){first.narration.push(' ');}first.narration.push_str(&next.narration);}
             if !next.dialogue.is_empty(){if !first.dialogue.is_empty(){first.dialogue.push(' ');}first.dialogue.push_str(&next.dialogue);}
             if !next.search_query.is_empty()&&!first.search_query.to_lowercase().contains(&next.search_query.to_lowercase()){
-                first.search_query=format!("{} {}",first.search_query,next.search_query).split_whitespace().take(12).collect::<Vec<_>>().join(" ");
+                first.search_query=truncate_words_compat(&format!("{} {}",first.search_query,next.search_query),12);
             }
             if !next.visual_prompt.is_empty()&&!first.visual_prompt.to_lowercase().contains(&next.visual_prompt.to_lowercase()){
                 first.visual_prompt=format!("A coherent documentary shot connecting {} with {}; keep both subjects clear, vertical framing, no text.",first.visual_prompt.trim_end_matches('.'),next.visual_prompt.trim_end_matches('.'));
@@ -292,7 +302,8 @@ impl ScriptDocument {
         if self.style!="longform"{tag_candidates.push("shorts".into());}
         for tag in tag_candidates{
             let clean=strip_emoji_text(&tag).chars().filter(|ch|!matches!(ch,'<'|'>'|'#'|'"')).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
-                .chars().take(60).collect::<String>();
+                .to_string();
+            let clean=truncate_words_compat(&clean,60);
             let cost=clean.len()+if clean.contains(' '){3}else{1};
             if !clean.is_empty()&&seen.insert(clean.to_lowercase())&&tag_total+cost<=450{
                 tag_total+=cost;tags.push(clean.chars().take(60).collect());
@@ -339,6 +350,12 @@ impl ScriptDocument {
             .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" ")
     }
 }
+#[cfg(test)] mod truncate_parity_tests{use super::*;#[test]fn truncates_by_characters_on_word_boundaries(){
+ assert_eq!(truncate_words_compat("one two three four",9),"one two");
+ assert_eq!(truncate_words_compat("supercalifragilistic",5),"super");
+ assert_eq!(truncate_words_compat("one two three",30),"one two three");
+ assert_eq!(truncate_words_compat("one two, three!!!",8),"one");
+}}
 #[cfg(test)] mod tests {
  use super::*;
  #[test] fn normalize_restores_python_metadata_and_tag_contract(){
