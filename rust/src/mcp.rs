@@ -177,7 +177,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
    "ken_burns":args["ken_burns"],"progress_bar":args["progress_bar"],"hook_overlay":args["hook_overlay"],"watermark":args["watermark"],
    "background_video":args["background_video"],"background_layout":args["background_layout"],"music_volume":args["music_volume"],
    "voice_volume":args["voice_volume"],"sfx_volume":args["sfx_volume"],"crf":args["crf"],"provider":args["provider"],"model":args["model"],"visual_sources":args["visual_sources"],"encoder":args["encoder"]})),
-  "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":args["duration_seconds"],"url":args["url"],"from_file":args["from_file"],"creative_brief":args["creative_brief"]})),
+  "draft_script"=>("POST","/api/draft".to_owned(),json!({"topic":args["topic"],"style":args["style"],"language":args["language"],"duration":arg_duration(&args),"url":args["url"],"from_file":args["from_file"],"creative_brief":args["creative_brief"],"upload":false,"_mcp_explicit_upload":true})),
   "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"].as_bool().unwrap_or(!args["no_jump_cuts"].as_bool().unwrap_or(false)),"zoom":args["zoom"].as_bool().unwrap_or(!args["no_zoom"].as_bool().unwrap_or(false)),"min_seconds":args["min_seconds"],"max_seconds":args["max_seconds"],"upload":args["upload"].as_bool().unwrap_or(false)})),
   "plan_ideas"=>("POST","/api/plan".to_owned(),json!({"count":args["count"],"niches":arg_niches(&args)})),
   "list_videos"|"history"=>("GET","/api/videos".to_owned(),Value::Null),
