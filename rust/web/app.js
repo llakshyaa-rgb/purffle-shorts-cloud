@@ -1094,7 +1094,7 @@ async function openVideo(id) {
   const review = m.review || [];
   panel.innerHTML = `
     <button class="btn ghost close" type="button" data-close aria-label="Close">${I.x}</button>
-    <div class="player">${v.video ? `<video src="/files/${id}/${esc(v.video)}" controls playsinline preload="metadata"${v.has_cover ? ` poster="/files/${id}/cover.jpg"` : ""}></video>`
+    <div class="player">${v.video ? `<video src="/files/${id}/${esc(v.video)}" controls playsinline webkit-playsinline preload="auto"${v.has_cover ? ` poster="/files/${id}/cover.jpg"` : ""}></video>`
       : v.has_cover ? `<img src="/files/${id}/cover.jpg" alt="">` : empty("NO FILE", "The video file is gone", v.youtube_id ? "It lives on YouTube now." : "")}
       <div class="actions">${v.video ? `<a class="btn sm" href="/files/${id}/${esc(v.video)}?download=1">${I.dl}MP4</a>` : ""}${v.has_srt ? `<a class="btn sm" href="/files/${id}/captions.srt?download=1">${I.dl}Captions</a>` : ""}${v.has_clip_ideas ? `<a class="btn sm" href="/files/${id}/clip_ideas.json?download=1">${I.dl}10 clip ideas</a>` : ""}</div>
     </div>
