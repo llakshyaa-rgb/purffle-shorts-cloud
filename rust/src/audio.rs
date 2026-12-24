@@ -2,6 +2,7 @@
 //! Supports OpenAI, ElevenLabs, local espeak-ng, and silent timing tracks.
 //! Audio is written atomically; optional local ffmpeg concatenates speaker lines.
 use anyhow::{Context, Result};
+use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -734,10 +735,10 @@ impl SpeechEngine {
         // lines with four workers. Keep the same bounded policy and preserve source order.
         let workers=if matches!(engine.as_str(),"openai"|"elevenlabs"){4}else{1};
         let permits=std::sync::Arc::new(tokio::sync::Semaphore::new(workers));
-        let mut tasks=tokio::task::JoinSet::new();
+        let mut tasks=futures::stream::FuturesUnordered::new();
         for (index,(text,speaker,voice,alternate)) in line_inputs.into_iter().enumerate(){
             let speech=(*self).clone();let output_dir=out_dir.to_path_buf();let engine_name=engine.clone();let line_language=language.clone();let gate=permits.clone();
-            tasks.spawn(async move{
+            tasks.push(async move{
                 let _permit=gate.acquire_owned().await.context("speech worker semaphore closed")?;
                 let part=speech.synthesize_with_fallback(SpeechRequest{
                     text,language:line_language,voice,engine:engine_name,filename:format!("line-{index:04}")
@@ -746,8 +747,8 @@ impl SpeechEngine {
             });
         }
         let mut completed=std::iter::repeat_with(||None).take(total_lines).collect::<Vec<Option<(String,SpeechResult)>>>();
-        while let Some(result)=tasks.join_next().await{
-            let (index,speaker,part)=result.context("speech worker task panicked")??;
+        while let Some(result)=tasks.next().await{
+            let (index,speaker,part)=result?;
             completed[index]=Some((speaker,part));
         }
         let gap=out_dir.join("dialogue-gap.wav");
