@@ -304,7 +304,7 @@ impl GenerationEngine {
                     }
                 }
             }
-            if let Some(score)=best_score{script.score=Some(score);}
+            if let Some(score)=best_score{script.score=Some(score as u32);}
             if let Some(rubric)=best_rubric.as_object(){script.rubric=rubric.clone();}
             script.review=feedback.clone();
             script.extra.insert("script_doctor".into(),json!({
@@ -552,7 +552,7 @@ impl GenerationEngine {
                         ||(visual_mode.is_empty()&&visual_kind=="diagram")
                         ||(visual_mode.is_empty()&&preference));
                 let need_seconds=scene.duration.unwrap_or(4.0)+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
-                let mut remote=||self.generate_remote_visual(&scene.search_query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                let remote=self.generate_remote_visual(&scene.search_query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                 let visual=if upper_prompt.contains("ABSTRACT GRADIENT BACKGROUND:"){
                     self.generate_intentional_gradient(prompt,index+1).await
                 }else if character_film&&scene_sources.is_empty(){
@@ -560,7 +560,7 @@ impl GenerationEngine {
                 }else if offline{
                     self.generate_offline_visual(prompt,index+1).await
                 }else if local_assets&&local_first{
-                    match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await
+                    match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote.await
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
                 }else if local_requested{
                     let remote_result=remote().await;
@@ -672,7 +672,7 @@ impl GenerationEngine {
                         format!("MAIN SUBJECT MUST BE A CLEARLY VISIBLE ORIGINAL FANTASY CHARACTER, filling at least 45% of the vertical frame. NOT a landscape-only shot. Show the character's face, eyes, mouth and body in the same recognizable design; cinematic realistic CGI/live-action fantasy film still, expressive face, readable silhouette, dramatic but clear lighting. If dialogue is being spoken, frame the character's face prominently. Preserve this exact character identity: {style_key}. Scene action: {shot_prompt}")
                     }else{shot_prompt.clone()};
                     let need_seconds=duration/parts as f64+self.config.number("TRANSITION_SECONDS").unwrap_or(0.35);
-                    let mut remote=||self.generate_remote_visual(&query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
+                    let remote=self.generate_remote_visual(&query,&script.topic,&fantasy_visual_prompt,index+1,need_seconds,avoid_media_ids,&scene_sources,&mut used_media_in_job,reference_image.as_deref());
                     let local=||self.generate_local_visual(&query,&shot_prompt,index+1+part*1000,local_mode,&style_key);
                     let visual=if shot_prompt.to_ascii_uppercase().contains("ABSTRACT GRADIENT BACKGROUND:"){
                         self.generate_intentional_gradient(&shot_prompt,index+1+part*1000).await
@@ -907,7 +907,7 @@ fn stock_relevance(item:&crate::media::MediaAsset,query:&str)->f64{
   if hits==0||(subject.len()>=3&&strong_hits<2){return 0.0;}
   let place_terms=["antarctica","arctic","moon","mars","earth"];
   if subject.iter().any(|w|place_terms.contains(&w.as_str())&&!filename.contains(w)&&!categories.contains(w)){return 0.0;}
-  return (0.70*hits as f64/subject.len() as f64+0.20*category_hits as f64/subject.len() as f64+0.10*description_hits as f64/subject.len() as f64).min(1.0);
+  return (0.70_f64*hits as f64/subject.len() as f64+0.20_f64*category_hits as f64/subject.len() as f64+0.10_f64*description_hits as f64/subject.len() as f64).min(1.0);
  }
  if evidence.is_empty(){return 0.5;}
  subject.intersection(&evidence).count() as f64/subject.len() as f64
