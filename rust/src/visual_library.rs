@@ -44,6 +44,7 @@ pub fn character_kind(text:&str)-> &'static str{
 }
 fn subject_kind(text:&str)->&'static str{
  let w=words(text);
+ if w.iter().any(|token|token=="microscope"){return "lab";}
  let map:[(&[&str],&str);57]=[
   (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door"],"door"),(&["room"],"room"),(&["bedroom","bed"],"bedroom"),
   (&["boy","girl","person","man","woman"],"person"),(&["ghost","shadow","monster","creature"],"ghost"),
