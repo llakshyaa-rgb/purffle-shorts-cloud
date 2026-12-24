@@ -1045,15 +1045,20 @@ async function drawLibrary() {
         <span class="sub">${ago(v.created)}${v.parent_id ? " · translation" : ""}${v.views != null ? ` · ${fmtNum(v.views)} views` : ""}</span></div>
     </button>`).join("");
   }
-  // Bind card taps directly inside the library instead of relying on document delegation.
-  box.querySelectorAll("[data-video-id]").forEach(card => {
-    card.addEventListener("click", event => {
+  // Capture taps at the library container so nested thumbnail overlays cannot swallow them.
+  if (!box.dataset.videoTapBound) {
+    box.dataset.videoTapBound = "1";
+    box.addEventListener("click", event => {
+      const card = event.target.closest("[data-video-id]");
+      if (!card || !box.contains(card)) return;
       event.preventDefault();
       event.stopPropagation();
       const id = Number(card.dataset.videoId);
-      if (Number.isSafeInteger(id) && id > 0) openVideo(id);
-    });
-  });
+      if (Number.isSafeInteger(id) && id > 0) {
+        openVideo(id).catch(error => toast(esc(error.message || "Could not open video."), "bad"));
+      }
+    }, true);
+  }
   const pager = $("#lib-pager");
   if (pager) {
     const pages = Math.max(1, Math.ceil((payload.total || 0) / S.lib.pageSize));
@@ -1362,9 +1367,9 @@ function drawJobs() {
     return `<div class="job ${j.status}" data-job-card="${j.id}" data-job-status="${j.status}">
       <div class="job-top"><span class="jid">#${String(j.id).padStart(3, "0")}</span><span class="kind">${KIND_ICON[j.kind] || I.film}</span>
         <div class="t"><b>${esc(r.title || j.label)}</b><small><span class="status-pill ${j.status}">${j.status}</span>${running && stage ? ` · ${esc(stage)}` : ""}${running ? ` · ${esc(progressText(j))}` : ""}${running && j.message ? ` · ${esc(j.message)}` : ""}${took != null ? ` · ${fmtSec(took)}` : ""}</small></div>
-        <span class="acts">${j.status === "queued" || running ? `<button class="btn ghost sm" type="button" data-cancel="${j.id}">Cancel</button>` : ""}
+        <span class="acts">${j.source !== "python" && (j.status === "queued" || running) ? `<button class="btn ghost sm" type="button" data-cancel="${j.id}">Cancel</button>` : ""}
         ${j.status === "done" && r.id ? `<button class="btn sm" type="button" data-open="${r.id}">${I.play}Watch</button>` : ""}
-        ${["failed", "cancelled"].includes(j.status) && j.kind !== "upload" ? `<button class="btn sm" type="button" data-retry="${j.id}">Recover</button>` : ""}
+        ${j.source !== "python" && ["failed", "cancelled"].includes(j.status) && j.kind !== "upload" ? `<button class="btn sm" type="button" data-retry="${j.id}">Recover</button>` : ""}
         ${j.status === "done" && j.kind === "draft" ? `<a class="btn sm" href="#create">${I.pen}Edit</a>` : ""}
         <button class="btn ghost sm" type="button" data-log="${j.id}">${open ? "Hide log" : "Log"}</button>
         ${j.log && j.log.length ? `<button class="btn ghost sm" type="button" data-copy-logs="${j.id}">${I.copy}Copy logs</button>` : ""}</span>
