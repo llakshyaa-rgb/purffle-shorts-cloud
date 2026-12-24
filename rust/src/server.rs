@@ -344,7 +344,7 @@ async fn learning_refresh(State(state):State<AppState>)->Json<Value>{
   let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
   jobs.update(id,"running",15,"syncing","Refreshing live YouTube video statistics");
   let stats=youtube::sync_stats(&config,&history).await;
-  let (retention,retention_errors)=if config.boolean("LEARN_FROM_STATS")&&stats.is_ok(){
+  let (retention,retention_errors)=if config.boolean("LEARN_FROM_STATS"){
    match youtube::sync_retention_detailed(&config,&history).await{
     Ok((count,errors))=>(count,errors),
     Err(error)=>(0,vec![format!("Retention analytics refresh failed: {error:#}")])
