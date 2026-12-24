@@ -1473,7 +1473,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         (asset.path.clone(),asset.is_image,crate::generation::visual_asset_usable(&asset))
        }else{
         let scene=project.script.scenes.get(shot.index);
-        let prompt=scene.map(|v|if !v.image_prompt.trim().is_empty(){v.image_prompt.as_str()}else{v.search_query.as_str()})
+        let prompt=scene.map(|v|if !v.visual_prompt.trim().is_empty(){v.visual_prompt.as_str()}else{v.search_query.as_str()})
          .filter(|v|!v.trim().is_empty()).unwrap_or(project.script.topic.as_str());
         let fallback_prompt=format!("Production fallback for scene {} shot {}: {}. Distinct, restrained abstract background; do not imply factual imagery.",shot.index+1,shot.part+1,prompt);
         match engine.generate_recovery_visual(&fallback_prompt,shot.index+1+shot.part*1000).await{
@@ -1530,9 +1530,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let sfx_path=crate::sfx::build_with_director(&scene_starts,&director_sounds,cursor,&sfx_file,sound_effects,config.number("SFX_VOLUME").unwrap_or(0.75),chat_timeline).await.ok().flatten();
       let mut overlays:Vec<RenderOverlay>=serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
       let no_emoji=body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false);
-      let caption_emoji=body.get("emoji").and_then(Value::as_bool).unwrap_or(config.boolean("CAPTION_EMOJI"));
+      let caption_emoji_enabled=body.get("emoji").and_then(Value::as_bool).unwrap_or(config.boolean("CAPTION_EMOJI"));
       if no_emoji{overlays.retain(|overlay|overlay.kind!="emoji");}
-      else if caption_emoji{
+      else if caption_emoji_enabled{
        for timing in &sfx_timeline{
         let Some(scene)=project.script.scenes.get(timing.index)else{continue;};
         let text=format!("{} {}",scene.narration,scene.dialogue);
@@ -1646,9 +1646,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         if review_required{fields.insert("approval_status".into(),json!("needs-review"));}
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
         fields.insert("privacy".into(),json!(privacy));
-        let publish_to=body.get("publish_to").and_then(Value::as_array).map(|v|v.clone()).unwrap_or_else(||json!(config.list("PUBLISH_TO")));
+        let publish_to=body.get("publish_to").and_then(Value::as_array).cloned().unwrap_or_else(||config.list("PUBLISH_TO").into_iter().map(Value::String).collect());
         fields.insert("publish_to".into(),publish_to);
-        let publish_times=body.get("publish_times").and_then(Value::as_array).cloned().unwrap_or_else(||json!(config.list("PUBLISH_TIMES")));
+        let publish_times=body.get("publish_times").and_then(Value::as_array).cloned().unwrap_or_else(||config.list("PUBLISH_TIMES").into_iter().map(Value::String).collect());
         fields.insert("publish_times".into(),publish_times);
         let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||config.boolean("MATURE_TONE");
         let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE");
@@ -1722,7 +1722,7 @@ fn sample_default_niches(mut pool:Vec<String>,limit:usize)->Vec<String>{
 
 async fn enqueue_plan(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let count=body.get("count").and_then(Value::as_u64).unwrap_or(10).clamp(1,50) as usize;
- let niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::trim).filter(|v|!v.is_empty()).take(30).collect::<Vec<_>>()).unwrap_or_default();
+ let niches=body.get("niches").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(|v|v.trim().to_owned()).filter(|v|!v.is_empty()).take(30).collect::<Vec<_>>()).unwrap_or_default();
  let niche=if niches.is_empty(){body.get("niche").and_then(Value::as_str).unwrap_or("").trim().to_owned()}else{niches.join("; ")};
  let selected_default_niches=if niches.is_empty()&&niche.is_empty(){sample_default_niches(state.config.list("NICHES"),3)}else{Vec::new()};
  let search_niches_override=if !niches.is_empty(){niches.clone()}else if !niche.is_empty(){vec![niche.clone()]}else{selected_default_niches.clone()};
@@ -2101,7 +2101,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
    };
    let planned=clip_metadata.get(index).filter(|v|!v.is_null()).cloned().unwrap_or(Value::Null);
    let planned_hook=planned["hook_text"].as_str().unwrap_or("").trim();
-   let hook_text=if planned_hook.is_empty(){planned["title"].as_str().filter(|v|!v.trim().is_empty()).unwrap_or(fallback_title).to_owned()}else{planned_hook.to_owned()};
+   let hook_text=if planned_hook.is_empty(){planned["title"].as_str().filter(|v|!v.trim().is_empty()).unwrap_or("Untitled clip").to_owned()}else{planned_hook.to_owned()};
    let end_cta=body.get("end_cta").and_then(Value::as_str).filter(|value|!value.trim().is_empty()).or_else(||config.string("END_CTA")).unwrap_or("");
    let has_captions=!caption_text.trim().is_empty()&&tokio::fs::write(&captions_path,&caption_text).await.is_ok();
    let clip_render_duration=keep_ranges.iter().map(|(a,b)|(b-a).max(0.0)).sum::<f64>();
