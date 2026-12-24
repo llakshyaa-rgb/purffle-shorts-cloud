@@ -140,7 +140,7 @@ fn local_hour(row:&Value,timezone:&str)->Option<u32>{
  if let Ok(tz)=timezone.parse::<chrono_tz::Tz>(){Some(parsed.with_timezone(&tz).hour())}
  else{Some(parsed.with_timezone(&chrono::Local).hour())}
 }
-fn calibration(rows:&[Value],timezone:&str)->Value{
+pub(crate) fn calibration(rows:&[Value],timezone:&str)->Value{
  let now=chrono::Utc::now();
  let eligible=rows.iter().filter(|r|mature(r,&now)).collect::<Vec<_>>();
  let scored=eligible.iter().copied().filter(|r|!r["score"].is_null()&&!r["views"].is_null()).collect::<Vec<_>>();
