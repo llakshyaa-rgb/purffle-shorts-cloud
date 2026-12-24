@@ -493,6 +493,11 @@ class StudioServer:
                 CANCEL.clear()
                 self._persist_jobs()
                 self.changed()
+                # Run channel analytics only after a video job has fully finished.
+                # Queueing it here keeps stats/creative analysis out of the render path;
+                # the single worker will pick it up after this job has been finalized.
+                if job.kind == "make" and job.status == "done" and isinstance(job.result, dict) and job.result.get("ok") and job.result.get("id"):
+                    self.submit("refresh", {}, label="Post-video analytics refresh")
 
     def _run(self, job: Job, studio, s: Settings, p: dict) -> bool:
         from .script import script_from_data
