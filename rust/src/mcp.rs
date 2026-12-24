@@ -146,6 +146,7 @@ async fn ensure_studio(client:&Client,base:&str,token:&str)->Result<()>{
   anyhow::bail!("Studio at {base} is not reachable. For a remote engine, start Studio separately and check PURFFLE_ENGINE_URL/PURFFLE_ENGINE_TOKEN.");
  };
  let config=crate::config::EngineConfig::from_env()?;
+ tracing::info!("Starting local Purffle Studio at {base} for standalone CLI/MCP");
  let task=tokio::spawn(async move{crate::server::serve(&host,port,config).await});
  for _ in 0..50{
   if studio_healthy(client,base,token).await{return Ok(());}
