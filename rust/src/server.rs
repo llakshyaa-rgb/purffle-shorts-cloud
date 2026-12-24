@@ -1509,8 +1509,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
       let sfx_path=crate::sfx::build_with_director(&scene_starts,&director_sounds,cursor,&sfx_file,sound_effects,config.number("SFX_VOLUME").unwrap_or(0.75),chat_timeline).await.ok().flatten();
       let mut overlays:Vec<RenderOverlay>=serde_json::from_value(project.script.extra.get("overlays").cloned().unwrap_or(json!([]))).unwrap_or_default();
       let no_emoji=body.get("no_emoji").and_then(Value::as_bool).unwrap_or(false);
+      let caption_emoji=body.get("emoji").and_then(Value::as_bool).unwrap_or(config.boolean("CAPTION_EMOJI"));
       if no_emoji{overlays.retain(|overlay|overlay.kind!="emoji");}
-      else if config.boolean("CAPTION_EMOJI"){
+      else if caption_emoji{
        for timing in &sfx_timeline{
         let Some(scene)=project.script.scenes.get(timing.index)else{continue;};
         let text=format!("{} {}",scene.narration,scene.dialogue);
