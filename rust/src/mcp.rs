@@ -216,7 +216,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "clip_video"=>("POST","/api/clip".to_owned(),json!({"source":args["source"],"count":args["count"],"crop":args["crop"],"brief":args["prompt"],"jump_cuts":args["jump_cuts"].as_bool().map(Value::Bool).or_else(||args["no_jump_cuts"].as_bool().map(|v|Value::Bool(!v))).unwrap_or(Value::Null),"zoom":args["zoom"].as_bool().map(Value::Bool).or_else(||args["no_zoom"].as_bool().map(|v|Value::Bool(!v))).unwrap_or(Value::Null),"min_seconds":args["min_seconds"],"max_seconds":args["max_seconds"],"upload":args["upload"].as_bool().unwrap_or(false)})),
   "plan_ideas"=>("POST","/api/plan".to_owned(),json!({"count":args["count"],"niches":arg_niches(&args)})),
   "list_videos"|"history"=>("GET","/api/videos".to_owned(),Value::Null),
-  "stats"=>("POST","/api/growth/refresh".to_owned(),json!({})),
+  "stats"=>("POST","/api/stats".to_owned(),json!({})),
   "providers"=>("GET","/api/providers".to_owned(),Value::Null),
   "voices"=>("GET","/api/voices".to_owned(),Value::Null),
   "ideas"=>("GET","/api/ideas".to_owned(),Value::Null),
