@@ -474,10 +474,10 @@ function finished(j) {
 }
 
 document.addEventListener("click", e => {
-  const privateToggle = e.target.closest("[data-auto-private-toggle]");
-  if (privateToggle) {
-    store.set("autoPrivateUpload", !autoPrivateUploadEnabled());
-    paintAutoPrivateToggle();
+  const visibilityToggle = e.target.closest("[data-auto-visibility-toggle]");
+  if (visibilityToggle) {
+    store.set("autoUploadVisibility", autoUploadVisibility() === "private" ? "public" : "private");
+    paintAutoVisibilityToggle();
     return;
   }
   const auto = e.target.closest("[data-auto-next]");
@@ -554,7 +554,7 @@ function drawForm() {
   <section class="card">
     ${sh("01", "What is it about?")}
     <div class="src-tabs">${seg("mode", [["topic", "Topic"], ["url", "Web page"], ["queue", "Idea queue"], ["auto", "Surprise me"]], f.mode)}</div>
-    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><button class="btn sm auto-private-toggle" type="button" data-auto-private-toggle aria-pressed="false">Private auto-upload: OFF</button><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
+    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><button class="btn sm auto-visibility-toggle" type="button" data-auto-visibility-toggle aria-pressed="false">Upload as: Private</button><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
     ${f.mode === "topic" ? `<div class="field big"><div class="clearable-input"><input type="text" data-f="topic" value="${esc(f.topic)}" placeholder="Why octopuses have three hearts" aria-label="Topic"><button class="clear-field" type="button" data-clear-field="topic" aria-label="Clear topic" title="Clear topic">×</button></div><p class="hint">Broad or specific: the AI finds the surprising angle, using what people actually search for.</p></div>`
     : f.mode === "url" ? `<div class="field big"><input type="url" data-f="url" value="${esc(f.url)}" placeholder="https://… an article, a blog post or a Reddit post" aria-label="Web page"><p class="hint">The page's text becomes the script's source material.</p></div>`
     : f.mode === "queue" ? `<p class="hint">Uses the oldest idea in your queue (${i_ideas()} waiting). Plan more on the <a href="#ideas">Ideas</a> page.</p>`
@@ -647,7 +647,7 @@ function drawForm() {
     </div>
     <button class="btn rec" id="make-btn" type="button"><span class="dot"></span>Create video<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} ↵</kbd></button>
   </div>`;
-  paintAutoPrivateToggle();
+  paintAutoVisibilityToggle();
   bindForm();
   loadVoices();
 }
@@ -1191,25 +1191,21 @@ function closeDrawer() {
   document.body.style.overflow = "";
 }
 
-function autoPrivateUploadEnabled() {
-  return store.get("autoPrivateUpload", false) === true;
+function autoUploadVisibility() {
+  return store.get("autoUploadVisibility", "private") === "public" ? "public" : "private";
 }
-function paintAutoPrivateToggle() {
-  const button = $("[data-auto-private-toggle]");
+function paintAutoVisibilityToggle() {
+  const button = $("[data-auto-visibility-toggle]");
   if (!button) return;
-  const enabled = autoPrivateUploadEnabled();
-  button.textContent = `Private auto-upload: ${enabled ? "ON" : "OFF"}`;
-  button.setAttribute("aria-pressed", String(enabled));
-  button.classList.toggle("primary", enabled);
+  const visibility = autoUploadVisibility();
+  button.textContent = `Upload as: ${visibility === "public" ? "Public" : "Private"}`;
+  button.setAttribute("aria-pressed", String(visibility === "public"));
 }
 async function startAutoCreator() {
-  const privateUpload = autoPrivateUploadEnabled();
-  const message = privateUpload
-    ? "Auto Creator will upload the finished video as PRIVATE. It will never publish publicly automatically."
-    : "Auto Creator will only create the video locally. You can review it and approve publishing from the video viewer.";
-  if (!confirm(message)) return;
+  const privacy = autoUploadVisibility();
+  if (!confirm(`Let Purffle choose a fresh topic and make the next video? It will upload as ${privacy.toUpperCase()}.`)) return;
   try {
-    const r = await post("/api/make-next", payload({auto_private_upload: privateUpload, upload: privateUpload, privacy: "private"}));
+    const r = await post("/api/make-next", payload({upload: true, privacy}));
     S.seen.set(r.job, "queued");
     S.createJob = { id: r.job, kind: "make", session: TOKEN };
     store.set("createJob", S.createJob);
