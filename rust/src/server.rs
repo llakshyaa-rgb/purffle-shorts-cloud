@@ -707,7 +707,7 @@ fn combined_jobs(state:&AppState,limit:usize)->Vec<Value>{
     if id<=0{continue;}
     job["id"]=json!(-id);
     job["source"]=json!("python");
-    if job.get("input").is_none(){job["input"]=job.get("params").cloned().unwrap_or(Value::Null);}
+    if job.get("input").is_none(){let params=job.get("params").cloned().unwrap_or(Value::Null);job["input"]=params;}
     rows.push(job);
    }
   }
