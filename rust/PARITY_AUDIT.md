@@ -615,3 +615,4 @@ These are implementation-level parity improvements. They do not establish that e
 - MCP list_videos now emits the same readable per-video text lines and empty-library message as Python, while draft_script returns pretty-printed script JSON rather than a compact wrapper. Regression coverage was added for the list output.
 - MCP plan_ideas and upload_video now format successful results as the same readable per-item/per-destination text expected by Python clients; plan, list, draft and upload response formatting has regression coverage.
 - MCP clip_video now preserves clip title/score/reason in job results and formats successful and failed clips with Python-style descriptions; regression coverage includes both paths.
+- MCP make_short now returns a concise Python-style video summary with ID, status, file, duration, script score, warnings and queued upload/translation work rather than exposing the full job JSON. Regression coverage was added.
