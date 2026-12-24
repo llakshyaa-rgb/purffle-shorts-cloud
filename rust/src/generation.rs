@@ -563,7 +563,7 @@ impl GenerationEngine {
                     match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote.await
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
                 }else if local_requested{
-                    let remote_result=remote().await;
+                    let remote_result=remote.await;
                     drop(remote);
                     match remote_result{Ok(asset)=>Ok(asset),Err(remote_error)=>{
                         match self.generate_local_media(&scene.search_query,index+1,avoid_media_ids,&mut used_media_in_job).await{
@@ -573,9 +573,9 @@ impl GenerationEngine {
                         }
                     }}
                 }else if local_assets&&!character_film{
-                    match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
+                    match remote.await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
                         .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
-                }else{remote().await};
+                }else{remote.await};
                 match visual {
                     Ok(asset)=>visuals.push(asset),
                     Err(error)=>warnings.push(format!("Scene {} visual: {error:#}",index+1)),
@@ -681,9 +681,9 @@ impl GenerationEngine {
                     }else if offline{
                         self.generate_offline_visual(&shot_prompt,index+1+part*1000).await
                     }else if local_assets&&local_first{
-                        match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote().await.map_err(|remote_error|anyhow::anyhow!("local shot artwork failed ({local_error:#}); remote shot failed ({remote_error:#})"))}
+                        match local().await{Ok(asset)=>Ok(asset),Err(local_error)=>remote.await.map_err(|remote_error|anyhow::anyhow!("local shot artwork failed ({local_error:#}); remote shot failed ({remote_error:#})"))}
                     }else if local_requested{
-                        let remote_result=remote().await;drop(remote);
+                        let remote_result=remote.await;
                         match remote_result{Ok(asset)=>Ok(asset),Err(remote_error)=>{
                             match self.generate_local_media(&query,index+1,avoid_media_ids,&mut used_media_in_job).await{
                                 Ok(asset)=>Ok(asset),
@@ -692,8 +692,8 @@ impl GenerationEngine {
                             }
                         }}
                     }else if local_assets&&!character_film{
-                        match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await.map_err(|local_error|anyhow::anyhow!("remote shot failed ({remote_error:#}); local artwork failed ({local_error:#})"))}
-                    }else{remote().await};
+                        match remote.await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await.map_err(|local_error|anyhow::anyhow!("remote shot failed ({remote_error:#}); local artwork failed ({local_error:#})"))}
+                    }else{remote.await};
                     match visual{Ok(mut asset)=>{asset.scene=index+1;asset.part=part;visuals.push(asset);},Err(error)=>warnings.push(format!("Scene {} shot {} visual: {error:#}",index+1,part+1))}
                 }
             }
