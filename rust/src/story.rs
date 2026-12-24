@@ -167,11 +167,11 @@ fn first_emoji(value:&str)->String{
  let mut out=String::new();let mut joined=false;
  for ch in chars.into_iter().skip(index){
   let n=ch as u32;
-  if out.is_empty()||(0xFE00..=0xFE0F).contains(&n)||ch=='\\u{200D}'||(0x1F3FB..=0x1F3FF).contains(&n)||joined{
-   out.push(ch);joined=ch=='\\u{200D}';
+  if out.is_empty()||(0xFE00..=0xFE0F).contains(&n)||ch=='\u{200D}'||(0x1F3FB..=0x1F3FF).contains(&n)||joined{
+   out.push(ch);joined=ch=='\u{200D}';
   }else{break;}
  }
- out.trim_end_matches('\\u{200D}').to_owned()
+ out.trim_end_matches('\u{200D}').to_owned()
 }
 impl ScriptDocument {
     pub fn from_json(input: &str) -> Result<Self> {
@@ -413,7 +413,7 @@ impl ScriptDocument {
   assert_eq!(strip_emoji_text("Plus ➕ and star ⭐ and brain 🧠"),"Plus  and star  and brain ");
  }
  #[test] fn accepts_python_string_or_list_shapes_and_coerces_scalar_fields(){
-  let mut d=ScriptDocument::from_json(r#"{"title":42,"hashtags":"#ocean","cast":[1,"Mira"],"scenes":[{"narration":99,"speaker":2,"search_query":false,"emphasis":"99","image_prompt":17}]}"#).unwrap();
+  let mut d=ScriptDocument::from_json(r##"{"title":42,"hashtags":"#ocean","cast":[1,"Mira"],"scenes":[{"narration":99,"speaker":2,"search_query":false,"emphasis":"99","image_prompt":17}]}"##).unwrap();
   d.normalize("topic","reddit","en",40).unwrap();
   assert_eq!(d.title,"42");
   assert_eq!(d.scenes[0].narration,"99");
