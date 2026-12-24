@@ -208,7 +208,7 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
         let n=scene.narration.to_lowercase();let q=scene.search_query.to_lowercase();
         let text=format!("{} {} {}",n,q,scene.visual_prompt.to_lowercase());
         let generic=q.trim().is_empty()||["abstract","transition","background","gradient"].contains(&q.trim());
-        let is_abstract=abstract_words.iter().any(|p|n.contains(p))||(generic&&n.split_whitespace().count()<=8);
+        let is_abstract=abstract_beat(&scene.narration,&scene.search_query);
         let mode=if is_abstract&&style!="fantasy"&&style!="gaming"{"gradient"}
             else if style=="fantasy"||style=="gaming"{"footage"}
             else if has(&text,&diagram_words)&&!["story","reddit","chat"].contains(&style)&&i%3!=2{"diagram"}
@@ -254,6 +254,10 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn short_concrete_beats_do_not_become_gradients(){
+        let s=ScriptDocument::from_json(r#"{\"style\":\"facts\",\"scenes\":[{\"narration\":\"The octopus changes color.\",\"search_query\":\"\"}]}"#).unwrap();
+        assert_ne!(direct(&s)[0][\"visual_mode\"],\"gradient\");
+    }
     #[test]fn abstract_beats_use_gradients(){
         let s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"And that is why it matters.","search_query":""}]}"#).unwrap();
         assert_eq!(direct(&s)[0]["visual_mode"],"gradient");
