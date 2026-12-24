@@ -242,3 +242,23 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   }
  }
 }
+
+#[cfg(test)]
+mod mcp_parity_tests{
+ use super::*;
+ #[test]fn all_python_mcp_tools_are_exposed_by_rust(){
+  let tools=tool_definitions();
+  for name in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video"]{
+   assert!(tools.as_array().unwrap().iter().any(|tool|tool["name"]==name),"missing MCP tool {name}");
+  }
+ }
+ #[test]fn make_short_schema_matches_python_duration_style_and_aspect_limits(){
+  let tools=tool_definitions();
+  let make=tools.as_array().unwrap().iter().find(|tool|tool["name"]=="make_short").unwrap();
+  let schema=&make["inputSchema"]["properties"];
+  assert_eq!(schema["duration_seconds"]["minimum"],10);
+  assert_eq!(schema["duration_seconds"]["maximum"],170);
+  assert_eq!(schema["aspect"]["enum"],json!(["9:16","16:9","1:1","4:5"]));
+  assert_eq!(schema["style"]["enum"],json!(["auto","facts","story","listicle","myth","quiz","motivational","news","explainer","dialogue","chat","reddit"]));
+ }
+}
