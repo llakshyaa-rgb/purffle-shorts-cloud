@@ -275,7 +275,7 @@ async fn upload_captions(client:&Client,bearer:&str,path:&Path,language:&str,vid
  Ok(())
 }
 pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
- let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
+ let ids=history.live_video_ids(500)?;if ids.is_empty(){return Ok(0);}
  // Match Python: a configured public-data API key avoids requiring OAuth for video statistics.
  let api_key=config.string("YOUTUBE_API_KEY").filter(|value|!value.trim().is_empty()).map(str::to_owned);
  let bearer=if api_key.is_none(){Some(access_token(config).await?)}else{None};
@@ -300,7 +300,7 @@ fn retention_columns_complete(headers:&[String])->bool{
   .iter().all(|name|headers.iter().any(|header|header==name))
 }
 pub async fn sync_retention_detailed(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<(usize,Vec<String>)>{
- let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok((0,Vec::new()));}
+ let ids=history.live_video_ids(500)?;if ids.is_empty(){return Ok((0,Vec::new()));}
  let bearer=access_token(config).await?;let client=Client::new();
  let end=Utc::now().date_naive()-chrono::Days::new(2);
  let start=end-chrono::Days::new(365);
