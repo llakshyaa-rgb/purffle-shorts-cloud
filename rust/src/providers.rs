@@ -58,7 +58,16 @@ impl ProviderClient {
                 names.extend(AUTO_ORDER.iter().map(|v|v.to_string()));
             }
         }else{
-            names.extend(config.list("LLM_FALLBACKS"));
+            // Ignore stale/unsupported legacy fallbacks (notably OpenRouter).
+            // Cloudflare Workers AI is the supported no-extra-provider fallback
+            // when its account token is configured.
+            names.extend(config.list("LLM_FALLBACKS").into_iter()
+                .filter(|name| name != "openrouter"
+                    && PRESETS.iter().any(|preset| preset.name == name)));
+            if config.cloudflare_api_token.as_ref().is_some_and(|token| !token.trim().is_empty()) {
+                names.extend(["cloudflare_gemma","cloudflare_glm","cloudflare_gpt_oss","cloudflare_llama"]
+                    .into_iter().map(str::to_owned));
+            }
         }
         let mut seen=std::collections::HashSet::new();
         let mut errors=Vec::new();
