@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 static POLLINATIONS_LOCK:tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
-use crate::{cache::ContentCache, config::EngineConfig, image_router, media::{MediaClient,MediaSearch}, providers::{ChatMessage, ProviderClient, resolve_provider}, story::ScriptDocument};
+use crate::{cache::ContentCache, config::EngineConfig, image_router, media::{MediaClient,MediaSearch}, providers::{self, ChatMessage, ProviderClient, ResolvedProvider, resolve_provider}, story::ScriptDocument};
 
 #[derive(Clone)]
 pub struct GenerationEngine {
@@ -879,6 +879,8 @@ impl GenerationEngine {
         Ok(VisualAsset{scene,part:0,model:"offline-procedural".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
+}
+
 fn stock_stem(word:&str)->String{
  let mut w=word.to_ascii_lowercase();
  if w.len()<=3{return w;}
@@ -934,6 +936,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
  }
  stock_relevance(item,query)>=0.34
 }
+impl GenerationEngine {
     async fn generate_local_media(&self,query:&str,scene:usize,avoid:&[String],used:&mut std::collections::HashSet<String>)->Result<VisualAsset>{
         let root=PathBuf::from(self.config.string("MEDIA_DIR").unwrap_or("media"));
         anyhow::ensure!(root.is_dir(),"local media directory does not exist: {}",root.display());
