@@ -580,20 +580,19 @@ async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(Statu
  Ok(Json(json!({"jobs":jobs,"skipped":skipped,"count":jobs.len()})))
 }
 async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- match youtube::sync_stats(&state.config,&state.history).await{
-  Ok(updated)=>{
-   let (retention,retention_errors)=if state.config.boolean("LEARN_FROM_STATS"){
-    match youtube::sync_retention_detailed(&state.config,&state.history).await{
-     Ok(result)=>result,
-     Err(error)=>(0,vec![format!("YouTube Analytics retention unavailable: {error:#}")])
-    }
-   }else{(0,Vec::new())};
-   let rows=state.history.all_videos().unwrap_or_default();
-   let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
-   Ok(Json(json!({"updated":updated,"retention_updated":retention,"retention_errors":retention_errors,"updated_at":chrono::Utc::now().to_rfc3339(),"report":report})))
-  },
-  Err(e)=>Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))
- }
+ let (updated,stats_errors)=match youtube::sync_stats(&state.config,&state.history).await{
+  Ok(count)=>(count,Vec::<String>::new()),
+  Err(error)=>(0,vec![format!("Public YouTube video statistics unavailable: {error:#}")])
+ };
+ let (retention,retention_errors)=if state.config.boolean("LEARN_FROM_STATS"){
+  match youtube::sync_retention_detailed(&state.config,&state.history).await{
+   Ok(result)=>result,
+   Err(error)=>(0,vec![format!("YouTube Analytics retention unavailable: {error:#}")])
+  }
+ }else{(0,Vec::new())};
+ let rows=state.history.all_videos().unwrap_or_default();
+ let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
+ Ok(Json(json!({"updated":updated,"stats_errors":stats_errors,"retention_updated":retention,"retention_errors":retention_errors,"updated_at":chrono::Utc::now().to_rfc3339(),"report":report})))
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.all_videos().unwrap_or_default();
