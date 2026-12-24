@@ -259,6 +259,7 @@ mod mcp_parity_tests{
   assert_eq!(schema["duration_seconds"]["minimum"],10);
   assert_eq!(schema["duration_seconds"]["maximum"],170);
   assert_eq!(schema["aspect"]["enum"],json!(["9:16","16:9","1:1","4:5"]));
+  assert_eq!(schema["layout"]["enum"],json!(["full","split"]));
   assert_eq!(schema["style"]["enum"],json!(["auto","facts","story","listicle","myth","quiz","motivational","news","explainer","dialogue","chat","reddit"]));
  }
 }
