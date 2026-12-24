@@ -3,6 +3,7 @@ AI-content disclosure, playlists and quota awareness."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import pickle
@@ -73,7 +74,31 @@ def get_credentials(settings: Settings, interactive: bool = True, extra_scopes: 
     token = Path(settings.token_file)
     creds = None
     if token.exists():
-        creds = Credentials.from_authorized_user_file(str(token))
+        # Accept both Google's authorized-user JSON and OAuth response JSON.
+        # Some token writers use access_token/scope/expires_at rather than
+        # Google's token/scopes/expiry names. Preserve the actual granted
+        # scopes; never substitute the scopes requested by this application.
+        try:
+            token_info = json.loads(token.read_text(encoding="utf-8"))
+            if "token" not in token_info and token_info.get("access_token"):
+                token_info["token"] = token_info["access_token"]
+            if "scopes" not in token_info and token_info.get("scope"):
+                token_info["scopes"] = token_info["scope"].split()
+            if not token_info.get("expiry") and token_info.get("expires_at") is not None:
+                expires_at = token_info["expires_at"]
+                if isinstance(expires_at, (int, float)) or str(expires_at).strip().isdigit():
+                    timestamp = float(expires_at)
+                    if timestamp > 10_000_000_000:  # milliseconds -> seconds
+                        timestamp /= 1000
+                    token_info["expiry"] = datetime.fromtimestamp(
+                        timestamp, timezone.utc
+                    ).isoformat()
+                else:
+                    token_info["expiry"] = str(expires_at).replace("Z", "+00:00")
+            creds = Credentials.from_authorized_user_info(token_info)
+        except (ValueError, TypeError, KeyError) as e:
+            log.warning("Could not read saved YouTube token.json: %s", e)
+            creds = None
     else:
         creds = _load_legacy_pickle()
     if creds is not None and not creds.has_scopes(scopes):
