@@ -46,6 +46,7 @@ impl History {
   // Upgrade databases created by earlier Rust builds without losing history.
   let mut stmt=db.prepare("PRAGMA table_info(videos)")?;
   let existing:HashSet<String>=stmt.query_map([],|r|r.get::<_,String>(1))?.collect::<rusqlite::Result<_>>()?;
+  drop(stmt);
   for (name,kind) in [
    ("score","INTEGER"),("parent_id","INTEGER"),("views","INTEGER"),("likes","INTEGER"),("comments","INTEGER"),
    ("stats_at","TEXT"),("approval_status","TEXT NOT NULL DEFAULT 'pending'"),("mature_tone","INTEGER NOT NULL DEFAULT 0"),
