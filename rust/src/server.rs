@@ -2671,7 +2671,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     start:0.0,duration:translation_total.max(1.0),position:"center".into(),accent:"#5268D8".into(),animation:"slide_left".into(),
     messages,message_speakers,message_times,emoji_image:None});}
   }
-  let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.display().to_string(),total_duration:Some(translation_total),width:w,height:h,
+  let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.clone(),total_duration:Some(translation_total),width:w,height:h,
    fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:music_path.map(|p|p.display().to_string()),
    music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:sfx_path.map(|p|p.display().to_string()),sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
    overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
@@ -2739,6 +2739,15 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
  Ok(Json(json!({"job":job_id,"source_video_id":source_id,"target_language":language})))
 }
 
+async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let output_dir=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
+ let alternate=state.config.string("TTS_VOICE_B");
+ match state.speech.synthesize_with_fallback(request,&output_dir,alternate).await{
+  Ok(result)=>Ok(Json(json!(result))),
+  Err(error)=>{tracing::error!("speech synthesis failed: {error:#}");Err((StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{error:#}")}))))}
+ }
+}
+
 async fn tts_status(State(state):State<AppState>)->Json<Value>{
   let config=&state.config;
   let engine=config.string("TTS_ENGINE").unwrap_or("edge");
@@ -2773,6 +2782,15 @@ async fn tts_status(State(state):State<AppState>)->Json<Value>{
    "model":model,"ready":active&&key_ready,"credential_ready":key_ready,"engines":engines,
    "model_cache_dir":model_cache.display().to_string(),"model_cache_present":cache_exists,
    "notes":"Kokoro uses native Rust ONNX when model/voice packs exist, then a local HTTP endpoint or compatibility Python worker; Coqui uses a local HTTP endpoint or compatibility Python worker."}))
+}
+
+async fn asset_library_list(State(state):State<AppState>,axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
+ let root=Path::new(state.config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
+ let limit=q.get("limit").and_then(|v|v.parse::<usize>().ok()).unwrap_or(100);
+ match crate::asset_library::list(&root,limit){
+  Ok(items)=>Ok(Json(json!({"items":items,"count":items.len()}))),
+  Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":format!("{e:#}")}))))
+ }
 }
 
 async fn asset_library_delete(State(state):State<AppState>,axum::extract::Query(q):axum::extract::Query<std::collections::HashMap<String,String>>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
@@ -2845,7 +2863,7 @@ fn start_publish_scheduler(state:AppState){
     if let Some(id)=row["id"].as_i64(){let _=state.history.update_video(id,&serde_json::Map::from_iter([("status".into(),json!("uploading"))]));let _=spawn_youtube_upload(state.clone(),id);}
    }
   }
- })
+ });
 }
 
 pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
@@ -2859,13 +2877,13 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let asset_dir=config.cache_dir.join("visuals");
     let character_asset_dir=Path::new(config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
     let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
-    let jobs=JobRegistry::with_history(config.worker_limit,history.clone());
-    let heartbeat_jobs=jobs.clone();
+    let job_registry=JobRegistry::with_history(config.worker_limit,history.clone());
+    let heartbeat_jobs=job_registry.clone();
     tokio::spawn(async move{
      let mut ticker=tokio::time::interval(std::time::Duration::from_secs(15));
      loop{ticker.tick().await;heartbeat_jobs.heartbeat();}
     });
-    let state=AppState{config,generation,speech,media,history,jobs};
+    let state=AppState{config,generation,speech,media,history,jobs:job_registry};
     start_publish_scheduler(state.clone());
     let app=Router::new()
         .route("/",get(studio_index))
