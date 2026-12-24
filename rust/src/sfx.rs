@@ -32,7 +32,7 @@ pub fn events_for(scene_starts:&[f64],message_starts:&[f64],hook:bool,min_gap:f6
  if !message_starts.is_empty(){events.extend(message_starts.iter().filter(|t|t.is_finite()&&**t>=0.0).map(|t|(*t,"pop".into())));return events;}
  let palette=["whoosh","click","sparkle","bass_drop","glitch","boing","record_scratch","riser"];
  let seed=scene_starts.iter().map(|t|(*t*1000.0) as u64).fold(scene_starts.len() as u64*7919,|a,b|a.wrapping_add(b));
- let mut rng=seed.max(1);let mut last=-9.0;
+ let mut rng=seed.max(1);let mut last=if hook{0.05}else{-9.0};
  for (i,t) in scene_starts.iter().copied().enumerate(){if !t.is_finite()||t-last<min_gap{continue;}let pick=(i+(noise(&mut rng).abs()*palette.len() as f64) as usize)%palette.len();events.push((t,palette[pick].into()));last=t;}
  events
 }
