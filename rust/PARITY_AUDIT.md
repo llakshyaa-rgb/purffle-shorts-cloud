@@ -618,3 +618,4 @@ These are implementation-level parity improvements. They do not establish that e
 - MCP make_short now returns a concise Python-style video summary with ID, status, file, duration, script score, warnings and queued upload/translation work rather than exposing the full job JSON. Regression coverage was added.
 - Cloudflare image AUTO routing now includes the Python symbolic visual metaphor trigger alongside the existing hero, complex-action, simple-object and low-complexity scene phrase rules.
 - OpenAI DALL·E image requests now match Python size selection, DALL·E 3 HD / DALL·E 2 standard quality, and b64_json response format; GPT-image reference edits remain on the image-edits endpoint with medium quality.
+- OpenAI image generation and reference-edit prompts are no longer truncated at an arbitrary 4,000 characters; they are sent in full as in Python. Cloudflare’s provider-specific 2,048-character limit remains unchanged.
