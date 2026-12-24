@@ -582,20 +582,33 @@ async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(Statu
  }
  Ok(Json(json!({"jobs":jobs,"skipped":skipped,"count":jobs.len()})))
 }
-async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
- let (updated,stats_errors)=match youtube::sync_stats(&state.config,&state.history).await{
-  Ok(count)=>(count,Vec::<String>::new()),
-  Err(error)=>(0,vec![format!("Public YouTube video statistics unavailable: {error:#}")])
- };
- let (retention,retention_errors)=if state.config.boolean("LEARN_FROM_STATS"){
-  match youtube::sync_retention_detailed(&state.config,&state.history).await{
-   Ok(result)=>result,
-   Err(error)=>(0,vec![format!("YouTube Analytics retention unavailable: {error:#}")])
-  }
- }else{(0,Vec::new())};
- let rows=state.history.all_videos().unwrap_or_default();
- let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
- Ok(Json(json!({"updated":updated,"stats_errors":stats_errors,"retention_updated":retention,"retention_errors":retention_errors,"updated_at":chrono::Utc::now().to_rfc3339(),"report":report})))
+async fn refresh_youtube_stats(State(state):State<AppState>)->Json<Value>{
+ let (id,token)=state.jobs.create("stats","Refresh channel stats");
+ let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let config=state.config.clone();
+ tokio::spawn(async move{
+  let permit=tokio::select!{
+   _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
+   permit=slots.acquire()=>permit,
+  };
+  let Some(_permit)=permit else{jobs.fail(id,"Job queue is shutting down".into());return;};
+  jobs.update(id,"running",15,"syncing","Refreshing public YouTube video statistics");
+  let (updated,stats_errors)=match youtube::sync_stats(&config,&history).await{
+   Ok(count)=>(count,Vec::<String>::new()),
+   Err(error)=>(0,vec![format!("Public YouTube video statistics unavailable: {error:#}")])
+  };
+  let (retention,retention_errors)=if config.boolean("LEARN_FROM_STATS"){
+   match youtube::sync_retention_detailed(&config,&history).await{
+    Ok(result)=>result,
+    Err(error)=>(0,vec![format!("YouTube Analytics retention unavailable: {error:#}")])
+   }
+  }else{(0,Vec::new())};
+  let rows=history.all_videos().unwrap_or_default();
+  let report=crate::analytics::report_with_timezone(&rows,config.string("TIMEZONE").unwrap_or(""));
+  let result=json!({"updated":updated,"stats_errors":stats_errors,"retention_updated":retention,"retention_errors":retention_errors,
+   "updated_at":chrono::Utc::now().to_rfc3339(),"report":report});
+  jobs.finish(id,result);
+ });
+ Json(json!({"job":id}))
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
     // Python Studio.growth(refresh=false) returns the cached snapshot without network calls.
