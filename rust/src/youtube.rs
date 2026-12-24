@@ -19,7 +19,8 @@ struct ClientFile { installed:Option<ClientDetails>, web:Option<ClientDetails> }
 #[derive(Clone,Debug,Deserialize)]
 struct ClientDetails { client_id:String,client_secret:String,auth_uri:Option<String>,token_uri:Option<String>,redirect_uris:Option<Vec<String>> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
-pub struct Token { access_token:String,#[serde(default)] refresh_token:Option<String>,expires_at:i64,#[serde(default)] token_type:String,#[serde(default)] scope:String }
+pub struct Token { access_token:String,#[serde(default)] refresh_token:Option<String>,expires_at:i64,#[serde(default)] token_type:String,#[serde(default)] scope:String,
+ #[serde(default,skip_serializing_if="Option::is_none")] client_id:Option<String>,#[serde(default,skip_serializing_if="Option::is_none")] client_secret:Option<String>,#[serde(default,skip_serializing_if="Option::is_none")] token_uri:Option<String> }
 #[derive(Deserialize)]
 struct TokenWire {access_token:String,#[serde(default)] refresh_token:Option<String>,#[serde(default)] expires_in:i64,#[serde(default)] token_type:String,#[serde(default)] scope:String}
 #[derive(Clone,Debug,Serialize)]
@@ -109,7 +110,8 @@ pub async fn finish_auth(config:&crate::config::EngineConfig,history:&crate::his
  let status=response.status();let body=response.text().await?;
  anyhow::ensure!(status.is_success(),"Google token exchange failed (HTTP {status}): {}",body.chars().take(500).collect::<String>());
  let wire:TokenWire=serde_json::from_str(&body).context("Google returned an invalid token response")?;
- let token=Token{access_token:wire.access_token,refresh_token:wire.refresh_token,expires_at:Utc::now().timestamp()+wire.expires_in.max(0),token_type:wire.token_type,scope:wire.scope};
+ let token=Token{access_token:wire.access_token,refresh_token:wire.refresh_token,expires_at:Utc::now().timestamp()+wire.expires_in.max(0),token_type:wire.token_type,scope:wire.scope,
+  client_id:Some(client.client_id.clone()),client_secret:Some(client.client_secret.clone()),token_uri:client.token_uri.clone()};
  save_token(config,&token).await?;
  Ok(())
 }
@@ -130,7 +132,9 @@ fn parse_saved_token(raw:&[u8])->Result<Token>{
   .and_then(|raw|chrono::DateTime::parse_from_rfc3339(raw).ok()).map(|dt|dt.timestamp())).unwrap_or(0);
  let scope=value.get("scope").and_then(Value::as_str).map(str::to_owned).or_else(||value.get("scopes").and_then(Value::as_array)
   .map(|items|items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))).unwrap_or_default();
- Ok(Token{access_token,refresh_token,expires_at,token_type:value.get("token_type").and_then(Value::as_str).unwrap_or("Bearer").to_owned(),scope})
+ Ok(Token{access_token,refresh_token,expires_at,token_type:value.get("token_type").and_then(Value::as_str).unwrap_or("Bearer").to_owned(),scope,
+  client_id:value.get("client_id").and_then(Value::as_str).map(str::to_owned),client_secret:value.get("client_secret").and_then(Value::as_str).map(str::to_owned),
+  token_uri:value.get("token_uri").and_then(Value::as_str).map(str::to_owned)})
 }
 async fn load_token(config:&crate::config::EngineConfig)->Result<Token>{
  let (_,path)=paths(config);let raw=fs::read(&path).await.with_context(||format!("YouTube is not connected. Connect it in Studio (token file: {}).",path.display()))?;
@@ -140,7 +144,13 @@ async fn access_token(config:&crate::config::EngineConfig)->Result<String>{
  let mut token=load_token(config).await?;
  if token.expires_at>Utc::now().timestamp()+90{return Ok(token.access_token);}
  let refresh=token.refresh_token.clone().context("YouTube refresh token is missing; reconnect YouTube")?;
- let client=client_details(config)?;
+ let client=match client_details(config){
+  Ok(client)=>client,
+  Err(error)=>{
+   let (Some(client_id),Some(client_secret))=(token.client_id.clone(),token.client_secret.clone())else{return Err(error)};
+   ClientDetails{client_id,client_secret,auth_uri:None,token_uri:token.token_uri.clone(),redirect_uris:None}
+  }
+ };
  let response=Client::new().post(client.token_uri.as_deref().unwrap_or(TOKEN_URL))
   .form(&[("client_id",client.client_id.as_str()),("client_secret",client.client_secret.as_str()),("refresh_token",refresh.as_str()),("grant_type","refresh_token")]).send().await?;
  let status=response.status();let body=response.text().await?;
