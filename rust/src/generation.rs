@@ -1076,7 +1076,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             self.send_image_with_retry(||{
                 let part=reqwest::multipart::Part::bytes(bytes.clone()).file_name(filename.to_owned()).mime_str(mime).expect("static image MIME is valid");
                 let form=reqwest::multipart::Form::new()
-                    .text("model",model.to_owned()).text("prompt",prompt.chars().take(4000).collect::<String>())
+                    .text("model",model.to_owned()).text("prompt",prompt.to_owned())
                     .text("n","1").text("size",size.to_owned()).text("quality","medium")
                     .part("image",part);
                 self.http.post("https://api.openai.com/v1/images/edits").bearer_auth(key).multipart(form)
@@ -1084,7 +1084,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         }else{
             self.send_image_with_retry(||self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
                 .json(&{
-                    let mut body=json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":quality});
+                    let mut body=json!({"model":model,"prompt":prompt.to_owned(),"n":1,"size":size,"quality":quality});
                     if dall_e{body["response_format"]=json!("b64_json");}body
                 }),
                 "OpenAI image").await?
