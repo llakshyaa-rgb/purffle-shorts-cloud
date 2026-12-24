@@ -190,8 +190,11 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
  let scheduled=row.get("publish_at").and_then(Value::as_str).filter(|s|!s.is_empty()).map(str::to_owned)
   .or_else(||next_publish_slot(config,history));
  let privacy=if scheduled.is_some(){"private"}else{row.get("privacy").and_then(Value::as_str).or_else(||config.string("PRIVACY")).or_else(||config.string("YT_PRIVACY")).unwrap_or("private")};
- let script_value=row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
-  .and_then(|raw|serde_json::from_str::<Value>(&raw).ok());
+ let script_value=row.get("folder").and_then(Value::as_str).filter(|folder|!folder.trim().is_empty())
+  .and_then(|folder|std::fs::read_to_string(Path::new(folder).join("script.json")).ok())
+  .and_then(|raw|serde_json::from_str::<Value>(&raw).ok())
+  .or_else(||row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
+   .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()));
  let made_for_kids=crate::audience::classify_made_for_kids(
   row.get("title").and_then(Value::as_str).unwrap_or(""),
   row.get("description").and_then(Value::as_str).unwrap_or(""),script_value.as_ref()
