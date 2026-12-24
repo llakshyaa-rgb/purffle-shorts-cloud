@@ -445,7 +445,9 @@ class StudioServer:
                         # work inside the critical path of every generated video.
                         learning = read_learning(self.studio.history)
                         p["topic"] = None
-                        p["source"] = None
+                        # Auto Creator always delegates topic choice to the AI director,
+                        # even if a legacy local TOPIC_SOURCES setting says "niche".
+                        p["source"] = "ai"
                         # Auto Creator chooses the topic, not the format. Keep the user's
                         # selected format and duration (especially longform + 6 minutes).
                         # Auto Creator uses the visibility selected beside its button.
