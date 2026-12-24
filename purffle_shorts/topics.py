@@ -72,6 +72,22 @@ def from_niche(settings: Settings, history: History | None = None) -> Topic:
     return Topic(random.choice(niches), "niche", key="")
 
 
+def from_ai(settings: Settings, history: History, llm) -> Topic:
+    """Ask the configured model for a fresh topic."""
+    if llm is None:
+        return from_niche(settings, history)
+    niches = settings.niches or ["interesting stories and unusual ideas"]
+    recent = [str(x.get("topic") or x.get("subject") or "") for x in history.recent(60)]
+    system = "Choose a fresh, specific YouTube topic within these niches. Do not repeat recent topics. Return JSON only."
+    user = "Niches: " + "; ".join(niches) + "\nRecent topics to avoid: " + "; ".join(recent)
+    schema = {"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]}
+    data = llm.complete_json(system, user, schema=schema, max_tokens=300, temperature=0.9)
+    subject = str(data.get("topic") or "").strip()
+    if not subject or subject.casefold() in {x.casefold() for x in recent}:
+        raise ValueError("AI returned an invalid or recently used topic")
+    return Topic(subject, "ai", key="ai:" + subject.casefold())
+
+
 def from_file(settings: Settings, history: History) -> Topic | None:
     p = Path(settings.topics_file)
     if not p.exists():
