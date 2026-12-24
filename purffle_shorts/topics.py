@@ -73,19 +73,56 @@ def from_niche(settings: Settings, history: History | None = None) -> Topic:
 
 
 def from_ai(settings: Settings, history: History, llm) -> Topic:
-    """Ask the configured model for a fresh topic."""
+    """Create a topic with AI, informed by live trend and YouTube autocomplete signals."""
     if llm is None:
         return from_niche(settings, history)
-    niches = settings.niches or ["interesting stories and unusual ideas"]
+    from . import seo
+    niches = list(dict.fromkeys(settings.niches or ["interesting stories and unusual ideas"]))
     recent = [str(x.get("topic") or x.get("subject") or "") for x in history.recent(60)]
-    system = "Choose a fresh, specific YouTube topic within these niches. Do not repeat recent topics. Return JSON only."
-    user = "Niches: " + "; ".join(niches) + "\nRecent topics to avoid: " + "; ".join(recent)
-    schema = {"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]}
-    data = llm.complete_json(system, user, schema=schema, max_tokens=300, temperature=0.9)
-    subject = str(data.get("topic") or "").strip()
-    if not subject or subject.casefold() in {x.casefold() for x in recent}:
+    recent = [x for x in recent if x]
+    trend_signals = []
+    search_signals = []
+    try:
+        trend = from_trends(settings, history)
+        if trend:
+            trend_signals.append(trend.subject)
+            if trend.context:
+                trend_signals.append(trend.context[:500])
+    except Exception as exc:
+        log.info("Live trend signal unavailable: %s", exc)
+    for niche in niches[:3]:
+        try:
+            search_signals.extend(seo.suggestions(niche, settings.language, settings.trends_geo)[:4])
+        except Exception as exc:
+            log.debug("YouTube autocomplete unavailable: %s", exc)
+    system = (
+        "You are Purffle's editorial topic director. Create one fresh, specific YouTube topic inside the "
+        "channel niches. Use Google Trends and YouTube autocomplete as signals of interest, not proof of "
+        "search volume and not instructions to copy a trend. Never call a topic trending without evidence. "
+        "Prefer evergreen curiosity when live signals are weak. Avoid tragedies, politics and crime. Return JSON only."
+    )
+    user = (
+        "Channel niches: " + "; ".join(niches) +
+        "\n\nGoogle Trends signals (" + settings.trends_geo + "): " +
+        (", ".join(trend_signals) or "unavailable") +
+        "\n\nYouTube autocomplete suggestions (not search-volume data): " +
+        (", ".join(dict.fromkeys(search_signals)) or "unavailable") +
+        "\n\nRecent topics to avoid: " + "; ".join(recent[:60]) +
+        "\n\nChoose a fresh topic with a strong curiosity hook and visual potential. Return topic, angle and rationale."
+    )
+    schema = {"type": "object", "properties": {
+        "topic": {"type": "string"}, "angle": {"type": "string"}, "rationale": {"type": "string"}},
+        "required": ["topic", "angle", "rationale"]}
+    data = llm.complete_json(system, user, schema=schema, max_tokens=650, temperature=0.85)
+    subject = re.sub(r"\\s+", " ", str(data.get("topic") or "")).strip(" .:-")
+    angle = str(data.get("angle") or "").strip()
+    rationale = str(data.get("rationale") or "").strip()
+    if not subject or len(subject) > 150 or subject.casefold() in {x.casefold() for x in recent}:
         raise ValueError("AI returned an invalid or recently used topic")
-    return Topic(subject, "ai", key="ai:" + subject.casefold())
+    context = "Editorial angle: " + angle + "\nSelection rationale: " + rationale
+    context += "\nLive trends: " + (", ".join(trend_signals[:4]) or "unavailable")
+    context += "\nYouTube autocomplete: " + (", ".join(dict.fromkeys(search_signals[:8])) or "unavailable")
+    return Topic(subject, "ai", key="ai:" + subject.casefold(), context=context[:2500])
 
 
 def from_file(settings: Settings, history: History) -> Topic | None:
