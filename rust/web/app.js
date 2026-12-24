@@ -1105,7 +1105,8 @@ async function openVideo(id) {
   try { v = await get("/api/videos/" + id); } catch (e) { return toast(esc(e.message), "bad"); }
   const m = v.metadata || {}, sc = v.script;
   const panel = $("#drawer-panel");
-  const review = m.review || [];
+  const review = Array.isArray(m.review) ? m.review : [];
+  const tags = Array.isArray(v.tags) ? v.tags : typeof v.tags === "string" ? v.tags.split(/[,\n]/).map(t => t.trim()).filter(Boolean) : [];
   panel.innerHTML = `
     <button class="btn ghost close" type="button" data-close aria-label="Close">${I.x}</button>
     <div class="player">${v.video ? `<video src="/files/${id}/${esc(v.video)}" controls playsinline webkit-playsinline preload="auto"${v.has_cover ? ` poster="/files/${id}/cover.jpg"` : ""}></video>`
@@ -1153,7 +1154,7 @@ async function openVideo(id) {
         <dt>Folder</dt><dd class="mono" title="${esc(v.folder || "")}">${esc((v.folder || "").split(/[\\/]/).slice(-2).join("/"))}</dd>
       </dl>
       ${v.description ? `<div class="desc">${esc(v.description)}</div>` : ""}
-      ${v.tags && v.tags.length ? `<div class="chips">${v.tags.map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : ""}
+      ${tags.length ? `<div class="chips">${tags.map(t => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : ""}
     </div>`;
   paint(panel);
   $("#drawer").hidden = false;
