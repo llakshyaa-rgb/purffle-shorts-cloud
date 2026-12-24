@@ -560,7 +560,8 @@ fn spawn_youtube_upload(state:AppState,video_id:i64)->Result<u64,String>{
    let published_url=youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")).unwrap_or_default();
    notify_event(&config,if upload_row["publish_at"].as_str().is_some_and(|v|!v.is_empty()){"scheduled"}else{"uploaded"},
     json!({"title":row["title"],"url":published_url,"detail":format!("Video #{video_id} finished publishing")}));
-   jobs.finish(job,json!({"video_id":video_id,"youtube_id":youtube_id.clone(),"url":youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")),"youtube_error":yt_result.err(),"crosspost":networks}));
+   let final_status=if youtube_ok{if upload_row["publish_at"].as_str().is_some_and(|value|!value.is_empty()){"scheduled"}else{"uploaded"}}else{"crossposted"};
+   jobs.finish(job,json!({"video_id":video_id,"status":final_status,"youtube_id":youtube_id.clone(),"url":youtube_id.as_ref().map(|id|format!("https://www.youtube.com/watch?v={id}")),"youtube_error":yt_result.err(),"crosspost":networks}));
   }else{
    let message=yt_result.err().unwrap_or_else(||"No publishing destination succeeded. Check PUBLISH_TO and platform credentials.".into());
    let _=history.update_video(video_id,&serde_json::Map::from_iter([("status".into(),json!("failed"))]));
