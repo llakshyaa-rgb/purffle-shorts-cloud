@@ -777,8 +777,10 @@ impl GenerationEngine {
         let is_character=mode.eq_ignore_ascii_case("character");
         let render_mode=if is_character{"character"}else if mode=="diagram"{"diagram"}else{"illustration"};
         let character=crate::visual_library::character_kind(&format!("{} {}",query,prompt)).to_owned();
-        let variation=scene.saturating_sub(1) as u32;
-        // Scene IDs are one-based in the renderer; Python's visual-library variation is zero-based.
+        // Content-identical scenes share one cached asset regardless of scene index.
+        // Distinct prompts already produce distinct content keys; per-shot angle prompts
+        // remain intentionally different, so this does not collapse genuine visual variety.
+        let variation=0u32;
         let key=crate::asset_library::asset_key_full(query,prompt,width,height,variation,mode,style_key);
         if let Some(existing)=crate::asset_library::get(&root,&key)?{
             if Path::new(&existing.path).extension().and_then(|v|v.to_str())==Some("png"){
