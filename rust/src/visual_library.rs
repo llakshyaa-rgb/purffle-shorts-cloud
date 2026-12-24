@@ -44,7 +44,7 @@ pub fn character_kind(text:&str)-> &'static str{
 }
 fn subject_kind(text:&str)->&'static str{
  let w=words(text);
- let map:[(&[&str],&str);58]=[
+ let map:[(&[&str],&str);57]=[
   (&["wardrobe","closet","cupboard"],"wardrobe"),(&["door"],"door"),(&["room"],"room"),(&["bedroom","bed"],"bedroom"),
   (&["boy","girl","person","man","woman"],"person"),(&["ghost","shadow","monster","creature"],"ghost"),
   (&["house"],"house"),(&["phone","message"],"phone"),(&["clock","time"],"clock"),(&["eye","watching"],"eye"),
@@ -103,7 +103,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
  let subject=subject_kind(&scene_text);
  let scene_words=words(&scene_text);
  let horror=scene_words.iter().any(|word|["horror","haunted","ghost","shadow","dark","night","creepy","scary","door","wardrobe","basement","monster","mystery","secret","whisper","knock","boy","girl","room","discovered","behind","missing","vanished","disappear","stranger","haunting","eerie","attic","corridor"].contains(&word.as_str()));
- let room_context=if !matches!(kind,"character"|"diagram")&&(["wardrobe","door","bedroom","room"].contains(&subject)||(horror&&["behind","knock","sealed","opened"].iter().any(|word|scene_words.contains(*word)))){
+ let room_context=if !matches!(kind,"character"|"diagram")&&(["wardrobe","door","bedroom","room"].iter().any(|v|*v==subject)||(horror&&["behind","knock","sealed","opened"].iter().any(|word|scene_words.contains(*word)))){
   format!(r##"<g fill="none" stroke="#44506a" stroke-width="5" opacity=".8"><path d="M {x1:.1} {y1:.1} H {x2:.1} V {y2:.1} H {x1:.1} Z M {x1:.1} {y1:.1} L {cx:.1} {roof:.1} L {x2:.1} {y1:.1}"/></g><rect x="{wx:.1}" y="{wy:.1}" width="{ww:.1}" height="{wh:.1}" fill="#10192f" stroke="{secondary}" stroke-width="5"/><path d="M {wxm:.1} {wy:.1} V {wyb:.1} M {wx:.1} {wym:.1} H {wxb:.1}" stroke="{secondary}" stroke-width="4"/><path d="M {bx:.1} {by:.1} L {br:.1} {by:.1} L {bedr:.1} {bedb:.1} L {bedl:.1} {bedb:.1} Z" fill="#20253a" stroke="{accent}" stroke-width="5"/><path d="M {bedl:.1} {bedb:.1} L {legl:.1} {legb:.1} M {bedr:.1} {bedb:.1} L {legr:.1} {legb:.1}" stroke="{secondary}" stroke-width="6"/>"##,
    x1=w as f64*0.1,y1=h as f64*0.2,x2=w as f64*0.9,y2=h as f64*0.64,cx=w as f64*0.5,roof=h as f64*0.34,
    wx=w as f64*0.68,wy=h as f64*0.28,ww=w as f64*0.14,wh=h as f64*0.20,wxm=w as f64*0.75,wyb=h as f64*0.48,wym=h as f64*0.38,wxb=w as f64*0.82,
@@ -194,7 +194,7 @@ pub fn make_visual(spec:&VisualSpec)->String{
    "house"|"door"=>format!(r#"<rect x="{x}" y="{y}" width="{d}" height="{d}" rx="10" fill="{secondary}" fill-opacity=".12" stroke="{accent}" stroke-width="12"/><path d="M {cx} {y} V {yb} M {x} {ym} H {xb}" stroke="{secondary}" stroke-width="8"/><circle cx="{knob}" cy="{yk}" r="7" fill="{accent}"/>"#,
     x=center_x-radius*0.7,y=center_y-radius,d=radius*1.4,cx=center_x,yb=center_y+radius,ym=center_y-radius*0.1,xb=center_x+radius*0.7,knob=center_x+radius*0.48,yk=center_y+radius*0.1),
    "phone"|"computer"=>format!(r#"<rect x="{x}" y="{y}" width="{d}" height="{h}" rx="24" fill="{secondary}" fill-opacity=".1" stroke="{accent}" stroke-width="12"/><rect x="{sx}" y="{sy}" width="{sw}" height="{sh}" rx="8" fill="{bg}" stroke="{secondary}" stroke-width="5"/><path d="M {cx} {by} h 18" stroke="{accent}" stroke-width="8" stroke-linecap="round"/>"#,
-    x=center_x-radius*0.62,y=center_y-radius,d=radius*1.24,h=radius*2,sx=center_x-radius*0.48,sy=center_y-radius*0.78,sw=radius*0.96,sh=radius*1.48,cx=center_x,by=center_y+radius*0.82),
+    x=center_x-radius*0.62,y=center_y-radius,d=radius*1.24,h=radius*2.0,sx=center_x-radius*0.48,sy=center_y-radius*0.78,sw=radius*0.96,sh=radius*1.48,cx=center_x,by=center_y+radius*0.82),
    "letter"|"book"=>format!(r#"<path d="M {x} {y} H {xr} V {yb} H {x} Z" fill="{secondary}" fill-opacity=".1" stroke="{accent}" stroke-width="12"/><path d="M {x} {y} L {cx} {ym} L {xr} {y} M {xl} {yl} H {x2} M {xl} {yl2} H {x2}" fill="none" stroke="{secondary}" stroke-width="8"/>"#,
     x=center_x-radius*0.9,y=center_y-radius*0.65,xr=center_x+radius*0.9,yb=center_y+radius*0.75,cx=center_x,ym=center_y-radius*0.1,xl=center_x-radius*0.55,x2=center_x+radius*0.55,yl=center_y+radius*0.15,yl2=center_y+radius*0.4),
    "key"=>format!(r#"<circle cx="{x}" cy="{center_y}" r="{rr}" fill="none" stroke="{accent}" stroke-width="14"/><path d="M {x2} {center_y} H {xr} V {yb} H {xr2}" stroke="{secondary}" stroke-width="14" fill="none" stroke-linecap="round"/>"#,
