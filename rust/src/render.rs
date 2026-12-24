@@ -138,7 +138,7 @@ fn effect_filter(id:&str)->String{
 }
 fn camera_filter(camera:&str,w:u32,h:u32,d:f64,fps:u32)->String{
  let frames=(d*fps as f64).round().max(2.0) as u32;
- let zoom=match camera {"pull_out"=>"1.08-0.08*on/".to_owned()+&frames.to_string(),"static"=>"1.0".into(),"shake"=>"min(1.025+0.012*abs(sin(on*0.25)),1.04)".into(),_=>"min(1+0.08*on/".to_owned()+&frames.to_string()+",1.08")};
+ let zoom=match camera {"pull_out"=>"1.08-0.08*on/".to_owned()+&frames.to_string(),"static"=>"1.0".into(),"shake"=>"min(1.025+0.012*abs(sin(on*0.25)),1.04)".into(),_=>"min(1+0.08*on/".to_owned()+&frames.to_string()+",1.08"};
  let (x,y)=match camera{
  "pan_left"=>(" (iw-iw/zoom)*(1-on/FR) ","(ih-ih/zoom)/2"),
  "pan_right"=>("(iw-iw/zoom)*on/FR","(ih-ih/zoom)/2"),
