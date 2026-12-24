@@ -577,3 +577,12 @@ These are implementation-level parity improvements. They do not establish that e
 - Added native Rust YouTube metadata localization for the configured `LOCALIZE_METADATA` language list. The helper deduplicates language codes, excludes the source language, requests a single structured translation response, validates returned codes, strips hashtags, removes surrounding quote punctuation, and enforces YouTube's 90-character localized-title limit.
 - Localized title/description records are persisted with each source video and translated variant in the script metadata consumed by the YouTube upload-body builder. A metadata-translation/provider failure is warning-only and leaves the original-language upload intact, matching Python's non-fatal localization behaviour.
 - This closes the previously listed metadata-localization source gap. It remains source-level only; provider output, upload payload acceptance and live YouTube localized metadata display still require runtime verification.
+
+
+## Additional source-level parity fixes — 2026-12-24
+
+- MCP now matches the Python reference make_short/draft_script duration and style schemas and the four supported aspect presets. The Python layout field is accepted alongside the Rust background_layout alias; omitted clip jump-cut/zoom settings now preserve configured defaults, explicit emoji overrides are honored, and listing videos no longer silently filters history to English. Added MCP catalogue/schema regression tests and verified the embedded tool catalogue parses as JSON.
+- YouTube video-stat refresh now uses YOUTUBE_API_KEY when configured, avoiding an unnecessary OAuth requirement for public statistics, and uses the same latest-500-video window as Python. Retention sync respects LEARN_FROM_STATS.
+- Rust creator learning now reads and writes Python's creator_learning_v1 and creator_manual_notes_v1 metadata keys as well as its Rust-native keys, preserving existing channel evidence and manual notes when moving between branches. Added a migration-compatibility regression test.
+- Thompson-sampled style selection now uses Python's sample-standard-deviation denominator and 0.35 floor, with regression coverage. Cross-post caption hashtag boundaries now use Unicode word semantics, and the no-space truncation case matches Python.
+- The Rust make --count command no longer imposes a Rust-only 20-video cap. These are source-level changes; no Cargo build, test suite, or live Android/Termux integration run is claimed.
