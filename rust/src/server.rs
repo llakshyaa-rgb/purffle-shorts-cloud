@@ -984,11 +984,6 @@ async fn generate_cover(config:&EngineConfig,video:&str,output_dir:&Path,total:f
  Some((cover.display().to_string(),at))
 }
 
-fn srt_timestamp(seconds:f64)->String{
- let millis=(seconds.max(0.0)*1000.0).round() as u64;
- let hours=millis/3_600_000;let minutes=(millis/60_000)%60;let seconds=(millis/1000)%60;let ms=millis%1000;
- format!("{hours:02}:{minutes:02}:{seconds:02},{ms:03}")
-}
 fn speech_captions_srt(words:&[crate::timing::Word],max_words:usize,total:f64)->String{
  let chunks=crate::timing::caption_chunks(words,max_words.clamp(1,12),24,Some(total));
  let mut out=String::new();let mut index=0usize;
