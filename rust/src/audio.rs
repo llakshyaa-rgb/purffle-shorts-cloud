@@ -50,12 +50,20 @@ def synth(req):
             if voice not in speakers:
                 raise RuntimeError("TTS_VOICE is not a speaker in the selected Coqui model; available speakers: "+", ".join(speakers[:30]))
             kwargs["speaker"]=voice
-        # Multi-lingual Coqui models require an explicit supported language.
+        # Resolve language codes case-insensitively against the model's actual list.
         languages=getattr(tts,"languages",None) or []
-        if languages and lang in languages:
-            kwargs["language"]=lang
-        elif getattr(tts,"is_multi_lingual",False) and languages:
-            raise RuntimeError("language '"+lang+"' is not supported by the selected Coqui model; available languages: "+", ".join(languages[:30]))
+        matched=next((item for item in languages if str(item).lower().split("-")[0]==lang),None)
+        if matched is not None:
+            kwargs["language"]=matched
+        elif getattr(tts,"is_multi_lingual",False):
+            raise RuntimeError("language '"+lang+"' is not supported by the selected Coqui model; available languages: "+", ".join(map(str,languages[:30])))
+        else:
+            # Do not silently synthesize English when a monolingual English model
+            # was selected for another requested language.
+            import re
+            model_language=re.match(r"tts_models/([a-z]{2,3})/",model)
+            if model_language and model_language.group(1)!=lang:
+                raise RuntimeError("selected Coqui model is monolingual ("+model_language.group(1)+") and cannot synthesize requested language '"+lang+"'; configure a matching TTS_MODEL")
         tts.tts_to_file(**kwargs)
     else: raise RuntimeError("unsupported local engine: "+engine)
 for raw in sys.stdin:
