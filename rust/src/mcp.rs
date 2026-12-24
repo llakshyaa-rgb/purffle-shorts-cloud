@@ -47,7 +47,7 @@ const TOOLS:&str=r#"[
 
 fn tool_definitions()->Value{serde_json::from_str(TOOLS).unwrap_or_else(|_|json!([]))}
 fn arg_duration(args:&Value)->Value{
- let Some(value)=args.get("duration_seconds").or_else(||args.get("duration"))else{return Value::Null;};
+ let Some(value)=args.get("duration_seconds").filter(|v|!v.is_null()).or_else(||args.get("duration").filter(|v|!v.is_null()))else{return Value::Null;};
  if let Some(seconds)=value.as_i64(){if seconds==0{Value::Null}else{json!(seconds.clamp(10,170))}}
  else if let Some(seconds)=value.as_u64(){if seconds==0{Value::Null}else{json!(seconds.clamp(10,170))}}
  else if let Some(seconds)=value.as_str().and_then(|value|value.parse::<i64>().ok()){json!(seconds.clamp(10,170))}
@@ -66,8 +66,8 @@ fn normalize_make_next(args:&Value)->Value{
  let Some(object)=body.as_object_mut() else{return json!({});};
  object.insert("_mcp_explicit_upload".into(),json!(true));
  if !object.get("upload").and_then(Value::as_bool).unwrap_or(false){object.insert("upload".into(),json!(false));}
- if !object.contains_key("duration"){
-  if let Some(duration)=args.get("duration_seconds"){object.insert("duration".into(),duration.clone());}
+ if object.get("duration").is_none_or(Value::is_null){
+  if let Some(duration)=args.get("duration_seconds").filter(|v|!v.is_null()){object.insert("duration".into(),duration.clone());}
  }
  if !object.contains_key("niches"){
   let niches=arg_niches(args);
@@ -92,6 +92,10 @@ mod tests{
   for key in ["topic","niches","duration","publish_to","publish_times","workers"]{
    assert!(next.pointer(&format!("/inputSchema/properties/{key}")).is_some());
   }
+ }
+ #[test]fn null_duration_alias_falls_through_to_the_other_name(){
+  assert_eq!(arg_duration(&json!({\"duration_seconds\":null,\"duration\":42})),json!(42));
+  assert_eq!(normalize_make_next(&json!({\"duration\":null,\"duration_seconds\":55}))[ \"duration\" ],json!(55));
  }
  #[test]fn cli_and_mcp_duration_names_are_both_accepted(){
   assert_eq!(arg_duration(&json!({"duration":45})),json!(45));
