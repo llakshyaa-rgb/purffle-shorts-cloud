@@ -1036,7 +1036,7 @@ async function drawLibrary() {
       : empty("EMPTY REEL", "No videos yet", `<a href="#create">Make your first Short</a> and it shows up here.`);
   } else {
     box.innerHTML = vs.map(v => `
-    <button class="vcard" type="button" data-open="${v.id}">
+    <button class="vcard" type="button" data-video-id="${v.id}" aria-label="Open video ${v.id}">
       <div class="thumb">${v.has_cover ? `<img src="/files/${v.id}/cover.jpg" alt="" loading="lazy">` : `<div class="ph">${v.status === "failed" ? "failed" : "no frame"}</div>`}
         <div class="tl"><span class="chip ${STATUS_CHIP[v.status] || ""}">${esc(v.status)}</span>${v.score != null ? `<span class="chip">${v.score}</span>` : ""}</div>
         ${v.duration ? `<span class="dur">${fmtSec(v.duration)}</span>` : ""}</div>
@@ -1045,6 +1045,15 @@ async function drawLibrary() {
         <span class="sub">${ago(v.created)}${v.parent_id ? " · translation" : ""}${v.views != null ? ` · ${fmtNum(v.views)} views` : ""}</span></div>
     </button>`).join("");
   }
+  // Bind card taps directly inside the library instead of relying on document delegation.
+  box.querySelectorAll("[data-video-id]").forEach(card => {
+    card.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const id = Number(card.dataset.videoId);
+      if (Number.isSafeInteger(id) && id > 0) openVideo(id);
+    });
+  });
   const pager = $("#lib-pager");
   if (pager) {
     const pages = Math.max(1, Math.ceil((payload.total || 0) / S.lib.pageSize));
