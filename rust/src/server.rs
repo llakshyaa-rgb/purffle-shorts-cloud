@@ -3058,7 +3058,7 @@ mod studio_surface_regression_tests{
  const CSS:&str=include_str!("../web/app.css");
  const HTML:&str=include_str!("../web/index.html");
  #[test]fn every_studio_static_api_used_by_the_browser_is_registered(){
-  for path in ["/api/info","/api/options","/api/channel","/api/refresh",
+  for path in ["/api/info","/api/options","/api/channel","/api/refresh","/api/growth",
    "/api/learning","/api/learning/notes","/api/learning/refresh","/api/youtube/auth","/api/jobs","/api/jobs/history",
    "/api/events","/api/make","/api/draft","/api/make-next","/api/clip","/api/3d/plan","/api/plan","/api/assets",
    "/api/voices","/api/doctor","/api/videos/page","/api/ideas","/api/tts/status"]{
