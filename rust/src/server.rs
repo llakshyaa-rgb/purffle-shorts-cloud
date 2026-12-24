@@ -598,12 +598,15 @@ async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>
  Ok(Json(json!({"updated":updated,"stats_errors":stats_errors,"retention_updated":retention,"retention_errors":retention_errors,"updated_at":chrono::Utc::now().to_rfc3339(),"report":report})))
 }
 async fn growth(State(state):State<AppState>)->Json<Value>{
-    let rows=state.history.all_videos().unwrap_or_default();
-    let mut report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
-    let metrics=youtube::channel_metrics(&state.config).await.unwrap_or_else(|e|json!({"errors":[format!("{e:#}")]}));
-    let _=state.history.set_meta("growth_metrics",Some(&metrics.to_string()));
-    report["metrics"]=metrics;
-    Json(report)
+    // Python Studio.growth(refresh=false) returns the cached snapshot without network calls.
+    let metrics=state.history.get_meta("growth_metrics").ok().flatten()
+     .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).unwrap_or_else(||json!({}));
+    let updated_at=metrics.get("updated_at").cloned().unwrap_or(Value::Null);
+    Json(json!({
+     "metrics":metrics,
+     "updated_at":updated_at,
+     "note":"Planning estimates from YouTube Analytics. Check YouTube Studio Earn for official YPP eligibility."
+    }))
 }
 async fn stats(State(state):State<AppState>)->Json<Value>{
     let rows=state.history.all_videos().unwrap_or_default();
