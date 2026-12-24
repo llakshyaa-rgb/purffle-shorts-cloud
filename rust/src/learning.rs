@@ -184,8 +184,11 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
  let _=history.set_meta(PYTHON_META_KEY,Some(&serialized));payload
 }
 pub fn read(history:&History)->Value{
- let report=history.get_meta(META_KEY).ok().flatten().or_else(||history.get_meta(PYTHON_META_KEY).ok().flatten()).and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({}));
- let manual=history.get_meta(NOTES_KEY).ok().flatten().or_else(||history.get_meta(PYTHON_NOTES_KEY).ok().flatten()).unwrap_or_default();
+ let report=history.get_meta(META_KEY).ok().flatten().filter(|value|!value.trim().is_empty()&&value.trim()!="{}")
+  .or_else(||history.get_meta(PYTHON_META_KEY).ok().flatten().filter(|value|!value.trim().is_empty()))
+  .and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({}));
+ let manual=history.get_meta(NOTES_KEY).ok().flatten().filter(|value|!value.trim().is_empty())
+  .or_else(||history.get_meta(PYTHON_NOTES_KEY).ok().flatten().filter(|value|!value.trim().is_empty())).unwrap_or_default();
  let mut evidence=report.get("notes").and_then(Value::as_str).unwrap_or("").to_owned();
  if let Some(insights)=report.get("prompt_insights").and_then(Value::as_str).filter(|v|!v.is_empty()){
   if !evidence.contains(insights){evidence.push_str("\n\n");evidence.push_str(insights);}
