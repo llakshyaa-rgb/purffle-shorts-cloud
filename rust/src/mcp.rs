@@ -154,7 +154,7 @@ async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
   "initialize"=>{
    let asked=msg.pointer("/params/protocolVersion").and_then(Value::as_str).unwrap_or("");
    let version=if PROTOCOL_VERSIONS.contains(&asked){asked}else{PROTOCOL_VERSIONS[0]};
-   Some(ok(json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"purffle-shorts-rust","version":crate::VERSION},"instructions":"Generate, draft, clip and manage Purffle videos. Publishing is only performed when the caller explicitly requests upload=true or invokes an upload tool."})))
+   Some(ok(json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"purffle-shorts","version":crate::VERSION},"instructions":"Tools to write, render and publish short videos. make_short and clip_video take minutes; upload only when the user asks."})))
   },
   "ping"=>Some(ok(json!({}))),
   "tools/list"=>Some(ok(json!({"tools":tool_definitions()}))),
