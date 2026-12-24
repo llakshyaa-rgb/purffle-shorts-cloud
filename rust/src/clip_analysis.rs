@@ -325,8 +325,10 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
  let frames=(duration/every).ceil().clamp(1.0,max_samples as f64) as usize;
  let width=96usize;let height=54usize;let frame_bytes=width*height*3;
  let mut command=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true);
+ let filter=format!("fps={:.8},scale={width}:{height}:flags=area,format=rgb24",1.0/every);
+ let frame_count=frames.to_string();
  command.args(["-hide_banner","-loglevel","error","-i"]).arg(source)
-  .args(["-vf",&format!("fps={:.8},scale={width}:{height}:flags=area,format=rgb24",1.0/every),"-frames:v",&frames.to_string(),"-f","rawvideo","pipe:1"]);
+  .args(["-vf",filter.as_str(),"-frames:v",frame_count.as_str(),"-f","rawvideo","pipe:1"]);
  command.kill_on_drop(true);
  let output=tokio::select!{_=token.cancelled()=>return Ok(Vec::new()),r=command.output()=>r?};
  if !output.status.success(){anyhow::bail!("FFmpeg native visual scan failed: {}",String::from_utf8_lossy(&output.stderr));}
