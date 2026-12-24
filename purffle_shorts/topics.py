@@ -316,7 +316,7 @@ def from_document(path: str | Path) -> Topic:
 
 
 def pick_topic(settings: Settings, history: History, explicit: str | None = None,
-               source: str | None = None) -> Topic:
+               source: str | None = None, llm=None) -> Topic:
     if explicit:
         return Topic(explicit, "manual")
     if settings.offline:
@@ -334,7 +334,7 @@ def pick_topic(settings: Settings, history: History, explicit: str | None = None
     choices = [(source, 1.0)] if source else _weighted_sources(settings)
     names, weights = zip(*choices)
     name = random.choices(names, weights=weights, k=1)[0] if sum(weights) > 0 else "niche"
-    fetch = {"file": from_file, "trending": from_trends, "wikipedia": from_wikipedia, "reddit": from_reddit,
+    fetch = {"ai": lambda cfg, hist: from_ai(cfg, hist, llm), "file": from_file, "trending": from_trends, "wikipedia": from_wikipedia, "reddit": from_reddit,
              "rss": from_rss, "search": from_search}
     if name in fetch:
         try:
