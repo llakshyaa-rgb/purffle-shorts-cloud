@@ -215,7 +215,7 @@ fn tool_result_text(name:&str,value:&Value)->String{
    let youtube_id=value["youtube_id"].as_str().filter(|id|!id.is_empty());
    let posts=value["crosspost"].as_object();
    let crosspost_ok=posts.is_some_and(|items|items.values().any(|post|matches!(post["status"].as_str(),Some("posted"|"scheduled"|"submitted"|"draft"))));
-   let status=if youtube_id.is_some(){"uploaded"}else if crosspost_ok{"crossposted"}else{"failed"};
+   let status=value["status"].as_str().unwrap_or_else(||if youtube_id.is_some(){"uploaded"}else if crosspost_ok{"crossposted"}else{"failed"});
    let mut lines=vec![format!("Video #{id}: {status}")];
    if let Some(id)=youtube_id{lines.push(format!("  https://youtube.com/shorts/{id}"));}
    if let Some(error)=value["youtube_error"].as_str(){lines.push(format!("  youtube: failed ({error})"));}
