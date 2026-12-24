@@ -257,7 +257,7 @@ fn ass_caption_events(words:&[crate::clipper_parity::TimedWord],max_words:usize,
   for word in group{
    let value=if uppercase{word.text.to_uppercase()}else{word.text.clone()};
    let duration=((word.end-word.start).max(0.04)*100.0).round().clamp(1.0,500.0) as u32;
-   text.push_str(&format!(r"{{\kf{duration}}}{} ",ass_escape(value.trim())));
+   text.push_str(&format!(r"{{\\kf{duration}}}{} ",ass_escape(value.trim())));
   }
   out.push_str(&format!("Dialogue: 0,{},{},Default,,0,0,0,,{{\\an5\\pos({width},{y})\\fad(60,80)}}{}\n",
    ass_time(start),ass_time(end),text.trim_end()));
@@ -294,6 +294,9 @@ fn caption_ass_preset(style:&str)->(&'static str,&'static str,&'static str,&'sta
  match style{
   "manga"=>("&H00FFFFFF&","&H00FFFFFF&","&H00000000&","&H80000000&",1,1,5.0,2.0),
   "cinematic"=>("&H00FFFFFF&","&H00FFFFFF&","&H00101010&","&H80000000&",1,1,3.0,1.5),
+  "boxed"=>("&H00FFFFFF&","&H00FFFFFF&","&H00000000&","&H90000000&",1,3,5.0,1.5),
+  "minimal"=>("&H00FFFFFF&","&H00FFFFFF&","&H00000000&","&H00000000&",1,1,0.0,0.0),
+  "neon"=>("&H00FFFFFF&","&H00FFFFFF&","&H00FF00FF&","&H80000000&",1,1,4.0,1.5),
   "hype"=>("&H0000E8FF&","&H00FFFFFF&","&H00000000&","&H80000000&",1,1,5.0,2.0),
   _=>("&H00FFFFFF&","&H00FFFFFF&","&H00000000&","&H80000000&",1,1,4.0,1.5)
  }
