@@ -341,6 +341,11 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn mcp_clip_results_use_python_style_descriptions(){
+  let result=json!({"clips":[{"ok":true,"id":5,"title":"A visual moment","path":"output/clip.mp4","score":84,"reason":"strong hook"},{"ok":false,"index":2,"error":"FFmpeg failed"}]});
+  let text=tool_result_text("clip_video",&result);
+  assert!(text.contains("✔ A visual moment"));assert!(text.contains("id: 5"));assert!(text.contains("virality score: 84/100 (strong hook)"));assert!(text.contains("✘ clip 2 failed: FFmpeg failed"));
+ }
  #[test]fn mcp_plan_ideas_formats_saved_items_like_python(){
   let result=json!({"items":[{"id":12,"style":"facts","subject":"Why octopuses change colour","notes":"A surprising camouflage angle"}]});
   assert_eq!(tool_result_text("plan_ideas",&result),"#12 [facts] Why octopuses change colour — A surprising camouflage angle");
