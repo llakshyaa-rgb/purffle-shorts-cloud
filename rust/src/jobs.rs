@@ -129,9 +129,9 @@ impl JobRegistry{
  }
  fn estimate_eta(&self,kind:&str,stage:&str,progress:u8)->Option<u64>{
   let store=self.history.as_ref()?;
-  let raw=store.get_meta("stage_timing_v1").ok().flatten()?;
-  let data=serde_json::from_str::<Value>(&raw).ok()?;
-  let stages=data.get("stages")?;
+  let raw=store.get_meta("stage_timing_v1").ok().flatten();
+  let data=raw.as_deref().and_then(|v|serde_json::from_str::<Value>(v).ok()).unwrap_or_else(||json!({"stages":{}}));
+  let stages=data.get("stages").unwrap_or(&Value::Null);
   let sequence:&[&str]=match kind{
    "make"=>&["writing_script","voice","rendering"],
    "draft"=>&["writing_script"],
