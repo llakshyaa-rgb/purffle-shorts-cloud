@@ -190,6 +190,25 @@ pub async fn serve(base_url:String,token:String)->Result<()> {
  Ok(())
 }
 
+fn tool_result_text(name:&str,value:&Value)->String{
+ match name{
+  "list_videos"=>{
+   let Some(rows)=value.as_array()else{return value.to_string();};
+   if rows.is_empty(){return "No videos yet.".into();}
+   rows.iter().map(|row|{
+    let id=row["id"].as_i64().unwrap_or(0);
+    let status=row["status"].as_str().unwrap_or("unknown");
+    let score=row["score"].as_i64().map(|score|format!(" score {score}")).unwrap_or_default();
+    let title=row["title"].as_str().unwrap_or("Untitled");
+    let link=row["youtube_id"].as_str().filter(|id|!id.is_empty()).map(|id|format!(" https://youtube.com/shorts/{id}")).unwrap_or_default();
+    format!("#{id} {status}{score}: {title}{link}")
+   }).collect::<Vec<_>>().join("\n")
+  },
+  "draft_script"=>serde_json::to_string_pretty(value).unwrap_or_else(|_|value.to_string()),
+  _=>value.to_string()
+ }
+}
+
 async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
  let id=msg.get("id")?.clone();let method=msg.get("method").and_then(Value::as_str).unwrap_or("");
  let ok=|result:Value|json!({"jsonrpc":"2.0","id":id,"result":result});
@@ -207,7 +226,7 @@ async fn handle(client:&Client,base:&str,token:&str,msg:Value)->Option<Value>{
    let known=tool_definitions().as_array().is_some_and(|items|items.iter().any(|item|item["name"].as_str()==Some(name)));
    if !known{return Some(err(-32602,format!("Unknown tool: {name}")));}
    match call_tool(client,base,token,name,args).await{
-    Ok(value)=>Some(ok(json!({"content":[{"type":"text","text":value.to_string()}],"isError":false}))),
+    Ok(value)=>Some(ok(json!({"content":[{"type":"text","text":tool_result_text(name,&value)}],"isError":false}))),
     Err(e)=>Some(ok(json!({"content":[{"type":"text","text":format!("Error: {e:#}")}],"isError":true})))
    }
   },
