@@ -448,11 +448,11 @@ class StudioServer:
                         p["source"] = None
                         # Auto Creator chooses the topic, not the format. Keep the user's
                         # selected format and duration (especially longform + 6 minutes).
-                        # Auto Creator never publishes publicly. Private auto-upload is an
-                        # explicit per-session opt-in; otherwise keep the render local for review.
-                        p["upload"] = bool(p.get("auto_private_upload")) and bool(self.settings.upload)
-                        p["privacy"] = "private"
-                        s = replace(s, privacy="private")
+                        # Auto Creator uses the visibility selected beside its button.
+                        # The user's global upload setting remains the master safety switch.
+                        p["upload"] = bool(self.settings.upload)
+                        p["privacy"] = _choice(p.get("privacy"), ("private", "public"), "private")
+                        s = replace(s, privacy=p["privacy"])
                         # Auto Creator must try to improve weak drafts, not merely score them.
                         # Keep the user's other settings while making the review mode actionable.
                         # Hybrid and Character Film should move quickly through review;
@@ -1104,7 +1104,7 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 payload.update({
                     "auto_creator": True,
                     "upload": bool(app.settings.upload),
-                    "privacy": _choice(body.get("privacy"), ("private", "public"), app.settings.privacy),
+                    "privacy": _choice(body.get("privacy"), ("private", "public"), "private"),
                     "source": None,
                     "topic": None,
                 })
