@@ -31,7 +31,7 @@ pub fn choose_model(prompt: &str, configured: &str) -> ImageDecision {
     let simple = [
         "simple background", "abstract background", "minimal background",
         "subtle texture", "soft atmospheric background", "single simple object",
-        "diagram / explanatory graphic:", "original drawn illustration:", "plain backdrop", "distant landscape", "empty environment",
+        "diagram / explanatory graphic:", "original drawn illustration:", "symbolic visual metaphor:", "plain backdrop", "distant landscape", "empty environment",
     ].iter().any(|needle| p.contains(needle));
 
     if hero {
