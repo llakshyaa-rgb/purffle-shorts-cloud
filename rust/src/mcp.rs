@@ -204,6 +204,18 @@ fn tool_result_text(name:&str,value:&Value)->String{
     format!("#{id} {status}{score}: {title}{link}")
    }).collect::<Vec<_>>().join("\n")
   },
+  "make_short"=>{
+   let title=value["title"].as_str().unwrap_or("Purffle video");let id=value["id"].as_i64().unwrap_or(0);
+   let status=if value["review_required"].as_bool().unwrap_or(false){"review"}else{"rendered"};
+   let mut lines=vec![format!("✔ {title}"),format!("  id: {id}"),format!("  status: {status}")];
+   if let Some(path)=value["video_path"].as_str(){lines.push(format!("  file: {path}"));}
+   if let Some(duration)=value["duration"].as_f64(){lines.push(format!("  duration: {duration:.1}s"));}
+   if let Some(score)=value["quality_report"]["script_score"].as_i64(){lines.push(format!("  script score: {score}/100"));}
+   if let Some(warnings)=value["warnings"].as_array(){for warning in warnings.iter().filter_map(Value::as_str){lines.push(format!("  warning: {warning}"));}}
+   if let Some(job)=value["upload_job"].as_u64(){lines.push(format!("  upload job: {job}"));}
+   if let Some(variants)=value["translation_jobs"].as_array(){if !variants.is_empty(){lines.push(format!("  translation jobs: {}",variants.len()));}}
+   lines.join("\n")
+  },
   "draft_script"=>serde_json::to_string_pretty(value.get("script").unwrap_or(value)).unwrap_or_else(|_|value.to_string()),
   "clip_video"=>{
    let Some(items)=value["clips"].as_array()else{return value.to_string();};
