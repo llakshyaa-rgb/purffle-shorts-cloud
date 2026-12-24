@@ -2946,7 +2946,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/media/download",post(download_media)) 
         .route("/api/director",post(direct))
         .route("/api/render",post(render))
-        .nest_service("/static", ServeDir::new("rust/web"))
+        .nest_service("/static", ServeDir::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("web")))
         .nest_service("/assets", ServeDir::new(asset_dir))
         .nest_service("/character-assets", ServeDir::new(character_asset_dir.clone()))
         .nest_service("/library-assets", ServeDir::new(character_asset_dir))
