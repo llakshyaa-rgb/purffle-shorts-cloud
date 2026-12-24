@@ -173,7 +173,7 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
  if !topic_rows.is_empty(){note_lines.push(format!("Repeated-topic signal: {}",topic_rows.iter().take(4).map(|row|format!("{} ({} videos, median {} views)",row["topic"].as_str().unwrap_or("unknown"),row["videos"].as_u64().unwrap_or(0),comma_count(num(row,"median_views").round().max(0.0) as u64))).collect::<Vec<_>>().join("; ")));}
  note_lines.push("Next-video rules: choose a fresh topic automatically from configured niches/topic sources; avoid recent titles and duplicate angles; use repeated performance patterns as hypotheses, not guarantees; never sacrifice factual accuracy or story clarity for views. Use visual examples as relevance guidance, not a requirement to copy their asset mix or editing.".into());
  let notes=note_lines.join("\n\n");
- let calibration=json!({"videos":mature.len(),"scored":scored.len(),"retention_scored":retained.len(),"timezone":if timezone.is_empty(){"server local time"}else{timezone},
+ let calibration=json!({"videos":mature.len(),"scored":scored.len(),"retention_scored":retention.len(),"timezone":if timezone.is_empty(){"server local time"}else{timezone},
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict.clone(),"styles":style_rows.clone(),"topics":topic_rows.clone(),"hours":hour_rows.clone()});
  let payload=json!({"updated_at":updated_at,"stats_updated":stats_updated,"tracked_videos":uploaded.len(),
   "mature_videos":mature.len(),"videos_with_stats":with_stats,"videos_with_retention":with_retention,
