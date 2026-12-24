@@ -17,11 +17,18 @@ fn character(text:&str,style:&str)->&'static str {
     else{"none"}
 }
 fn abstract_beat(narration:&str,query:&str)->bool {
-    let n=narration.to_lowercase();let q=query.to_lowercase();
+    let n=narration.to_lowercase();
+    let q=query.to_lowercase();
     let bridges=["which means","the real question","here is the catch","here's the catch","that is why","that's why","in other words","the answer is","so what does that mean","the takeaway is","what this tells us"];
-    if bridges.iter().any(|p|n.contains(p)){return true;}
-    let concrete=["octopus","planet","saturn","earth","moon","heart","brain","person","human","animal","scientist","experiment","study","researcher","city","ocean","volcano","door","car","machine","cell","blood","water","fire","ice","camera","phone","satellite","evidence"];
-    generic&&n.split_whitespace().count()<=6&&!has(&n,&concrete)
+    let concrete=["octopus","planet","saturn","earth","moon","heart","brain","person","people","human","animal","scientist","experiment","study","researcher","city","ocean","volcano","door","car","machine","cell","blood","water","fire","ice","camera","phone","satellite","evidence","species","patient","doctor","country","building","engine","rocket","tree","bird","dog","cat"];
+    // A specific search query is stronger evidence than a short, generic narration:
+    // never replace an identifiable subject with an abstract gradient.
+    if has(&q,&concrete) { return false; }
+    if has(&n,&concrete) { return false; }
+    if bridges.iter().any(|p|n.contains(p)) { return true; }
+    let filler=["it","this","that","they","we","you","something","everything","nothing","the idea","the concept","the process","the result","it matters"];
+    let short=n.split_whitespace().count()<=7;
+    short && (filler.iter().any(|term|n.trim()==*term) || q.trim().is_empty())
 }
 fn format_grammar(style:&str)->(&'static str,&'static str) {
     match style {
@@ -257,6 +264,14 @@ mod tests{
     }
     #[test]fn abstract_beats_use_gradients(){
         let s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"And that is why it matters.","search_query":""}]}"#).unwrap();
+        assert_eq!(direct(&s)[0]["visual_mode"],"gradient");
+    }
+    #[test]fn concrete_query_prevents_abstract_gradient_even_for_bridge_narration(){
+        let s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"And that is why it matters.","search_query":"octopus changing color underwater"}]}"#).unwrap();
+        assert_ne!(direct(&s)[0]["visual_mode"],"gradient");
+    }
+    #[test]fn generic_short_filler_can_use_gradient(){
+        let s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"It matters.","search_query":""}]}"#).unwrap();
         assert_eq!(direct(&s)[0]["visual_mode"],"gradient");
     }
     #[test]fn fantasy_stays_cinematic_footage(){
