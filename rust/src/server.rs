@@ -698,14 +698,36 @@ async fn stats(State(state):State<AppState>)->Json<Value>{
     report["by_status"]=json!(state.history.stats().unwrap_or_default());
     Json(report)
 }
-async fn jobs(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list().into_iter().take(7).collect::<Vec<_>>()))}
+fn combined_jobs(state:&AppState,limit:usize)->Vec<Value>{
+ let mut rows=state.jobs.list();
+ if let Ok(Some(raw))=state.history.get_meta("studio_jobs_v1"){
+  if let Ok(python_rows)=serde_json::from_str::<Vec<Value>>(&raw){
+   for mut job in python_rows{
+    let Some(id)=job.get("id").and_then(Value::as_i64) else{continue;};
+    if id<=0{continue;}
+    job["id"]=json!(-id);
+    job["source"]=json!("python");
+    if job.get("input").is_none(){job["input"]=job.get("params").cloned().unwrap_or(Value::Null);}
+    rows.push(job);
+   }
+  }
+ }
+ rows.sort_by(|a,b|{
+  let at=a.get("created").and_then(Value::as_f64).unwrap_or(0.0);
+  let bt=b.get("created").and_then(Value::as_f64).unwrap_or(0.0);
+  bt.partial_cmp(&at).unwrap_or(std::cmp::Ordering::Equal)
+ });
+ rows.truncate(limit);
+ rows
+}
+async fn jobs(State(state):State<AppState>)->Json<Value>{Json(json!(combined_jobs(&state,7)))}
 async fn job_detail(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  state.jobs.get(id).map(Json).ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"job not found"}))))
 }
 async fn job_cancel(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  if state.jobs.cancel(id){Ok(Json(json!({"ok":true,"job":id,"status":"cancelling"})))}else{Err((StatusCode::NOT_FOUND,Json(json!({"error":"job not found or already finished"}))))}
 }
-async fn job_history(State(state):State<AppState>)->Json<Value>{Json(json!(state.jobs.list().into_iter().take(100).collect::<Vec<_>>()))}
+async fn job_history(State(state):State<AppState>)->Json<Value>{Json(json!(combined_jobs(&state,100)))}
 async fn retry_job(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<u64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let old=state.jobs.get(id).ok_or_else(||(StatusCode::NOT_FOUND,Json(json!({"error":"job not found"}))))?;
  if !matches!(old.get("status").and_then(Value::as_str),Some("failed"|"cancelled"|"interrupted")){return Err((StatusCode::CONFLICT,Json(json!({"error":"Only failed, cancelled or interrupted jobs can be retried"}))));}
