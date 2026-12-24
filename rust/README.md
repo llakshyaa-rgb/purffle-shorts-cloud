@@ -15,7 +15,7 @@ Run `cargo test` and `cargo clippy --all-targets --all-features -- -D warnings` 
 CLI examples (Studio must be running; set `PURFFLE_ENGINE_URL` and, when configured, `PURFFLE_ENGINE_TOKEN`):
 
 ```sh
-purffle-engine studio --port 8766
+purffle-engine studio --port 8765
 purffle-engine make --topic "Why do cats purr?" --count 2 --also-lang es,hi
 purffle-engine make --script /path/to/script.json --tts edge --voice en-US-AriaNeural --voice-b en-US-GuyNeural
 purffle-engine demo --topic "How curiosity works"
@@ -62,7 +62,7 @@ MCP client configuration (adjust the binary path and set the token in the client
   "mcpServers": {
     "purffle-shorts": {
       "command": "/absolute/path/to/purffle-engine",
-      "args": ["mcp", "--url", "http://127.0.0.1:8766"],
+      "args": ["mcp", "--url", "http://127.0.0.1:8765"],
       "env": {"PURFFLE_ENGINE_TOKEN": "your-local-studio-token"}
     }
   }
@@ -82,7 +82,7 @@ cargo run --release -- doctor --json
 cargo run --release -- config
 cargo run --release -- history --limit 20
 cargo run --release -- ideas --status pending
-cargo run --release -- serve --host 127.0.0.1 --port 8766
+cargo run --release -- serve --host 127.0.0.1 --port 8765
 ```
 
 The CLI reads the same environment and `.env` settings as Studio. `config` and `doctor` never print API keys or OAuth tokens. `history` and `ideas` use the same SQLite database as Studio (`DATA_DIR/history.db`, default `.purffle_assets/history.db`). The CLI is additive: the existing Python `purffle-shorts` entry point and `main` branch remain unchanged.
@@ -94,7 +94,7 @@ The Rust CLI includes the main operational commands (make, demo, draft, clip, pl
 
 1. In Google Cloud, enable YouTube Data API v3 and YouTube Analytics API.
 2. Create an OAuth client of type Desktop app and save its JSON beside the directory from which you start the Rust engine as credentials.json (or set GOOGLE_CLIENT_SECRETS_FILE).
-3. Start the engine and open Studio. In Channel, choose Connect YouTube and finish Google's sign-in in the new tab. Keep the engine running while Google redirects to http://127.0.0.1:8766/oauth/youtube/callback.
+3. Start the engine and open Studio. In Channel, choose Connect YouTube and finish Google's sign-in in the new tab. Keep the engine running while Google redirects to http://127.0.0.1:8765/oauth/youtube/callback.
 4. The refresh token is stored in token.json with owner-only permissions on Unix. .gitignore already excludes both OAuth files; never commit or share them.
 
 The OAuth flow requests upload, channel-read, Analytics-read, and caption-management scopes. Reconnect from Studio after enabling a new Google API or changing requested permissions. YT_TOKEN_FILE and GOOGLE_CLIENT_SECRETS_FILE can point to alternate paths.
