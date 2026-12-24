@@ -183,4 +183,12 @@ mod platform_tests{
   assert_eq!(relay_platforms(vec!["youtube".into(),"Instagram".into(),"x".into(),"instagram".into(),"unknown".into(),"tiktok".into()]),
    vec!["instagram".to_owned(),"x".to_owned(),"tiktok".to_owned()]);
  }
+ #[test]fn caption_removes_shorts_tag_only_at_python_word_boundaries(){
+  assert_eq!(caption(&json!({"title":"Title","description":"hello #shorts test"}),"instagram"),"Title\\n\\nhello test");
+  assert_eq!(caption(&json!({"title":"Title","description":"café#shorts test"}),"instagram"),"Title\\n\\ncafé#shorts test");
+ }
+ #[test]fn caption_matches_python_when_an_overlong_caption_has_no_spaces(){
+  let value=caption(&json!({"title":"x".repeat(2300)}),"instagram");
+  assert_eq!(value,"…");
+ }
 }
