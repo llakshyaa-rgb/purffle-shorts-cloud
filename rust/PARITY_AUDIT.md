@@ -616,3 +616,4 @@ These are implementation-level parity improvements. They do not establish that e
 - MCP plan_ideas and upload_video now format successful results as the same readable per-item/per-destination text expected by Python clients; plan, list, draft and upload response formatting has regression coverage.
 - MCP clip_video now preserves clip title/score/reason in job results and formats successful and failed clips with Python-style descriptions; regression coverage includes both paths.
 - MCP make_short now returns a concise Python-style video summary with ID, status, file, duration, script score, warnings and queued upload/translation work rather than exposing the full job JSON. Regression coverage was added.
+- Cloudflare image AUTO routing now includes the Python symbolic visual metaphor trigger alongside the existing hero, complex-action, simple-object and low-complexity scene phrase rules.
