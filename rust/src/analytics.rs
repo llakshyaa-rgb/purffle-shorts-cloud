@@ -58,7 +58,8 @@ pub fn choose_style(history:&History,candidates:&[String])->Option<String>{
  choose_style_with_seed(history,candidates,seed)
 }
 fn mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
- row.get("parent_id").is_none_or(Value::is_null)
+ row.get("views").is_some_and(|value|!value.is_null())
+  &&row.get("parent_id").is_none_or(Value::is_null)
   &&row.get("publish_at").filter(|v|!v.is_null()).or_else(||row.get("uploaded_at")).and_then(Value::as_str)
    .and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok())
    .is_some_and(|v|now.signed_duration_since(v.with_timezone(&chrono::Utc)).num_hours()>=48)
@@ -273,7 +274,8 @@ mod tests{
   let rows=vec![
    json!({"score":80,"views":100,"likes":10,"comments":2,"style":"hybrid","topic":"brain","publish_at":"2026-01-01T10:00:00Z","average_view_percentage":70.0}),
    json!({"score":60,"views":300,"likes":12,"comments":3,"style":"hybrid","topic":"brain","publish_at":"2026-01-02T10:00:00Z","average_view_percentage":60.0}),
-   json!({"score":50,"views":50,"likes":1,"comments":0,"style":"story","topic":"space","publish_at":"2026-01-03T11:00:00Z"})
+   json!({"score":50,"views":50,"likes":1,"comments":0,"style":"story","topic":"space","publish_at":"2026-01-03T11:00:00Z"}),
+   json!({"score":90,"style":"unpublished-stats","topic":"no views","publish_at":"2026-01-03T11:00:00Z"})
   ];
   let result=calibration(&rows,"UTC");
   assert_eq!(result["videos"],3);
