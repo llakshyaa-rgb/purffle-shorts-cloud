@@ -124,6 +124,7 @@ mod tests{
 
 pub async fn run_tool(base_url:&str,token:&str,name:&str,args:Value)->Result<Value>{
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
+ ensure_studio(&client,base_url,token).await?;
  call_tool(&client,base_url,token,name,args).await
 }
 
