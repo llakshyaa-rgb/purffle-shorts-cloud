@@ -127,8 +127,42 @@ pub async fn run_tool(base_url:&str,token:&str,name:&str,args:Value)->Result<Val
  call_tool(&client,base_url,token,name,args).await
 }
 
+async fn studio_healthy(client:&Client,base:&str,token:&str)->bool{
+ let mut request=client.get(format!("{}/health",base.trim_end_matches('/'))).timeout(std::time::Duration::from_secs(1));
+ if !token.is_empty(){request=request.header("X-Studio-Token",token);}
+ request.send().await.is_ok_and(|response|response.status().is_success())
+}
+fn local_server_target(base:&str)->Option<(String,u16)>{
+ let authority=base.strip_prefix("http://")?.split('/').next()?;
+ let (host,port)=authority.rsplit_once(':')?;
+ let port=port.parse::<u16>().ok()?;
+ let host=host.trim_matches(['[',']']);
+ match host{"localhost"=>Some(("127.0.0.1".into(),port)),"127.0.0.1"|"::1"=>Some((host.into(),port)),_=>None}
+}
+async fn ensure_studio(client:&Client,base:&str,token:&str)->Result<()>{
+ if studio_healthy(client,base,token).await{return Ok(());}
+ let Some((host,port))=local_server_target(base)else{
+  anyhow::bail!("Studio at {base} is not reachable. For a remote engine, start Studio separately and check PURFFLE_ENGINE_URL/PURFFLE_ENGINE_TOKEN.");
+ };
+ let config=crate::config::EngineConfig::from_env()?;
+ let task=tokio::spawn(async move{crate::server::serve(&host,port,config).await});
+ for _ in 0..50{
+  if studio_healthy(client,base,token).await{return Ok(());}
+  if task.is_finished(){
+   return match task.await{
+    Ok(Ok(()))=>anyhow::bail!("The local Studio service exited before becoming ready."),
+    Ok(Err(error))=>Err(error.context("Could not start the local Studio service for MCP")),
+    Err(error)=>Err(error.into())
+   };
+  }
+  tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+ }
+ anyhow::bail!("Local Studio did not become healthy at {base} within 10 seconds.");
+}
+
 pub async fn serve(base_url:String,token:String)->Result<()> {
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
+ ensure_studio(&client,&base_url,&token).await?;
  let stdin=tokio::io::stdin();let mut lines=BufReader::new(stdin).lines();
  let mut stdout=tokio::io::stdout();
  while let Some(line)=lines.next_line().await? {
