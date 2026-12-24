@@ -93,7 +93,7 @@ where I:IntoIterator<Item=S>,S:AsRef<OsStr>{
 }
 pub async fn run_with_progress<I,S>(
     program:&str,args:I,working_dir:Option<&Path>,timeout_secs:u64,
-    mut progress:Option<&mut dyn FnMut(f64)>,duration:f64,label:&str
+    mut progress:Option<&mut (dyn FnMut(f64) + Send)>,duration:f64,label:&str
 )->Result<ProcessOutput>
 where I:IntoIterator<Item=S>,S:AsRef<OsStr>{
     let watch=progress.is_some()&&duration>0.0;
