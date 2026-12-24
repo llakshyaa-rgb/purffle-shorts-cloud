@@ -206,7 +206,7 @@ fn tool_result_text(name:&str,value:&Value)->String{
   },
   "draft_script"=>serde_json::to_string_pretty(value.get("script").unwrap_or(value)).unwrap_or_else(|_|value.to_string()),
   "plan_ideas"=>{
-   let Some(items)=value["ideas"].as_array()else{return value.to_string();};
+   let Some(items)=value.get("items").or_else(||value.get("ideas")).and_then(Value::as_array)else{return value.to_string();};
    if items.is_empty(){return "No new ideas.".into();}
    items.iter().map(|item|format!("#{} [{}] {} — {}",item["id"].as_i64().unwrap_or(0),item["style"].as_str().filter(|v|!v.is_empty()).unwrap_or("auto"),item["subject"].as_str().unwrap_or("Untitled"),item["notes"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n")
   },
