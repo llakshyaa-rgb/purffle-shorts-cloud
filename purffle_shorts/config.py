@@ -114,7 +114,7 @@ def parse_resolution(value: str, default: tuple[int, int] = (1080, 1920)) -> tup
 class Settings:
     # --- content -------------------------------------------------------------------------
     niches: list[str] = field(default_factory=lambda: list(DEFAULT_NICHES))
-    topic_sources: list[str] = field(default_factory=lambda: ["niche"])  # niche,search,trending,wikipedia,reddit,file
+    topic_sources: list[str] = field(default_factory=lambda: ["ai"])  # ai,niche,search,trending,wikipedia,rss,file; Reddit is opt-in
     topics_file: str = "topics.txt"
     trends_geo: str = "US"
     style: str = "auto"               # auto|story|fantasy|mystery|adventure|comedy|dialogue|chat|reddit|gaming|facts|explainer|quiz|myth|listicle|motivational|news|whatif|longform
@@ -299,7 +299,7 @@ class Settings:
                 resolution = preset
         s = cls(
             niches=_list(_env("NICHES")) or list(DEFAULT_NICHES),
-            topic_sources=_list(_env("TOPIC_SOURCES", "niche")) or ["niche"],
+            topic_sources=_list(_env("TOPIC_SOURCES", "ai")) or ["ai"],
             topics_file=_env("TOPICS_FILE", d.topics_file),
             trends_geo=_env("TRENDS_GEO", d.trends_geo),
             style=_env("SCRIPT_STYLE", d.style).lower(),
