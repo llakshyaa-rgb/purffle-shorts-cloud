@@ -87,7 +87,7 @@ enum CommandKind {
     Providers,
     /// List neural voices for a language.
     Voices { #[arg(long)] lang:Option<String> },
-    /// Run an MCP stdio server; the Rust Studio HTTP service must already be running.
+    /// Run an MCP stdio server; a local Studio service is started automatically when needed.
     Mcp {
         #[arg(long, env = "PURFFLE_ENGINE_URL", default_value = "http://127.0.0.1:8766")]
         url: String,
