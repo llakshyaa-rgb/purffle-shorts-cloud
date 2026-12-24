@@ -217,7 +217,7 @@ These are implementation increments, not a claim of complete Python parity. The 
 
 ## Remaining work after this pass
 
-The migration is not yet complete. The remaining source-level parity work is concentrated in: provider-specific image edit/reference inputs and visual breadth/reuse; exact clip batch semantics and full neural face tracking; richer creative recommendations and script/translation edge cases; native Coqui model inference; provider-specific publishing/notification edge cases; expanded Rust-only MCP tool defaults; Studio UI/API payload and mobile parity; remaining CLI/config edges; and a final source-level compile-risk sweep. Runtime/build certification is intentionally not claimed here.
+The migration is not yet complete. The remaining source-level parity work is concentrated in: visual breadth/reuse and full scene-level reuse orchestration; exact clip batch semantics and full neural face tracking; richer creative recommendations and script/translation edge cases; native Coqui model inference; provider-specific publishing/notification edge cases; expanded Rust-only MCP tool defaults; Studio UI/API payload and mobile parity; remaining CLI/config edges; and a final source-level compile-risk sweep. Runtime/build certification is intentionally not claimed here.
 
 ## Continued parity pass — 2026-12-11
 
