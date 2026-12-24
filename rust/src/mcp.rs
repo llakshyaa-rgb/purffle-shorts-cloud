@@ -280,6 +280,13 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn local_mcp_target_accepts_only_loopback_http_endpoints(){
+  assert_eq!(local_server_target("http://127.0.0.1:8766"),Some(("127.0.0.1".into(),8766)));
+  assert_eq!(local_server_target("http://localhost:9000/studio"),Some(("127.0.0.1".into(),9000)));
+  assert_eq!(local_server_target("http://[::1]:8766"),Some(("[::1]".into(),8766)));
+  assert_eq!(local_server_target("https://engine.example:8766"),None);
+  assert_eq!(local_server_target("http://192.168.1.10:8766"),None);
+ }
  #[test]fn all_python_mcp_tools_are_exposed_by_rust(){
   let tools=tool_definitions();
   for name in ["make_short","draft_script","clip_video","plan_ideas","list_videos","upload_video"]{
