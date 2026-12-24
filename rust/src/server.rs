@@ -582,8 +582,12 @@ async fn upload_pending(State(state):State<AppState>)->Result<Json<Value>,(Statu
 async fn refresh_youtube_stats(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  match youtube::sync_stats(&state.config,&state.history).await{
   Ok(updated)=>{
-   let (retention,retention_errors)=youtube::sync_retention_detailed(&state.config,&state.history).await
-    .map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("YouTube retention refresh failed: {e:#}"),"updated":updated}))))?;
+   let (retention,retention_errors)=if state.config.boolean("LEARN_FROM_STATS"){
+    match youtube::sync_retention_detailed(&state.config,&state.history).await{
+     Ok(result)=>result,
+     Err(error)=>(0,vec![format!("YouTube Analytics retention unavailable: {error:#}")])
+    }
+   }else{(0,Vec::new())};
    let rows=state.history.all_videos().unwrap_or_default();
    let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
    Ok(Json(json!({"updated":updated,"retention_updated":retention,"retention_errors":retention_errors,"updated_at":chrono::Utc::now().to_rfc3339(),"report":report})))
