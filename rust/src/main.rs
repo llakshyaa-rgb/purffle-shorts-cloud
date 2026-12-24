@@ -428,4 +428,7 @@ mod autopilot_parity_tests {
   assert!(!autopilot_should_stop(false,None,0,2));
   assert!(autopilot_should_stop(false,None,0,3));
  }
+ #[test] fn stats_table_number_grouping_matches_python_formatting(){
+  assert_eq!(comma_number(0),"0");assert_eq!(comma_number(1234),"1,234");assert_eq!(comma_number(12345678),"12,345,678");
+ }
 }
