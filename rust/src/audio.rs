@@ -222,7 +222,7 @@ async fn edge_synthesize(text:&str,language:&str,voice:&str,rate:&str)->Result<(
  use futures::{SinkExt,StreamExt};
  use tokio_tungstenite::tungstenite::{client::IntoClientRequest,Message};
  static EDGE_REQUESTS:AtomicUsize=AtomicUsize::new(0);
- let stamp=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs();
+ let stamp=chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().unsigned_abs() as u128;
  let connection=format!("{:032x}",stamp ^ ((std::process::id() as u128)<<64) ^ EDGE_REQUESTS.fetch_add(1,Ordering::Relaxed) as u128);
  let mut url=reqwest::Url::parse("wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1")?;
  {
