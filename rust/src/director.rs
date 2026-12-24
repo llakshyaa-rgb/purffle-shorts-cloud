@@ -13,7 +13,7 @@ fn character(text:&str,style:&str)->&'static str {
     else if w.iter().any(|x|["scientist","researcher","laboratory"].contains(&x.as_str())){"purffle_scientist"}
     else if w.iter().any(|x|["explorer","astronaut","adventurer"].contains(&x.as_str())){"purffle_explorer"}
     else if w.iter().any(|x|["ghost","monster","stranger","shadow","mysterious","creature"].contains(&x.as_str())){"purffle_mystery"}
-    else if ["story","reddit"].contains(&style.as_str())&&w.iter().any(|x|["narrator","hooded","purffle"].contains(&x.as_str())){"purffle_narrator"}
+    else if ["story","reddit"].contains(&style)&&w.iter().any(|x|["narrator","hooded","purffle"].contains(&x.as_str())){"purffle_narrator"}
     else{"none"}
 }
 fn abstract_beat(narration:&str,query:&str)->bool {
@@ -76,23 +76,24 @@ fn editorial_pass(script:&ScriptDocument,mut plan:Vec<Value>)->Vec<Value>{
    else if i==0{0}else{(i+1)%roles.len()};
   let mut role=roles[role_index];
   if role.1==previous_frame {role=*roles.iter().filter(|r|r.1!=previous_frame).nth(i%5).unwrap_or(&roles[2]);}
-  let camera=beat["camera"].as_str().unwrap_or("static");
-  let camera=if camera==previous_camera {["pan_left","push_in","pull_out","pan_right"][i%4]}else{camera};
+  let camera=beat["camera"].as_str().unwrap_or("static").to_owned();
+  let camera=if camera==previous_camera {["pan_left","push_in","pull_out","pan_right"][i%4].to_owned()}else{camera};
   beat["camera"]=json!(camera);beat["framing"]=json!(role.1);beat["angle"]=json!(role.2);beat["lens"]=json!(role.3);
   beat["edit_role"]=json!(role.0);beat["edit_note"]=json!(role.4);
   let subject=if !scene.search_query.trim().is_empty(){scene.search_query.trim()}else{scene.narration.trim()};
   let repeat=if !previous_subject.is_empty()&&subject.eq_ignore_ascii_case(&previous_subject){
    format!(" Previous beat focused on {:?}; choose a visibly different moment, composition or evidence detail.",previous_subject.chars().take(90).collect::<String>())
   }else{String::new()};
-  let tactile=match beat["visual_mode"].as_str().unwrap_or(""){
+  let visual_mode=beat["visual_mode"].as_str().unwrap_or("").to_owned();
+  let tactile=match visual_mode.as_str(){
    "footage"|"photo"=>" HUMAN-MADE EDITORIAL FEEL: prefer authentic footage or editorial photography, natural available light, believable material texture, motivated depth and candid composition; avoid sterile centered stock poses, plastic surfaces and generic floating shapes.",
    "illustration"=>" HUMAN-MADE ART DIRECTION: deliberate editorial illustration, visible brush or print texture, expressive shape design and intentional negative space; avoid generic AI wallpaper and repeated icon layouts.",
    "diagram"=>" EDITORIAL GRAPHIC DESIGN: make the mechanism physically understandable with a few large connected elements and readable labels; avoid tiny flowchart text or decorative nodes.",
    _=>" EDITORIAL COMPOSITION: keep the frame purposeful, restrained and specific to this beat; avoid generic floating shapes or repeated topic wallpaper."
   };
-  let old=beat["visual_prompt"].as_str().unwrap_or("");
+  let old=beat["visual_prompt"].as_str().unwrap_or("").to_owned();
   beat["visual_prompt"]=json!(format!("{old} EDITOR'S SHOT PLAN ({}): {}. Preserve the exact narrated subject and action. {tactile}{repeat}",role.0,role.4).chars().take(1800).collect::<String>());
-  let reason=beat["reason"].as_str().unwrap_or("");
+  let reason=beat["reason"].as_str().unwrap_or("").to_owned();
   beat["reason"]=json!(format!("{reason} Editor's beat: {}; {}.",role.0,role.4).chars().take(240).collect::<String>());
   previous_frame=role.1.into();previous_camera=camera.into();previous_subject=subject.into();
  }
@@ -215,8 +216,8 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
         let is_abstract=abstract_beat(&scene.narration,&scene.search_query);
         let mode=if is_abstract&&style!="fantasy"&&style!="gaming"{"gradient"}
             else if style=="fantasy"||style=="gaming"{"footage"}
-            else if has(&text,&diagram_words)&&!["story","reddit","chat"].contains(&style)&&i%3!=2{"diagram"}
-            else if ["story","reddit","chat"].contains(&style)||(!["facts","explainer","news","quiz","myth"].contains(&style)&&has(&text,&story_words)){"illustration"}
+            else if has(&text,&diagram_words)&&!["story","reddit","chat"].contains(&style.as_str())&&i%3!=2{"diagram"}
+            else if ["story","reddit","chat"].contains(&style)||(!["facts","explainer","news","quiz","myth"].contains(&style.as_str())&&has(&text,&story_words)){"illustration"}
             else{"footage"};
         let mut camera=cameras[i%cameras.len()];
         let reveal=["reveal","realize","suddenly","impossible","finally","truth"];
