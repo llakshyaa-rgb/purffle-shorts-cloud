@@ -512,7 +512,7 @@ mod schedule_tests{
   let first=next_slot_in(chrono_tz::UTC,&[(23,59)],&[]).unwrap();
   let parsed=chrono::DateTime::parse_from_rfc3339(&first).unwrap();
   assert!(parsed.with_timezone(&Utc)>=Utc::now()+chrono::Duration::minutes(14));
-  let second=next_slot_in(chrono_tz::UTC,&[(23,59)],&[first]).unwrap();
+  let second=next_slot_in(chrono_tz::UTC,&[(23,59)],&[first.clone()]).unwrap();
   assert_ne!(first,second);
  }
 }
