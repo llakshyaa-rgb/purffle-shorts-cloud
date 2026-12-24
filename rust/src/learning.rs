@@ -88,8 +88,8 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
   let title=text(row,"title");let topic=text(row,"topic");let style=text(row,"style");
   let topic=if topic.is_empty(){text(row,"subject")}else{topic};
   let topic=topic.chars().take(90).collect::<String>();
-  let mut line=format!("- {label}: \"{}\" | format={} | topic={} | {:.0} views | {:.2}% likes+comments per view | {}",
-   if title.is_empty(){"Untitled"}else{&title},if style.is_empty(){"unknown"}else{&style},if topic.is_empty(){"unknown"}else{&topic},views,engagement,retention_text);
+  let mut line=format!("- {label}: \"{}\" | format={} | topic={} | {} views | {:.2}% likes+comments per view | {}",
+   if title.is_empty(){"Untitled"}else{&title},if style.is_empty(){"unknown"}else{&style},if topic.is_empty(){"unknown"}else{&topic},comma_count(views.max(0.0) as u64),engagement,retention_text);
   for (label,key) in [("Opening","hook"),("Ending","ending")]{
    if let Some(value)=item.get(key).and_then(Value::as_str).filter(|v|!v.is_empty()){line.push_str(&format!("\n  {label}: \"{value}\""));}
   }
