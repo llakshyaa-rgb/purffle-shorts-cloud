@@ -284,6 +284,28 @@ pub async fn build_clip_overlay_assets(
  let alignment=std::env::var("CAPTION_POSITION").unwrap_or_else(|_|"center".into());
  let y=match alignment.as_str(){"top"=>height as i32/4,"bottom"=>height as i32*4/5,_=>height as i32*3/5};
  let outline=if clip_style=="manga"{6}else{4};
+ let events=ass_caption_events(words,max_words,uppercase,width,y);
+ tokio::fs::write(&ass_path,events).await?;
+ let _=font_size;let _=font;let _=outline;let _=hook_text;let _=cta_text;let _=hook_enabled;
+ Ok(ClipOverlayAssets{captions:None,captions_ass:Some((ass_path,asset_dir)),overlays:Vec::new()})
+}
+
+fn caption_ass_preset(style:&str)->(&'static str,&'static str,&'static str,&'static str,i32,i32,f64,f64){
+ match style{
+  "manga"=>("&H00FFFFFF&","&H00FFFFFF&","&H00000000&","&H80000000&",1,1,5.0,2.0),
+  "cinematic"=>("&H00FFFFFF&","&H00FFFFFF&","&H00101010&","&H80000000&",1,1,3.0,1.5),
+  "hype"=>("&H0000E8FF&","&H00FFFFFF&","&H00000000&","&H80000000&",1,1,5.0,2.0),
+  _=>("&H00FFFFFF&","&H00FFFFFF&","&H00000000&","&H80000000&",1,1,4.0,1.5)
+ }
+}
+fn ass_text(input:&str)->String{
+ input.replace('\\',r"\\").replace('{',r"\\{").replace('}',r"\\}").replace('\n',r"\\N")
+}
+fn ass_clock(seconds:f64)->String{
+ let centis=(seconds.max(0.0)*100.0).round() as u64;
+ format!("{}:{:02}:{:02}.{:02}",centis/360000,(centis/6000)%60,(centis/100)%60,centis%100)
+}
+fn timeline_caption_ass(request:&RenderRequest,total:f64)->String{
  let style=request.caption_style.to_ascii_lowercase();
  let (primary,secondary,outline_colour,back_colour,bold,border_style,outline,shadow)=caption_ass_preset(&style);
  let font=if request.caption_font.trim().is_empty(){if style=="manga"{"DejaVu Sans"}else{"Arial"}}else{request.caption_font.as_str()};
