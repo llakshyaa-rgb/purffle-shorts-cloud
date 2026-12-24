@@ -36,6 +36,33 @@ def synth(req):
         pcm=(np.clip(np.concatenate(parts),-1,1)*32767).astype("<i2")
         with wave.open(out,"wb") as f:
             f.setnchannels(1); f.setsampwidth(2); f.setframerate(24000); f.writeframes(pcm.tobytes())
+    elif engine=="edge":
+        import asyncio, subprocess
+        import edge_tts
+        async def generate():
+            last=None
+            for attempt in range(2):
+                try:
+                    communicate=edge_tts.Communicate(text,voice or "en-US-AndrewNeural",rate=rate,boundary="WordBoundary")
+                    with open(out+".edge.mp3","wb") as audio_file:
+                        async for chunk in communicate.stream():
+                            if chunk["type"]=="audio":
+                                audio_file.write(chunk["data"])
+                    if not os.path.isfile(out+".edge.mp3") or os.path.getsize(out+".edge.mp3")==0:
+                        raise RuntimeError("edge-tts returned no audio")
+                    return
+                except Exception as exc:
+                    last=exc
+                    try: os.remove(out+".edge.mp3")
+                    except OSError: pass
+                    if attempt==0: await asyncio.sleep(2)
+            raise RuntimeError("edge-tts failed after two attempts: "+str(last))
+        asyncio.run(generate())
+        converted=subprocess.run(["ffmpeg","-y","-i",out+".edge.mp3","-acodec","pcm_s16le","-ar","24000",out],
+                                 stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
+        try: os.remove(out+".edge.mp3")
+        except OSError: pass
+        if converted.returncode!=0: raise RuntimeError("could not convert Edge audio to WAV: "+converted.stderr[-1200:])
     elif engine=="coqui":
         from TTS.api import TTS
         model=model or "tts_models/en/ljspeech/vits"
@@ -345,7 +372,7 @@ impl SpeechEngine {
             "elevenlabs" => self.elevenlabs(&req.text,&language,&voice,&path).await?,
             "system" => { self.system_tts(&req.text, &path).await?; None },
             "silent" => { self.silence(&req.text,&language,&path).await?; None },
-            "edge" => self.edge_tts(&req.text, &language, &voice, &path).await?,
+            "edge" => { self.python_tts("edge",&req.text,&language,&voice,&path).await?; None },
             "kokoro" | "coqui" => { self.local_model_tts(&engine,&req.text,&language,&voice,&path).await?; None },
             other => anyhow::bail!("unsupported TTS_ENGINE '{other}'"),
         };
