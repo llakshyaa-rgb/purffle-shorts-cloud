@@ -470,6 +470,15 @@ pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{
 #[cfg(test)]
 mod schedule_tests{
  use super::*;
+ #[test]fn loads_python_google_auth_token_json_and_rust_token_json(){
+  let raw=br#"{"token":"python-access","refresh_token":"python-refresh","expiry":"2026-12-24T12:00:00Z","scopes":["scope.one","scope.two"],"token_type":"Bearer"}"#;
+  let token=parse_saved_token(raw).unwrap();
+  assert_eq!(token.access_token,"python-access");assert_eq!(token.refresh_token.as_deref(),Some("python-refresh"));
+  assert_eq!(token.expires_at,chrono::DateTime::parse_from_rfc3339("2026-12-24T12:00:00Z").unwrap().timestamp());
+  assert_eq!(token.scope,"scope.one scope.two");
+  let rust_json=serde_json::to_vec(&token).unwrap();let round_trip=parse_saved_token(&rust_json).unwrap();
+  assert_eq!(round_trip.access_token,"python-access");assert_eq!(round_trip.scope,"scope.one scope.two");
+ }
  #[test]fn schedule_slots_are_future_rfc3339_and_skip_taken_slots(){
   let first=next_slot_in(chrono_tz::UTC,&[(23,59)],&[]).unwrap();
   let parsed=chrono::DateTime::parse_from_rfc3339(&first).unwrap();
