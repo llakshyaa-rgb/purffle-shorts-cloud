@@ -2124,7 +2124,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
     }
    }else{String::new()};
    let ffmpeg_path=crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg"));
-   let mut command=tokio::process::Command::new(ffmpeg_path).kill_on_drop(true);
+   let mut command=tokio::process::Command::new(ffmpeg_path);
+   command.kill_on_drop(true);
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path);
    // Video-only sources still receive the silent soundtrack that Python builds for them.
    let audio_input=if source_probe.has_audio{0}else{
