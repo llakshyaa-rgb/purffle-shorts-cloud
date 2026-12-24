@@ -285,8 +285,11 @@ pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::hist
    .query(&[("part","statistics"),("id",&batch.join(",")),("maxResults","50")]);
   if let Some(key)=api_key.as_deref(){request=request.query(&[("key",key)]);}
   else if let Some(token)=bearer.as_ref(){request=request.header(AUTHORIZATION,auth(token));}
-  let response=request.send().await?.error_for_status()?;
-  let body:Value=response.json().await?;
+  let response=match request.send().await{
+   Ok(response)=>match response.error_for_status(){Ok(response)=>response,Err(error)=>{tracing::warn!("Could not read YouTube video statistics batch: {error}");break;}},
+   Err(error)=>{tracing::warn!("Could not request YouTube video statistics batch: {error}");break;}
+  };
+  let body:Value=match response.json().await{Ok(body)=>body,Err(error)=>{tracing::warn!("Could not parse YouTube video statistics response: {error}");break;}};
   for item in body["items"].as_array().into_iter().flatten(){
    let id=item["id"].as_str().unwrap_or("");
    let num=|key:&str|item["statistics"][key].as_str().and_then(|s|s.parse::<i64>().ok()).unwrap_or(0);
