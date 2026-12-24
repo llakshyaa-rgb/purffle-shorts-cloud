@@ -285,7 +285,7 @@ async fn serve_video_file(State(state):State<AppState>,axum::extract::Path((id,n
  stream_local_file(file,request).await
 }
 async fn serve_output_asset(State(state):State<AppState>,axum::extract::Path(name):axum::extract::Path<String>,request:Request<Body>)->Result<Response,StatusCode>{
- if name.is_empty()||name.contains('/')||name.contains('\\\\')||name=="."||name==".."{return Err(StatusCode::NOT_FOUND);}
+ if name.is_empty()||name.contains('/')||name.contains(char::from(92))||name=="."||name==".."{return Err(StatusCode::NOT_FOUND);}
  let root=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
  let canonical_root=tokio::fs::canonicalize(&root).await.map_err(|_|StatusCode::NOT_FOUND)?;
  let file=tokio::fs::canonicalize(canonical_root.join(&name)).await.map_err(|_|StatusCode::NOT_FOUND)?;
@@ -2947,7 +2947,6 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
     let history=History::open(&history_path)?;
     let asset_dir=config.cache_dir.join("visuals");
     let character_asset_dir=Path::new(config.string("MEDIA_DIR").unwrap_or("media")).join(".purffle_assets");
-    let output_dir=Path::new(config.string("OUTPUT_DIR").unwrap_or("output_videos")).to_path_buf();
     let job_registry=JobRegistry::with_history(config.worker_limit,history.clone());
     let heartbeat_jobs=job_registry.clone();
     tokio::spawn(async move{
