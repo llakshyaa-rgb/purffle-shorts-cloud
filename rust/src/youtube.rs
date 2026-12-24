@@ -65,7 +65,7 @@ where Tz::Offset:std::fmt::Display {
   let day=local_now.date_naive()+chrono::Duration::days(offset);
   for (hour,minute) in slots{
    let time=chrono::NaiveTime::from_hms_opt(*hour,*minute,0)?;
-   let local=tz.from_local_datetime(&day.and_time(time)).single();
+   let local=tz.from_local_datetime(&day.and_time(time)).earliest();
    let Some(local)=local else{continue;};
    let candidate=local.with_timezone(&Utc);
    if candidate<now+chrono::Duration::minutes(15){continue;}
