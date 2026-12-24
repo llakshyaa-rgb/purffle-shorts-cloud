@@ -324,7 +324,8 @@ pub async fn native_visual_features(source:&Path,duration:f64,work:&Path,sample_
  let every=sample_every.max(duration/max_samples as f64);
  let frames=(duration/every).ceil().clamp(1.0,max_samples as f64) as usize;
  let width=96usize;let height=54usize;let frame_bytes=width*height*3;
- let mut command=Command::new(crate::process::ffmpeg_bin()?).kill_on_drop(true);
+ let ffmpeg=crate::process::ffmpeg_bin()?;
+ let mut command=Command::new(ffmpeg).kill_on_drop(true);
  let filter=format!("fps={:.8},scale={width}:{height}:flags=area,format=rgb24",1.0/every);
  let frame_count=frames.to_string();
  command.args(["-hide_banner","-loglevel","error","-i"]).arg(source)
