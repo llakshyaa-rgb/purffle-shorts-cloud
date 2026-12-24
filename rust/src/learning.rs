@@ -67,7 +67,7 @@ fn creative(row:&Value,history:&History)->Value{
    .filter_map(|v|v.get("source").and_then(Value::as_str).map(str::to_owned)).collect::<Vec<_>>());
  let queries=scenes.iter().filter_map(|s|s.get("search_query").and_then(Value::as_str)).map(str::trim).filter(|v|!v.is_empty()).take(4).map(|v|v.chars().take(100).collect::<String>()).collect::<Vec<_>>();
  let prompts=scenes.iter().filter_map(|s|s.get("image_prompt").and_then(Value::as_str)).map(str::trim).filter(|v|!v.is_empty()).take(2).map(|v|v.chars().take(130).collect::<String>()).collect::<Vec<_>>();
- json!({"hook":hook.chars().take(220).collect::<String>(),"ending":ending.chars().take(220).collect::<String>(),
+ json!({"hook":hook.chars().take(120).collect::<String>(),"ending":ending.chars().take(120).collect::<String>(),
   "scene_count":narration.len(),"visual_coverage":metadata.get("visual_coverage_percent").cloned().unwrap_or(Value::Null),
   "visual_sources":sources.into_iter().take(8).collect::<Vec<_>>(),"visual_queries":queries,"visual_prompts":prompts})
 }
