@@ -255,6 +255,17 @@ class StudioServer:
         self.changed()
         return True
 
+    def delete_job(self, jid: int) -> bool:
+        """Remove one completed job from the saved run history."""
+        with self._lock:
+            job = self.jobs.get(jid)
+            if job is None or job.status in {"queued", "running"}:
+                return False
+            del self.jobs[jid]
+        self._persist_jobs()
+        self.changed()
+        return True
+
     def _progress(self, job: Job):
         from .utils import check_cancel
         def cb(stage: str, pct: int, message: str) -> None:
@@ -992,6 +1003,15 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
             if not isinstance(body, dict):
                 return self._json({"error": "expected an object"}, 400)
             path = self.path
+            m = re.fullmatch(r"/api/jobs/(\d+)/delete", path)
+            if m:
+                jid = int(m.group(1))
+                if not app.delete_job(jid):
+                    job = app.jobs.get(jid)
+                    if job and job.status in {"queued", "running"}:
+                        return self._json({"error": "Active jobs cannot be deleted. Cancel them first."}, 409)
+                    return self._json({"error": "Job not found."}, 404)
+                return self._json({"ok": True, "deleted": jid})
             h = app.studio.history
             if path in ("/api/make", "/api/draft"):
                 kind = "make" if path == "/api/make" else "draft"
