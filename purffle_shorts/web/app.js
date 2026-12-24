@@ -474,10 +474,10 @@ function finished(j) {
 }
 
 document.addEventListener("click", e => {
-  const visibilityToggle = e.target.closest("[data-auto-visibility-toggle]");
-  if (visibilityToggle) {
-    store.set("autoUploadVisibility", autoUploadVisibility() === "private" ? "public" : "private");
-    paintAutoVisibilityToggle();
+  const autoPublishToggle = e.target.closest("[data-auto-publish-toggle]");
+  if (autoPublishToggle) {
+    store.set("autoPublishEnabled", !autoPublishEnabled());
+    paintAutoPublishToggle();
     return;
   }
   const auto = e.target.closest("[data-auto-next]");
@@ -554,7 +554,7 @@ function drawForm() {
   <section class="card">
     ${sh("01", "What is it about?")}
     <div class="src-tabs">${seg("mode", [["topic", "Topic"], ["url", "Web page"], ["queue", "Idea queue"], ["auto", "Surprise me"]], f.mode)}</div>
-    <div class="create-auto-row"><div><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><button class="btn sm auto-visibility-toggle" type="button" data-auto-visibility-toggle aria-pressed="false">Upload as: Private</button><button class="btn primary" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
+    <div class="create-auto-row"><div class="auto-description"><b>Auto Creator</b><p class="hint">Let Purffle choose a fresh topic and rotate through different video styles — not just facts.</p></div><div class="auto-publish-controls"><label class="field auto-privacy"><span>Upload visibility</span><select id="auto-privacy"><option value="private">Private</option><option value="public">Public</option></select></label><button class="btn sm auto-publish-toggle" type="button" data-auto-publish-toggle aria-pressed="false">OFF</button></div><button class="btn primary auto-next-button" type="button" data-auto-next>${I.spark} Choose & make next</button></div>
     ${f.mode === "topic" ? `<div class="field big"><div class="clearable-input"><input type="text" data-f="topic" value="${esc(f.topic)}" placeholder="Why octopuses have three hearts" aria-label="Topic"><button class="clear-field" type="button" data-clear-field="topic" aria-label="Clear topic" title="Clear topic">×</button></div><p class="hint">Broad or specific: the AI finds the surprising angle, using what people actually search for.</p></div>`
     : f.mode === "url" ? `<div class="field big"><input type="url" data-f="url" value="${esc(f.url)}" placeholder="https://… an article, a blog post or a Reddit post" aria-label="Web page"><p class="hint">The page's text becomes the script's source material.</p></div>`
     : f.mode === "queue" ? `<p class="hint">Uses the oldest idea in your queue (${i_ideas()} waiting). Plan more on the <a href="#ideas">Ideas</a> page.</p>`
@@ -661,6 +661,8 @@ function capSample(style, position = "") {
 
 function bindForm() {
   const root = $("#form");
+  paintAutoPrivacy();
+  paintAutoPublishToggle();
   root.addEventListener("click", e => {
     const clear = e.target.closest("[data-clear-field]");
     if (clear) {
@@ -1191,21 +1193,30 @@ function closeDrawer() {
   document.body.style.overflow = "";
 }
 
-function autoUploadVisibility() {
-  return store.get("autoUploadVisibility", "private") === "public" ? "public" : "private";
+function autoPublishEnabled() {
+  return store.get("autoPublishEnabled", false) === true;
 }
-function paintAutoVisibilityToggle() {
-  const button = $("[data-auto-visibility-toggle]");
+function paintAutoPublishToggle() {
+  const button = $("[data-auto-publish-toggle]");
   if (!button) return;
-  const visibility = autoUploadVisibility();
-  button.textContent = `Upload as: ${visibility === "public" ? "Public" : "Private"}`;
-  button.setAttribute("aria-pressed", String(visibility === "public"));
+  const enabled = autoPublishEnabled();
+  button.textContent = enabled ? "ON" : "OFF";
+  button.setAttribute("aria-pressed", String(enabled));
+  button.title = enabled ? "Auto-publish is ON: generated videos publish without manual approval." : "Auto-publish is OFF: videos wait for your approval in the video viewer.";
+}
+function paintAutoPrivacy() {
+  const select = $("#auto-privacy");
+  if (select) {
+    select.value = store.get("publishPrivacy", "private") === "public" ? "public" : "private";
+    select.onchange = () => store.set("publishPrivacy", select.value === "public" ? "public" : "private");
+  }
 }
 async function startAutoCreator() {
-  const privacy = autoUploadVisibility();
-  if (!confirm(`Let Purffle choose a fresh topic and make the next video? It will upload as ${privacy.toUpperCase()}.`)) return;
+  const privacy = store.get("publishPrivacy", "private") === "public" ? "public" : "private";
+  const autoPublish = autoPublishEnabled() && S.info.upload;
+  if (!confirm(`Let Purffle choose a fresh topic and make the next video? Upload visibility: ${privacy}. ${autoPublish ? "It will publish automatically." : "It will wait for your approval in the video viewer."}`)) return;
   try {
-    const r = await post("/api/make-next", payload({upload: true, privacy}));
+    const r = await post("/api/make-next", payload({upload: autoPublish, privacy}));
     S.seen.set(r.job, "queued");
     S.createJob = { id: r.job, kind: "make", session: TOKEN };
     store.set("createJob", S.createJob);
