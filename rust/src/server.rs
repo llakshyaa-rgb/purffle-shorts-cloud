@@ -6,6 +6,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc, path::{Path,PathBuf}};
 use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tower_http::{trace::TraceLayer, services::ServeDir};
 use crate::{config::EngineConfig, effects, crosspost, generation::{GenerateRequest, GenerationEngine}, audio::{SpeechEngine, SpeechRequest}, media::{MediaClient,MediaSearch}, story::ScriptDocument, director, render::{RenderRequest,RenderScene,RenderOverlay,render as render_video}, providers::{self,ProviderClient,ChatMessage}, history::History, jobs::JobRegistry, youtube, VERSION};
 
@@ -164,11 +165,16 @@ fn decorate_video(mut v:Value)->Value{
  if let Some(o)=v.as_object_mut(){
   if let Some(created)=o.get("created_at").cloned(){o.insert("created".into(),created);}
   let video_path=o.get("video_path").and_then(Value::as_str).unwrap_or("");
-  let name=Path::new(video_path).file_name().and_then(|x|x.to_str()).unwrap_or("video.mp4");
-  o.insert("video".into(),json!(name));o.insert("has_cover".into(),json!(false));
-  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("").to_owned();
-  let has_srt=!folder.is_empty()&&Path::new(&folder).join("captions.srt").is_file();
-  let has_clip_ideas=!folder.is_empty()&&Path::new(&folder).join("clip_ideas.json").is_file();
+  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("");
+  let video_file=if !video_path.is_empty()&&Path::new(video_path).is_file(){
+   Path::new(video_path).file_name().and_then(|x|x.to_str()).map(str::to_owned)
+  }else{None};
+  let has_cover=(!folder.is_empty()&&Path::new(folder).join("cover.jpg").is_file())
+   ||o.get("cover_path").and_then(Value::as_str).is_some_and(|p|Path::new(p).is_file());
+  o.insert("video".into(),video_file.map(Value::String).unwrap_or(Value::Null));
+  o.insert("has_cover".into(),json!(has_cover));
+  let has_srt=!folder.is_empty()&&Path::new(folder).join("captions.srt").is_file();
+  let has_clip_ideas=!folder.is_empty()&&Path::new(folder).join("clip_ideas.json").is_file();
   o.insert("has_srt".into(),json!(has_srt));
   o.insert("has_clip_ideas".into(),json!(has_clip_ideas));
  }
@@ -226,6 +232,57 @@ async fn get_video(State(state):State<AppState>,axum::extract::Path(id):axum::ex
   Ok(None)=>Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),
   Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))
  }
+}
+async fn stream_local_file(path:PathBuf,request:Request<Body>)->Result<Response,StatusCode>{
+ let metadata=tokio::fs::metadata(&path).await.map_err(|_|StatusCode::NOT_FOUND)?;
+ if !metadata.is_file(){return Err(StatusCode::NOT_FOUND);}
+ let size=metadata.len();
+ if size==0{return Err(StatusCode::NOT_FOUND);}
+ let mut start=0u64;let mut end=size-1;let mut partial=false;
+ if let Some(raw)=request.headers().get(axum::http::header::RANGE).and_then(|v|v.to_str().ok()){
+  if let Some(spec)=raw.strip_prefix("bytes="){
+   let first=spec.split(',').next().unwrap_or("").trim();
+   if let Some((left,right))=first.split_once('-'){
+    if left.is_empty(){
+     let suffix=right.parse::<u64>().map_err(|_|StatusCode::RANGE_NOT_SATISFIABLE)?;
+     if suffix==0{return Err(StatusCode::RANGE_NOT_SATISFIABLE);}
+     start=size.saturating_sub(suffix);
+    }else{
+     start=left.parse::<u64>().map_err(|_|StatusCode::RANGE_NOT_SATISFIABLE)?;
+     if !right.is_empty(){end=right.parse::<u64>().map_err(|_|StatusCode::RANGE_NOT_SATISFIABLE)?;}
+    }
+    if start>=size||end<start{return Err(StatusCode::RANGE_NOT_SATISFIABLE);}
+    end=end.min(size-1);partial=true;
+   }
+  }
+ }
+ let length=end-start+1;
+ let mut file=tokio::fs::File::open(&path).await.map_err(|_|StatusCode::NOT_FOUND)?;
+ file.seek(std::io::SeekFrom::Start(start)).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
+ let body=Body::from_stream(tokio_util::io::ReaderStream::new(file.take(length)));
+ let ext=path.extension().and_then(|v|v.to_str()).unwrap_or("").to_ascii_lowercase();
+ let mime=match ext.as_str(){"mp4"|"m4v"=>"video/mp4","mov"=>"video/quicktime","webm"=>"video/webm","jpg"|"jpeg"=>"image/jpeg","png"=>"image/png","srt"=>"text/plain; charset=utf-8","json"=>"application/json","md"=>"text/markdown; charset=utf-8",_=>"application/octet-stream"};
+ let mut response=Response::builder().status(if partial{StatusCode::PARTIAL_CONTENT}else{StatusCode::OK})
+  .header(axum::http::header::CONTENT_TYPE,mime)
+  .header(axum::http::header::CONTENT_LENGTH,length.to_string())
+  .header(axum::http::header::ACCEPT_RANGES,"bytes");
+ if partial{response=response.header(axum::http::header::CONTENT_RANGE,format!("bytes {start}-{end}/{size}"));}
+ if request.uri().query().is_some_and(|q|q.split('&').any(|p|p=="download=1")){
+  let name=path.file_name().and_then(|v|v.to_str()).unwrap_or("download");
+  response=response.header(axum::http::header::CONTENT_DISPOSITION,format!("attachment; filename=\"{name}\""));
+ }
+ response.body(body).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)
+}
+async fn serve_video_file(State(state):State<AppState>,axum::extract::Path((id,name)):axum::extract::Path<(i64,String)>,request:Request<Body>)->Result<Response,StatusCode>{
+ const ALLOWED:&[&str]=&["short.mp4","video.mp4","cover.jpg","captions.srt","metadata.json","script.json","director.json","director_notes.md","clip_ideas.json"];
+ if !ALLOWED.contains(&name.as_str()){return Err(StatusCode::NOT_FOUND);}
+ let row=state.history.get_video(id).map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?.ok_or(StatusCode::NOT_FOUND)?;
+ let folder=row.get("folder").and_then(Value::as_str).filter(|v|!v.trim().is_empty())
+  .map(PathBuf::from).or_else(||row.get("video_path").and_then(Value::as_str).and_then(|v|Path::new(v).parent().map(Path::to_path_buf))).ok_or(StatusCode::NOT_FOUND)?;
+ let root=tokio::fs::canonicalize(&folder).await.map_err(|_|StatusCode::NOT_FOUND)?;
+ let file=tokio::fs::canonicalize(root.join(&name)).await.map_err(|_|StatusCode::NOT_FOUND)?;
+ if file.parent()!=Some(root.as_path())||!file.is_file(){return Err(StatusCode::NOT_FOUND);}
+ stream_local_file(file,request).await
 }
 async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let row=match state.history.get_video(id){Ok(Some(v))=>v,Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))};
@@ -2927,6 +2984,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/videos",get(list_videos))
         .route("/api/videos/page",get(list_videos_page))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
+        .route("/files/{id}/{name}",get(serve_video_file))
         .route("/api/videos/{id}/translate",post(translate_video))
         .route("/api/videos/{id}/delete",post(delete_video))
         .route("/api/videos/{id}/approval",post(set_approval))
