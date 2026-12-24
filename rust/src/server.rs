@@ -2303,7 +2303,7 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
        let _=history.delete_video(video_id);let _=tokio::fs::remove_dir_all(&library_folder).await;
        let _=tokio::fs::remove_dir_all(&temp_folder).await;jobs.fail(id,"Cancelled".into());return;
       },
-      result=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(||std::path::PathBuf::from("ffmpeg")))
+      result=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")))
        .kill_on_drop(true).args(["-hide_banner","-loglevel","error","-y","-ss"])
        .arg(format!("{cover_start:.3}")).arg("-t").arg(format!("{cover_span:.3}"))
        .arg("-i").arg(&output).args(["-vf",&cover_filter,"-frames:v","1","-q:v","2"])
