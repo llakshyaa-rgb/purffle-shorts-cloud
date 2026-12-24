@@ -497,7 +497,7 @@ class Studio:
         elif document:
             pick = topics.from_document(document)
         else:
-            pick = pick_topic(s, self.history, explicit=topic, source=source)
+            pick = pick_topic(s, self.history, explicit=topic, source=source, llm=self.llm)
         if topic and (url or document):
             pick.subject = f"{topic} (source: {pick.subject})"
         log.info("Topic [%s]: %s", pick.source, pick.subject)
