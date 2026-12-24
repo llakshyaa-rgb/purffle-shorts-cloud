@@ -549,6 +549,13 @@ pre.code { margin: 0; background: var(--well); border: 1px solid var(--rule); bo
 .create-auto-row .auto-privacy{margin:0;min-width:112px;flex-shrink:0}
 .create-auto-row .auto-privacy span{display:block;font-size:11px;color:var(--ink-3);margin-bottom:4px}
 .create-auto-row .auto-privacy select{min-width:112px;padding:7px 26px 7px 9px}
+.create-auto-row .auto-description{flex:1 1 auto;min-width:0}
+.create-auto-row .auto-publish-controls{display:flex;align-items:end;gap:5px;flex:0 0 clamp(180px,28%,280px);min-width:0}
+.create-auto-row .auto-publish-controls .auto-privacy{flex:4 1 80%;min-width:0}
+.create-auto-row .auto-publish-controls .auto-privacy select{width:100%;min-width:0}
+.create-auto-row .auto-publish-toggle{flex:1 1 20%;min-width:54px;padding-inline:7px;font-weight:750}
+.create-auto-row .auto-publish-toggle[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:white}
+@media(max-width:620px){.create-auto-row{flex-wrap:wrap;gap:10px}.create-auto-row .auto-description{flex-basis:100%}.create-auto-row .auto-publish-controls{flex:1 1 auto}.create-auto-row .auto-next-button{flex:0 0 auto}}
 .queue-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
 .queue-tools .hint{margin:0}
 .job-history-list{display:flex;flex-direction:column;gap:8px;max-height:68vh;overflow:auto;padding:2px}
