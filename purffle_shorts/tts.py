@@ -189,7 +189,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
         shutil.copy2(chunk_paths[0], path)
     else:
         listing = chunks_dir / "concat.txt"
-        listing.write_text("".join("file '%s'\\n" % str(p.resolve()).replace("'", "'\\''")
+        listing.write_text("".join("file '%s'\n" % str(p.resolve()).replace("'", "'\\''")
                                    for p in chunk_paths), encoding="utf-8")
         ffmpeg.run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(path)],
                    label="join Edge TTS narration chunks", timeout=180)
