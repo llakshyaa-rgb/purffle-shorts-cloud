@@ -119,9 +119,22 @@ async fn save_token(config:&crate::config::EngineConfig,token:&Token)->Result<()
  #[cfg(unix)] {use std::os::unix::fs::PermissionsExt;let _=std::fs::set_permissions(&path,std::fs::Permissions::from_mode(0o600));}
  Ok(())
 }
+fn parse_saved_token(raw:&[u8])->Result<Token>{
+ let value:Value=serde_json::from_slice(raw).context("Saved YouTube token is invalid JSON")?;
+ // Python google-auth stores the access token as "token", expiry as an RFC3339
+ // "expiry" string, and scopes as an array. Rust stores normalized fields.
+ let access_token=value.get("access_token").or_else(||value.get("token")).and_then(Value::as_str)
+  .context("Saved YouTube token has no access token")?.to_owned();
+ let expires_at=value.get("expires_at").and_then(Value::as_i64).or_else(||value.get("expiry").and_then(Value::as_str)
+  .and_then(|raw|chrono::DateTime::parse_from_rfc3339(raw).ok()).map(|dt|dt.timestamp())).unwrap_or(0);
+ let refresh_token=value.get("refresh_token").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).map(str::to_owned);
+ let scope=value.get("scope").and_then(Value::as_str).map(str::to_owned).or_else(||value.get("scopes").and_then(Value::as_array)
+  .map(|items|items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))).unwrap_or_default();
+ Ok(Token{access_token,refresh_token,expires_at,token_type:value.get("token_type").and_then(Value::as_str).unwrap_or("Bearer").to_owned(),scope})
+}
 async fn load_token(config:&crate::config::EngineConfig)->Result<Token>{
  let (_,path)=paths(config);let raw=fs::read(&path).await.with_context(||format!("YouTube is not connected. Connect it in Studio (token file: {}).",path.display()))?;
- serde_json::from_slice(&raw).context("Saved YouTube token is invalid; reconnect YouTube")
+ parse_saved_token(&raw).context("Saved YouTube token is invalid; reconnect YouTube")
 }
 async fn access_token(config:&crate::config::EngineConfig)->Result<String>{
  let mut token=load_token(config).await?;
