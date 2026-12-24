@@ -353,6 +353,11 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn mcp_make_short_formats_video_summary(){
+  let result=json!({"id":22,"title":"A useful short","video_path":"output/short.mp4","duration":39.8,"review_required":false,"quality_report":{"script_score":88},"warnings":["visual fallback used"]});
+  let text=tool_result_text("make_short",&result);
+  assert!(text.contains("✔ A useful short"));assert!(text.contains("status: rendered"));assert!(text.contains("script score: 88/100"));assert!(text.contains("warning: visual fallback used"));
+ }
  #[test]fn mcp_clip_results_use_python_style_descriptions(){
   let result=json!({"clips":[{"ok":true,"id":5,"title":"A visual moment","path":"output/clip.mp4","score":84,"reason":"strong hook"},{"ok":false,"index":2,"error":"FFmpeg failed"}]});
   let text=tool_result_text("clip_video",&result);
