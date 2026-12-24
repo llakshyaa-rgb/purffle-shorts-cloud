@@ -120,10 +120,14 @@ fn spearman(x:&[f64],y:&[f64])->Option<f64>{
  let ma=a.iter().sum::<f64>()/n;let mb=b.iter().sum::<f64>()/n;
  let cov=a.iter().zip(&b).map(|(x,y)|(x-ma)*(y-mb)).sum::<f64>();
  let sx=a.iter().map(|v|(v-ma).powi(2)).sum::<f64>().sqrt();let sy=b.iter().map(|v|(v-mb).powi(2)).sum::<f64>().sqrt();
- if sx==0.0||sy==0.0{None}else{Some((cov/(sx*sy)*1000.0).round()/1000.0)}
+ if sx==0.0||sy==0.0{None}else{Some(python_round(cov/(sx*sy),3))}
 }
 fn ranked_row(row:&Value)->Value{let mut v=row.clone();if let Some(o)=v.as_object_mut(){o.insert("performance_score".into(),json!(score(row)));}v}
 
+fn python_round(value:f64,places:u32)->f64{
+ let factor=10_f64.powi(places as i32);let scaled=value*factor;let floor=scaled.floor();let fraction=scaled-floor;
+ let rounded=if fraction<0.5{floor}else if fraction>0.5{floor+1.0}else if (floor as i64)%2==0{floor}else{floor+1.0};rounded/factor
+}
 fn median(values:&mut [f64])->Option<f64>{
  if values.is_empty(){return None;}
  values.sort_by(f64::total_cmp);let n=values.len();
@@ -158,7 +162,7 @@ fn calibration(rows:&[Value],timezone:&str)->Value{
   }).collect::<Vec<_>>();
   let mut retention=items.iter().filter(|r|!r["average_view_percentage"].is_null()).map(|r|n(r,"average_view_percentage")).collect::<Vec<_>>();
   json!({"style":style,"videos":items.len(),"median_views":median(&mut views).unwrap_or(0.0) as u64,
-   "median_engagement_percent":median(&mut engagement),"median_average_view_percentage":median(&mut retention)})
+   "median_engagement_percent":median(&mut engagement).map(|v|python_round(v,2)),"median_average_view_percentage":median(&mut retention).map(|v|python_round(v,2))})
  }).collect::<Vec<_>>();
  let mut topic_rows=topics.into_iter().filter(|(_,items)|items.len()>=2).map(|(topic,items)|{
   let mut views=items.iter().map(|r|n(r,"views")).collect::<Vec<_>>();
