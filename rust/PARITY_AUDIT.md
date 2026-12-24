@@ -602,3 +602,4 @@ These are implementation-level parity improvements. They do not establish that e
 - YouTube upload payloads now read saved Python script.json artifacts for translated localizations and category/audience metadata, filter out the default language and empty localized titles, and omit the localizations API part when there are no valid translations. Regression coverage covers the localization filters.
 - YPP 365-day and 90-day analytics windows now use the device’s local calendar date, matching Python date.today() rather than UTC near midnight.
 - YouTube upload payloads now honor the saved script category_id and the explicit MADE_FOR_KIDS setting, rather than overriding those Python-configured values with Rust-only inferred defaults.
+- Legacy creative-learning evidence now prefers the exact Python metadata.json visual_sources list and preserves its original order, falling back to Rust visuals[].source only for Rust-native metadata.
