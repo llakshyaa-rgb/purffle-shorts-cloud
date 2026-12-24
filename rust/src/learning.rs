@@ -247,4 +247,17 @@ pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
   assert_eq!(history.get_meta(PYTHON_NOTES_KEY).unwrap().as_deref(),Some("updated manual note"));
   drop(history);let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
  }
+ #[test]fn creative_learning_reads_python_folder_artifacts(){
+  let root=std::env::temp_dir().join(format!("purffle-creative-evidence-{}",std::process::id()));
+  std::fs::create_dir_all(&root).unwrap();
+  std::fs::write(root.join("script.json"),r#"{"scenes":[{"narration":"A surprising opening","search_query":"octopus camouflage","image_prompt":"octopus changing colour"}]}"#).unwrap();
+  std::fs::write(root.join("metadata.json"),r#"{"visual_coverage_percent":92,"visuals":[{"source":"commons"},{"source":"pexels"}]}"#).unwrap();
+  let db=root.join("history.db");let history=History::open(&db).unwrap();
+  let row=json!({"id":77,"folder":root.to_string_lossy()});
+  let item=creative(&row,&history);
+  assert_eq!(item["hook"],"A surprising opening");
+  assert_eq!(item["visual_coverage"],92);
+  assert_eq!(item["visual_sources"],json!(["commons","pexels"]));
+  drop(history);let _=std::fs::remove_dir_all(root);
+ }
 }
