@@ -613,3 +613,4 @@ These are implementation-level parity improvements. They do not establish that e
 - The generation endpoint now preserves the MCP-specific 10-second minimum for make_short/draft_script without narrowing direct Studio/CLI long-form generation ranges.
 - Learning migration now falls back to nonempty Python metadata when the Rust-native learning keys exist but contain only empty defaults, so an empty Rust snapshot cannot mask earlier creator evidence or manual notes.
 - MCP list_videos now emits the same readable per-video text lines and empty-library message as Python, while draft_script returns pretty-printed script JSON rather than a compact wrapper. Regression coverage was added for the list output.
+- MCP plan_ideas and upload_video now format successful results as the same readable per-item/per-destination text expected by Python clients; plan, list, draft and upload response formatting has regression coverage.
