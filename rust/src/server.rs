@@ -1034,7 +1034,7 @@ fn longform_chapter_description_timed(description:&str,script:&ScriptDocument,to
  let count=6usize.min(3usize.max(rounded as usize));
  let mut selected=vec![0usize];
  for slot in 1..count{
-  let target=total*slot as f64/count as f64;
+  let target=total*slot as f64/(count.saturating_sub(1).max(1)) as f64;
   let previous=timeline[selected[selected.len()-1]].start;
   let candidate=timeline.iter().enumerate().filter(|(_,scene)|scene.start>=10.0&&scene.start-previous>=10.0&&total-scene.start>=10.0)
    .min_by(|(_,a),(_,b)|(a.start-target).abs().total_cmp(&(b.start-target).abs())).map(|(index,_)|index);
