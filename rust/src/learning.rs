@@ -49,8 +49,15 @@ fn is_mature(row:&Value,now:&chrono::DateTime<chrono::Utc>)->bool{
 }
 fn creative(row:&Value,history:&History)->Value{
  let id=row.get("id").and_then(Value::as_i64).unwrap_or(0);
- let script=history.get_meta(&format!("video_{id}_script")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(Value::Null);
- let metadata=history.get_meta(&format!("video_{id}_metadata")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(Value::Null);
+ // Python analytics reads the saved folder artifacts. Prefer those files so legacy
+ // Python-created videos keep contributing evidence after switching to the Rust engine.
+ let from_file=|name:&str|->Option<Value>{
+  let folder=row.get("folder").and_then(Value::as_str).filter(|v|!v.trim().is_empty())?;
+  let path=std::path::Path::new(folder).join(name);
+  std::fs::read_to_string(path).ok().and_then(|raw|serde_json::from_str::<Value>(&raw).ok())
+ };
+ let script=from_file("script.json").or_else(||history.get_meta(&format!("video_{id}_script")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok())).unwrap_or(Value::Null);
+ let metadata=from_file("metadata.json").or_else(||history.get_meta(&format!("video_{id}_metadata")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok())).unwrap_or(Value::Null);
  let scenes=script.get("scenes").and_then(Value::as_array).cloned().unwrap_or_default();
  let hook=scenes.first().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
  let ending=scenes.last().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
