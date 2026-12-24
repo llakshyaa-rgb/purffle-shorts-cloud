@@ -328,6 +328,13 @@ mod tests {
         let mut map=defaults();map.insert("FPS".into(),json!(29.9));
         assert_eq!(number_setting(&map,"FPS",30u32),29);
     }
+    #[test] fn signed_settings_preserve_negative_values_for_python_clamping(){
+        let mut map=defaults();map.insert("SCRIPT_TARGET_SCORE".into(),json!(-1));
+        map.insert("FPS".into(),json!(-3));map.insert("CAPTION_MAX_WORDS".into(),json!(-2));
+        assert_eq!(signed_integer_setting(&map,"SCRIPT_TARGET_SCORE",80),-1);
+        assert_eq!(signed_integer_setting(&map,"FPS",30),-3);
+        assert_eq!(signed_integer_setting(&map,"CAPTION_MAX_WORDS",4),-2);
+    }
     #[test] fn language_codes_match_python_localization_filter(){
         assert!(valid_language_code("en"));
         assert!(valid_language_code("zh-Hant"));
