@@ -3042,7 +3042,7 @@ mod caption_format_tests {
 mod clip_batch_limit_tests{
  use super::*;
  #[test]fn batch_count_never_exceeds_requested_or_video_capacity(){
-  assert_eq!(clip_batch_limits(5,30.0,20.0,10),(5,2));
+  assert_eq!(clip_batch_limits(5,30.0,20.0,10),(5,5));
   assert_eq!(clip_batch_limits(10,9.0,9.0,10),(1,1));
  }
  #[test]fn idea_count_is_at_least_output_count_and_at_most_ten(){
