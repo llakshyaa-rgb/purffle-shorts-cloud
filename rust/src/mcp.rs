@@ -47,7 +47,11 @@ const TOOLS:&str=r#"[
 
 fn tool_definitions()->Value{serde_json::from_str(TOOLS).unwrap_or_else(|_|json!([]))}
 fn arg_duration(args:&Value)->Value{
- args.get("duration_seconds").or_else(||args.get("duration")).cloned().unwrap_or(Value::Null)
+ let Some(value)=args.get("duration_seconds").or_else(||args.get("duration"))else{return Value::Null;};
+ if let Some(seconds)=value.as_i64(){json!(seconds.clamp(10,170))}
+ else if let Some(seconds)=value.as_u64(){json!(seconds.clamp(10,170))}
+ else if let Some(seconds)=value.as_str().and_then(|value|value.parse::<i64>().ok()){json!(seconds.clamp(10,170))}
+ else{Value::Null}
 }
 fn arg_niches(args:&Value)->Vec<Value>{
  if let Some(values)=args.get("niches").and_then(Value::as_array){return values.clone();}
