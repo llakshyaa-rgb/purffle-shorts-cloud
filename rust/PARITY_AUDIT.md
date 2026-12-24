@@ -586,3 +586,5 @@ These are implementation-level parity improvements. They do not establish that e
 - Rust creator learning now reads and writes Python's creator_learning_v1 and creator_manual_notes_v1 metadata keys as well as its Rust-native keys, preserving existing channel evidence and manual notes when moving between branches. Added a migration-compatibility regression test.
 - Thompson-sampled style selection now uses Python's sample-standard-deviation denominator and 0.35 floor, with regression coverage. Cross-post caption hashtag boundaries now use Unicode word semantics, and the no-space truncation case matches Python.
 - The Rust make --count command no longer imposes a Rust-only 20-video cap. These are source-level changes; no Cargo build, test suite, or live Android/Termux integration run is claimed.
+
+- Configuration numeric handling now preserves signed parsed values long enough to apply Python-equivalent clamps for Script Doctor target score, review rounds, FPS and caption word count; batch controls are normalized consistently. Regression coverage was added for negative inputs. This remains source-level until the Rust tests are run.
