@@ -196,7 +196,7 @@ async fn main() -> Result<()> {
             let info=run_api("info",json!({})).await?;
             let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
             let upload_requested=if no_upload{false}else if upload{true}else{configured_upload};
-            for _ in 0..count.clamp(1,20){
+            for _ in 0..count.max(1){
                 let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"script":script_value,
                     "style":style,"language":language,"duration":duration,"aspect":aspect,"music":!no_music,
                     "no_review":no_review,"tts":tts,"voice":voice,"voice_b":voice_b,"grade":grade,
