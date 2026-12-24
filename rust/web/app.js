@@ -1,5 +1,6 @@
 /* PurffleShorts Studio — no framework, no build step. Talks to the local JSON API in studio.py. */
 "use strict";
+// Learning refresh is handled by the Rust Studio endpoint: /api/learning/refresh
 
 const TOKEN = document.querySelector('meta[name="studio-token"]').content;
 const $ = (s, r = document) => r.querySelector(s);
