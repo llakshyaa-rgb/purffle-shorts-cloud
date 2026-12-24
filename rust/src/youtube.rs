@@ -123,11 +123,11 @@ fn parse_saved_token(raw:&[u8])->Result<Token>{
  let value:Value=serde_json::from_slice(raw).context("Saved YouTube token is invalid JSON")?;
  // Python google-auth stores the access token as "token", expiry as an RFC3339
  // "expiry" string, and scopes as an array. Rust stores normalized fields.
- let access_token=value.get("access_token").or_else(||value.get("token")).and_then(Value::as_str)
-  .context("Saved YouTube token has no access token")?.to_owned();
+ let refresh_token=value.get("refresh_token").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).map(str::to_owned);
+ let access_token=value.get("access_token").or_else(||value.get("token")).and_then(Value::as_str).unwrap_or("").to_owned();
+ anyhow::ensure!(!access_token.is_empty()||refresh_token.is_some(),"Saved YouTube token has neither an access token nor a refresh token");
  let expires_at=value.get("expires_at").and_then(Value::as_i64).or_else(||value.get("expiry").and_then(Value::as_str)
   .and_then(|raw|chrono::DateTime::parse_from_rfc3339(raw).ok()).map(|dt|dt.timestamp())).unwrap_or(0);
- let refresh_token=value.get("refresh_token").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).map(str::to_owned);
  let scope=value.get("scope").and_then(Value::as_str).map(str::to_owned).or_else(||value.get("scopes").and_then(Value::as_array)
   .map(|items|items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))).unwrap_or_default();
  Ok(Token{access_token,refresh_token,expires_at,token_type:value.get("token_type").and_then(Value::as_str).unwrap_or("Bearer").to_owned(),scope})
