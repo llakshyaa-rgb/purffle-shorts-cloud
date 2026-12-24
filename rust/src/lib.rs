@@ -1,4 +1,5 @@
 #![allow(unused_crate_dependencies)]
+#![recursion_limit = "256"]
 //! Rust production engine. External AI and media tools remain replaceable adapters.
 pub mod analytics;
 pub mod asset_library;
