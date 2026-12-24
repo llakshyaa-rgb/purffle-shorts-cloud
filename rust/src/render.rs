@@ -451,7 +451,7 @@ pub async fn render(mut request:RenderRequest)->Result<RenderResult>{
  let pillow_assets=std::collections::HashMap::<usize,PillowAsset>::new();
  let caption_asset:Option<PillowAsset> = None;
  let ffmpeg=crate::process::ffmpeg_bin().context("FFmpeg executable is unavailable")?;
-  let mut cmd=Command::new(ffmpeg).kill_on_drop(true); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
+  let mut cmd=Command::new(ffmpeg); cmd.kill_on_drop(true); cmd.arg("-hide_banner").arg("-y").arg("-loglevel").arg("error");
  for s in &request.scenes {if s.is_image{cmd.args(["-loop","1"]);}else{cmd.args(["-stream_loop","-1"]);}let duration=format!("{:.3}",s.duration);cmd.args(["-t",duration.as_str(),"-i"]).arg(&s.path);}
  let audio_i=request.scenes.len();cmd.args(["-i",soundtrack.to_string_lossy().as_ref()]);
  // Music and effects are already mixed and two-pass normalized into soundtrack.wav.
