@@ -433,7 +433,7 @@ pub async fn channel_metrics(config:&crate::config::EngineConfig)->Result<Value>
 
  // YouTube Analytics reports are delayed by two days. The inclusive windows
  // are 365 and 90 days, matching analytics.sync_growth_metrics in Python.
- let (start_365,start_90,end)=ypp_report_dates(Utc::now().date_naive());
+ let (start_365,start_90,end)=ypp_report_dates(chrono::Local::now().date_naive());
  let start_365_text=start_365.to_string();
  let start_90_text=start_90.to_string();
  let end_text=end.to_string();
