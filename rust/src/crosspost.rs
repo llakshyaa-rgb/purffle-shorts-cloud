@@ -24,7 +24,7 @@ fn caption(row:&Value,platform:&str)->String{
  let description=description_re.replace_all(description_raw,"$1").trim().to_owned();
  let full=if description.is_empty(){title}else{format!("{}\n\n{}",title,description)};
  let max=cap(platform);if full.chars().count()<=max{return full;}
- let mut cut=full.chars().take(max.saturating_sub(1)).collect::<String>();if let Some(i)=cut.rfind(' '){cut.truncate(i);}else{cut.clear();}while cut.chars().last().is_some_and(|ch|matches!(ch,' '|','|'.'|';'|':')){cut.pop();}cut.push('…');cut
+ let mut cut=full.chars().take(max.saturating_sub(1)).collect::<String>();if let Some(i)=cut.rfind(' '){cut.truncate(i);}while cut.chars().last().is_some_and(|ch|matches!(ch,' '|','|'.'|';'|':')){cut.pop();}cut.push('…');cut
 }
 fn auth(key:&str)->HeaderValue{HeaderValue::from_str(&format!("Apikey {key}")).unwrap_or(HeaderValue::from_static("Apikey"))}
 pub async fn publish(config:&crate::config::EngineConfig,row:&Value,token:&CancellationToken)->Value{
@@ -189,6 +189,7 @@ mod platform_tests{
  }
  #[test]fn caption_matches_python_when_an_overlong_caption_has_no_spaces(){
   let value=caption(&json!({"title":"x".repeat(2300)}),"instagram");
-  assert_eq!(value,"…");
+  assert_eq!(value.chars().count(),2200);
+  assert!(value.starts_with("xxx")&&value.ends_with("…"));
  }
 }
