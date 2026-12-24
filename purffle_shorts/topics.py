@@ -114,7 +114,7 @@ def from_ai(settings: Settings, history: History, llm) -> Topic:
         "topic": {"type": "string"}, "angle": {"type": "string"}, "rationale": {"type": "string"}},
         "required": ["topic", "angle", "rationale"]}
     data = llm.complete_json(system, user, schema=schema, max_tokens=650, temperature=0.85)
-    subject = re.sub(r"\\s+", " ", str(data.get("topic") or "")).strip(" .:-")
+    subject = re.sub(r"\s+", " ", str(data.get("topic") or "")).strip(" .:-")
     angle = str(data.get("angle") or "").strip()
     rationale = str(data.get("rationale") or "").strip()
     if not subject or len(subject) > 150 or subject.casefold() in {x.casefold() for x in recent}:
