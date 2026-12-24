@@ -239,7 +239,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
   "synthesize_audio"=>("POST","/api/tts".to_owned(),json!({"text":args["text"],"language":args["language"].as_str().unwrap_or("en"),"voice":args["voice"].as_str().unwrap_or(""),"engine":args["engine"].as_str().unwrap_or(""),"filename":args["filename"].as_str().unwrap_or("")})),
   "direct_visual_plan"=>("POST","/api/director".to_owned(),args["script"].clone()),
   "info"=>("GET","/api/info".to_owned(),Value::Null),
-  "auth"=>("POST","/api/youtube/auth".to_owned(),json!({})),
+  "auth"=>("GET","/api/youtube/auth".to_owned(),Value::Null),
 
   "make_next"=>( "POST","/api/make-next".to_owned(),normalize_make_next(&args)),
   "job_status"=>("GET",format!("/api/jobs/{}",args["id"].as_i64().context("id is required")?),json!({})),
