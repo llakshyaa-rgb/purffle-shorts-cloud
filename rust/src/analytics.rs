@@ -173,7 +173,8 @@ fn calibration(rows:&[Value],timezone:&str)->Value{
    "median_engagement_percent":median(&mut engagement),"median_average_view_percentage":median(&mut retention)})
  }).collect::<Vec<_>>();
  style_rows.sort_by(|a,b|b["median_views"].as_u64().unwrap_or(0).cmp(&a["median_views"].as_u64().unwrap_or(0)));
- topic_rows.sort_by(|a,b|b["median_views"].as_u64().unwrap_or(0).cmp(&a["median_views"].as_u64().unwrap_or(0)));
+ topic_rows.sort_by(|a,b|b["median_views"].as_u64().unwrap_or(0).cmp(&a["median_views"].as_u64().unwrap_or(0))
+  .then_with(||b["videos"].as_u64().unwrap_or(0).cmp(&a["videos"].as_u64().unwrap_or(0))));
  topic_rows.truncate(8);
  let mut hour_rows=hours.into_iter().filter_map(|(hour,mut values)|{
   if values.len()<2{return None;}let count=values.len();Some(json!({"hour":hour,"videos":count,"median_views":median(&mut values).unwrap_or(0.0) as u64}))
