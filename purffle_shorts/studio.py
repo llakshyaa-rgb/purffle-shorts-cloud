@@ -448,8 +448,11 @@ class StudioServer:
                         p["source"] = None
                         # Auto Creator chooses the topic, not the format. Keep the user's
                         # selected format and duration (especially longform + 6 minutes).
-                        p["upload"] = bool(self.settings.upload)
-                        p["privacy"] = s.privacy
+                        # Auto Creator never publishes publicly. Private auto-upload is an
+                        # explicit per-session opt-in; otherwise keep the render local for review.
+                        p["upload"] = bool(p.get("auto_private_upload")) and bool(self.settings.upload)
+                        p["privacy"] = "private"
+                        s = replace(s, privacy="private")
                         # Auto Creator must try to improve weak drafts, not merely score them.
                         # Keep the user's other settings while making the review mode actionable.
                         # Hybrid and Character Film should move quickly through review;
