@@ -1057,7 +1057,10 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         let key=self.config.string("OPENAI_API_KEY").context("OPENAI_API_KEY is required for the OpenAI image source")?;
         let model=self.config.string("IMAGE_MODEL").unwrap_or("gpt-image-1");
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
-        let size=if width>height{"1536x1024"}else if height>width{"1024x1536"}else{"1024x1024"};
+        let dall_e=model.starts_with("dall-e");
+        let size=if dall_e{if width>height{"1792x1024"}else if height>width{"1024x1792"}else{"1024x1024"}}
+            else if width>height{"1536x1024"}else if height>width{"1024x1536"}else{"1024x1024"};
+        let quality=if model=="dall-e-3"{"hd"}else if dall_e{"standard"}else{"medium"};
         let reference_bytes=if model.starts_with("gpt-image"){
             if let Some(path)=reference.filter(|p|p.is_file()){Some(tokio::fs::read(path).await?) }else{None}
         }else{None};
@@ -1080,7 +1083,10 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             },"OpenAI reference image edit").await?
         }else{
             self.send_image_with_retry(||self.http.post("https://api.openai.com/v1/images/generations").bearer_auth(key)
-                .json(&json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":"medium"})),
+                .json(&{
+                    let mut body=json!({"model":model,"prompt":prompt.chars().take(4000).collect::<String>(),"n":1,"size":size,"quality":quality});
+                    if dall_e{body["response_format"]=json!("b64_json");}body
+                }),
                 "OpenAI image").await?
         };
         let body:Value=response.json().await.context("OpenAI image response was not JSON")?;
