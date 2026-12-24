@@ -244,6 +244,7 @@ pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
  #[test]fn reads_and_writes_python_learning_metadata_keys(){
   let path=std::env::temp_dir().join(format!("purffle-learning-compat-{}.db",std::process::id()));
   let history=History::open(&path).unwrap();
+  history.set_meta(META_KEY,Some("{}")).unwrap();history.set_meta(NOTES_KEY,Some("")).unwrap();
   history.set_meta(PYTHON_META_KEY,Some(r#"{"notes":"older creator evidence"}"#)).unwrap();
   history.set_meta(PYTHON_NOTES_KEY,Some("manual creator preference")).unwrap();
   let loaded=read(&history);
