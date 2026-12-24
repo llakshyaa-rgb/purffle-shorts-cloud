@@ -1210,10 +1210,43 @@ function paintAutoPrivacy() {
     select.onchange = () => store.set("publishPrivacy", select.value === "public" ? "public" : "private");
   }
 }
+function confirmAutoCreator(privacy, autoPublish) {
+  return new Promise(resolve => {
+    const modal = document.createElement("div");
+    modal.className = "auto-cinema";
+    modal.innerHTML = `<div class="auto-cinema-backdrop" data-auto-cancel></div>
+      <section class="auto-cinema-panel" role="dialog" aria-modal="true" aria-labelledby="auto-cinema-title">
+        <div class="auto-cinema-grain"></div>
+        <p class="auto-cinema-kicker"><span></span> PURFFLE ORIGINALS · NEXT PRODUCTION</p>
+        <div class="auto-cinema-mark">✦</div>
+        <p class="auto-cinema-overline">THE NEXT STORY BEGINS</p>
+        <h2 id="auto-cinema-title">Make something<br><em>worth watching.</em></h2>
+        <p class="auto-cinema-copy">Purffle will discover a fresh topic, shape the story and build your next video.</p>
+        <div class="auto-cinema-meta">
+          <div><small>UPLOAD VISIBILITY</small><b>${esc(privacy.toUpperCase())}</b></div>
+          <div><small>PUBLISH MODE</small><b>${autoPublish ? "AUTO-PUBLISH ON" : "REVIEW BEFORE PUBLISH"}</b></div>
+        </div>
+        <div class="auto-cinema-actions">
+          <button class="btn" type="button" data-auto-cancel>Not yet</button>
+          <button class="btn primary" type="button" data-auto-confirm>✦ Create video</button>
+        </div>
+        <p class="auto-cinema-footnote">A new production. No extra setup.</p>
+      </section>`;
+    const finish = value => { modal.remove(); document.removeEventListener("keydown", onKey); resolve(value); };
+    const onKey = event => { if (event.key === "Escape") finish(false); };
+    modal.addEventListener("click", event => {
+      if (event.target.closest("[data-auto-confirm]")) finish(true);
+      else if (event.target.closest("[data-auto-cancel]")) finish(false);
+    });
+    document.addEventListener("keydown", onKey);
+    document.body.append(modal);
+    modal.querySelector("[data-auto-confirm]")?.focus();
+  });
+}
 async function startAutoCreator() {
   const privacy = store.get("publishPrivacy", "private") === "public" ? "public" : "private";
   const autoPublish = autoPublishEnabled() && S.info.upload;
-  if (!confirm(`Let Purffle choose a fresh topic and make the next video? Upload visibility: ${privacy}. ${autoPublish ? "It will publish automatically." : "It will wait for your approval in the video viewer."}`)) return;
+  if (!await confirmAutoCreator(privacy, autoPublish)) return;
   try {
     const r = await post("/api/make-next", payload({upload: autoPublish, privacy}));
     S.seen.set(r.job, "queued");
