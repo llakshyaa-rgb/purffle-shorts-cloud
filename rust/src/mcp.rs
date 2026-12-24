@@ -219,7 +219,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
  let url=format!("{}{}",base.trim_end_matches('/'),path);
  let parsed_method=reqwest::Method::from_bytes(method.as_bytes())?;
  let mut req=client.request(parsed_method,url).headers(headers);
- if method=="GET"{req=req.query(&[("limit",args["limit"].as_i64().unwrap_or(20).to_string()),("status",args["status"].as_str().unwrap_or("").to_owned()),("q",args["q"].as_str().unwrap_or("").to_owned()),("lang",args["lang"].as_str().unwrap_or("en").to_owned())]);}
+ if method=="GET"{req=req.query(&[("limit",args["limit"].as_i64().unwrap_or(20).to_string()),("status",args["status"].as_str().unwrap_or("").to_owned()),("q",args["q"].as_str().unwrap_or("").to_owned()),("lang",args["lang"].as_str().unwrap_or(if name=="voices"{"en"}else{""}).to_owned())]);}
  else if method!="DELETE"{req=req.json(&body);}
  let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
  anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
