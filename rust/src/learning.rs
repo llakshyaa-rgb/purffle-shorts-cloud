@@ -59,13 +59,14 @@ fn creative(row:&Value,history:&History)->Value{
  let script=from_file("script.json").or_else(||history.get_meta(&format!("video_{id}_script")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok())).unwrap_or(Value::Null);
  let metadata=from_file("metadata.json").or_else(||history.get_meta(&format!("video_{id}_metadata")).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok())).unwrap_or(Value::Null);
  let scenes=script.get("scenes").and_then(Value::as_array).cloned().unwrap_or_default();
- let hook=scenes.first().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
- let ending=scenes.last().and_then(|s|s.get("narration")).and_then(Value::as_str).unwrap_or("");
+ let narration=scenes.iter().filter_map(|scene|scene.as_object().map(|_|scene.get("narration").and_then(Value::as_str).unwrap_or("").trim())).collect::<Vec<_>>();
+ let hook=narration.first().copied().unwrap_or("");
+ let ending=narration.last().copied().unwrap_or("");
  let sources=metadata.get("visuals").and_then(Value::as_array).into_iter().flatten().filter_map(|v|v.get("source").and_then(Value::as_str)).collect::<std::collections::BTreeSet<_>>();
  let queries=scenes.iter().filter_map(|s|s.get("search_query").and_then(Value::as_str)).filter(|v|!v.trim().is_empty()).take(4).map(|v|v.chars().take(100).collect::<String>()).collect::<Vec<_>>();
  let prompts=scenes.iter().filter_map(|s|s.get("image_prompt").and_then(Value::as_str)).filter(|v|!v.trim().is_empty()).take(2).map(|v|v.chars().take(130).collect::<String>()).collect::<Vec<_>>();
  json!({"hook":hook.chars().take(220).collect::<String>(),"ending":ending.chars().take(220).collect::<String>(),
-  "scene_count":scenes.len(),"visual_coverage":metadata.get("visual_coverage_percent").cloned().unwrap_or(Value::Null),
+  "scene_count":narration.len(),"visual_coverage":metadata.get("visual_coverage_percent").cloned().unwrap_or(Value::Null),
   "visual_sources":sources.into_iter().take(8).collect::<Vec<_>>(),"visual_queries":queries,"visual_prompts":prompts})
 }
 
