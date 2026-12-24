@@ -145,6 +145,13 @@ pub fn ensure_character_collection(root:impl AsRef<Path>,width:u32,height:u32)->
 }
 #[cfg(test)]mod tests{use super::*;
  #[test]fn keys_are_stable_and_dimension_sensitive(){assert_eq!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",512,512,0,""));assert_ne!(asset_key("cat","prompt",512,512,0,""),asset_key("cat","prompt",768,512,0,""));}
+ #[test]fn identical_visual_requests_reuse_the_same_cache_key_but_distinct_prompts_do_not(){
+  let first=asset_key_full("brain","close-up anatomical prefrontal cortex",1080,1920,0,"diagram","hybrid");
+  let same=asset_key_full("brain","close-up anatomical prefrontal cortex",1080,1920,0,"diagram","hybrid");
+  let next_shot=asset_key_full("brain","wide laboratory establishing shot",1080,1920,0,"diagram","hybrid");
+  assert_eq!(first,same);
+  assert_ne!(first,next_shot);
+ }
  #[test]fn full_key_separates_mode_and_style(){let a=asset_key_full("cat","prompt",512,512,0,"","hybrid");let b=asset_key_full("cat","prompt",512,512,0,"","character");let c=asset_key_full("cat","prompt",512,512,0,"","longform");assert_ne!(a,b);assert_ne!(a,c);assert_ne!(b,c);}
  #[test]fn asset_path_rejects_invalid_keys(){let root=std::env::temp_dir().join(format!("purffle-assets-path-{}",std::process::id()));let _=fs::remove_dir_all(&root);fs::create_dir_all(&root).unwrap();assert!(asset_path(&root,"../../etc/passwd").unwrap().is_none());assert!(asset_path(&root,"ABCDEF0123456789ABCDEF01").unwrap().is_none());let _=fs::remove_dir_all(root);}
  #[test]fn character_key_matches_python_asset_library(){assert_eq!(asset_key("Purffle hooded narrator","REUSABLE CHARACTER: purffle_narrator",1080,1920,0,"purffle_narrator"),"0a2d78ae144d9888d59a268b");}
