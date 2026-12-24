@@ -490,6 +490,13 @@ pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{
 #[cfg(test)]
 mod schedule_tests{
  use super::*;
+ #[test]fn upload_localizations_exclude_default_language_and_empty_titles(){
+  let script=json!({"localizations":[{"language":"en","title":"Default title","description":"Default description"},{"language":"fr","title":"French title"},{"language":"de","title":"Deutscher Titel","description":"German description"},{"language":"es","title":"","description":"Skip me"}]});
+  let result=upload_localizations(Some(&script),"en");
+  assert!(result.get("en").is_none());assert!(result.get("es").is_none());
+  assert_eq!(result["fr"]["title"],"French title");assert_eq!(result["fr"]["description"],"");
+  assert_eq!(result["de"]["title"],"Deutscher Titel");
+ }
  #[test]fn loads_python_google_auth_token_json_and_rust_token_json(){
   let raw=br#"{"token":"python-access","refresh_token":"python-refresh","expiry":"2026-12-24T12:00:00Z","scopes":["scope.one","scope.two"],"token_type":"Bearer","client_id":"python-client","client_secret":"python-secret","token_uri":"https://oauth2.googleapis.com/token"}"#;
   let token=parse_saved_token(raw).unwrap();
