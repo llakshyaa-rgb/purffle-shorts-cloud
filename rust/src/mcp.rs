@@ -325,6 +325,11 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn mcp_upload_results_include_destination_statuses(){
+  let result=json!({"video_id":9,"youtube_id":"yt123","crosspost":{"instagram":{"status":"posted","url":"https://example.test/post"}}});
+  let text=tool_result_text("upload_video",&result);
+  assert!(text.contains("Video #9: uploaded"));assert!(text.contains("https://youtube.com/shorts/yt123"));assert!(text.contains("instagram: posted https://example.test/post"));
+ }
  #[test]fn mcp_list_videos_uses_python_readable_text_format(){
   assert_eq!(tool_result_text("list_videos",&json!([])),"No videos yet.");
   let rows=json!([{"id":7,"status":"uploaded","score":86,"title":"A video","youtube_id":"abc123"}]);
