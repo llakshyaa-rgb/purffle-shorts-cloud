@@ -610,3 +610,4 @@ These are implementation-level parity improvements. They do not establish that e
 - Learning Refresh and Refresh All now attempt Analytics retention independently of public-stat success whenever LEARN_FROM_STATS is enabled, matching Python sync_stats best-effort behavior even when one API surface is unavailable.
 - Standalone CLI/MCP now falls back to the configured STUDIO_TOKEN when PURFFLE_ENGINE_TOKEN is not separately supplied, so the auto-started local engine and its API client use the same token.
 - MCP make_short and draft_script now clamp explicit duration overrides to Python’s 10–170 second range while leaving absent overrides at the configured default; direct CLI/Studio long-form durations remain independent. Added boundary regression tests.
+- The generation endpoint now preserves the MCP-specific 10-second minimum for make_short/draft_script without narrowing direct Studio/CLI long-form generation ranges.
