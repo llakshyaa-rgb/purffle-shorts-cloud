@@ -481,11 +481,11 @@ pub async fn revoke(config:&crate::config::EngineConfig)->Result<()>{
 mod schedule_tests{
  use super::*;
  #[test]fn loads_python_google_auth_token_json_and_rust_token_json(){
-  let raw=br#"{"token":"python-access","refresh_token":"python-refresh","expiry":"2026-12-24T12:00:00Z","scopes":["scope.one","scope.two"],"token_type":"Bearer"}"#;
+  let raw=br#"{"token":"python-access","refresh_token":"python-refresh","expiry":"2026-12-24T12:00:00Z","scopes":["scope.one","scope.two"],"token_type":"Bearer","client_id":"python-client","client_secret":"python-secret","token_uri":"https://oauth2.googleapis.com/token"}"#;
   let token=parse_saved_token(raw).unwrap();
   assert_eq!(token.access_token,"python-access");assert_eq!(token.refresh_token.as_deref(),Some("python-refresh"));
   assert_eq!(token.expires_at,chrono::DateTime::parse_from_rfc3339("2026-12-24T12:00:00Z").unwrap().timestamp());
-  assert_eq!(token.scope,"scope.one scope.two");
+  assert_eq!(token.scope,"scope.one scope.two");assert_eq!(token.client_id.as_deref(),Some("python-client"));assert_eq!(token.client_secret.as_deref(),Some("python-secret"));
   let rust_json=serde_json::to_vec(&token).unwrap();let round_trip=parse_saved_token(&rust_json).unwrap();
   assert_eq!(round_trip.access_token,"python-access");assert_eq!(round_trip.scope,"scope.one scope.two");
   let refresh_only=parse_saved_token(br#"{"refresh_token":"python-refresh","expiry":"2026-12-24T12:00:00Z"}"#).unwrap();
