@@ -309,6 +309,11 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn mcp_list_videos_uses_python_readable_text_format(){
+  assert_eq!(tool_result_text("list_videos",&json!([])),"No videos yet.");
+  let rows=json!([{"id":7,"status":"uploaded","score":86,"title":"A video","youtube_id":"abc123"}]);
+  assert_eq!(tool_result_text("list_videos",&rows),"#7 uploaded score 86: A video https://youtube.com/shorts/abc123");
+ }
  #[test]fn mcp_duration_overrides_match_python_clamps(){
   assert_eq!(arg_duration(&json!({"duration_seconds":5})),json!(10));
   assert_eq!(arg_duration(&json!({"duration_seconds":180})),json!(170));
