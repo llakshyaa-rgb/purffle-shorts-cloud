@@ -621,3 +621,4 @@ These are implementation-level parity improvements. They do not establish that e
 - OpenAI image generation and reference-edit prompts are no longer truncated at an arbitrary 4,000 characters; they are sent in full as in Python. Cloudflare’s provider-specific 2,048-character limit remains unchanged.
 - Cloudflare image cache keys now use the exact prompt bytes (not a trimmed prompt), so only exact prompt/model/size matches are reused as in Python.
 - Pollinations image generation again supports anonymous requests when no API key is configured, matching Python’s optional bearer-token behavior; a process-wide async mutex serializes requests to avoid parallel rate-limit collisions.
+- YouTube question-topic discovery now uses Python’s six QUESTION_STARTS and four shuffled/rotated seeds per niche word, with the same generic-term exclusions; this removes extra Rust-only autocomplete queries that could skew topic ranking.
