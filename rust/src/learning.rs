@@ -78,6 +78,8 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
    if v>=75.0{" — strong average consumption among viewers, not proof of low swipe-away"}else if v<45.0{" — investigate pacing and clarity; drop-off point unknown"}else{""}))
    .unwrap_or_else(||"average-view metrics unavailable".into());
   let title=text(row,"title");let topic=text(row,"topic");let style=text(row,"style");
+  let topic=if topic.is_empty(){text(row,"subject")}else{topic};
+  let topic=topic.chars().take(90).collect::<String>();
   let mut line=format!("- {label}: \"{}\" | format={} | topic={} | {:.0} views | {:.2}% likes+comments per view | {}",
    if title.is_empty(){"Untitled"}else{&title},if style.is_empty(){"unknown"}else{&style},if topic.is_empty(){"unknown"}else{&topic},views,engagement,retention_text);
   for (label,key) in [("Opening","hook"),("Ending","ending")]{
@@ -85,6 +87,7 @@ fn creative_insights(rows:&[&Value],history:&History,limit:usize)->String{
   }
   let scenes=item["scene_count"].as_u64().unwrap_or(0);if scenes>0{line.push_str(&format!("\n  Saved creative plan: {scenes} scenes"));}
   if let Some(coverage)=item.get("visual_coverage").filter(|v|!v.is_null()){line.push_str(&format!("; visual coverage {coverage}%"));}
+  if let Some(values)=item.get("visual_sources").and_then(Value::as_array){let values=values.iter().filter_map(Value::as_str).take(8).collect::<Vec<_>>();if !values.is_empty(){line.push_str(&format!("; asset sources={}",values.join(", ")));}}
   for (label,key) in [("Visual search examples","visual_queries"),("Visual prompt examples","visual_prompts")]{
    if let Some(values)=item.get(key).and_then(Value::as_array){let values=values.iter().filter_map(Value::as_str).take(4).collect::<Vec<_>>();if !values.is_empty(){line.push_str(&format!("\n  {label}: {}",values.join("; ")));}}
   }
