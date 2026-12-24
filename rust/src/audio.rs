@@ -570,9 +570,10 @@ impl SpeechEngine {
                 }
             }
         }
-        anyhow::ensure!(last_error.is_empty() && fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
-            "Could not synthesize with persistent {engine} worker. Install its Python package/model runtime. Details: {last_error}");
+        let worker_succeeded=last_error.is_empty();
         drop(worker);
+        anyhow::ensure!(worker_succeeded && fs::metadata(&wav).await.is_ok_and(|m|m.len()>0),
+            "Could not synthesize with persistent {engine} worker. Install its Python package/model runtime. Details: {last_error}");
         let status=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg"))).kill_on_drop(true).args(["-y","-i"]).arg(&wav).args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
             .stdout(Stdio::null()).stderr(Stdio::piped()).status().await.context("ffmpeg is required to encode local model speech")?;
         let _=fs::remove_file(wav).await;
