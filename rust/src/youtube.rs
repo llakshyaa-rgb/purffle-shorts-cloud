@@ -195,10 +195,7 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
   .and_then(|raw|serde_json::from_str::<Value>(&raw).ok())
   .or_else(||row.get("id").and_then(Value::as_i64).and_then(|id|history.get_meta(&format!("video_{id}_script")).ok().flatten())
    .and_then(|raw|serde_json::from_str::<Value>(&raw).ok()));
- let made_for_kids=crate::audience::classify_made_for_kids(
-  row.get("title").and_then(Value::as_str).unwrap_or(""),
-  row.get("description").and_then(Value::as_str).unwrap_or(""),script_value.as_ref()
- ).unwrap_or_else(||config.boolean("MADE_FOR_KIDS"));
+ let made_for_kids=config.boolean("MADE_FOR_KIDS");
  let category=script_value.as_ref().and_then(|v|v.get("category_id").and_then(Value::as_str).map(str::to_owned)
   .or_else(||v.get("category_id").and_then(Value::as_i64).map(|id|id.to_string())))
   .unwrap_or_else(||match script_value.as_ref().and_then(|v|v["category"].as_str()).unwrap_or("education"){
