@@ -141,6 +141,12 @@ fn command_check(name: &str, args: &[&str]) -> (bool, String) {
 
 fn autopilot_should_stop(once:bool,count:Option<usize>,produced:usize,empty_batches:usize)->bool{ once || count.is_some_and(|n|produced>=n) || empty_batches>=3 }
 
+fn comma_number(value:i64)->String{
+    let digits=value.max(0).to_string();let mut grouped=String::new();
+    for (index,ch) in digits.chars().rev().enumerate(){if index>0&&index%3==0{grouped.push(',');}grouped.push(ch);}
+    grouped.chars().rev().collect()
+}
+
 fn print_json(value: &serde_json::Value, compact: bool) -> Result<()> {
     if compact { println!("{}", serde_json::to_string(value)?); }
     else { println!("{}", serde_json::to_string_pretty(value)?); }
@@ -324,7 +330,24 @@ async fn main() -> Result<()> {
                 tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
             }
         }
-        CommandKind::Stats { limit } => { let mut value=run_api("stats",json!({})).await?;let limit=limit.clamp(1,1000);for key in ["top_videos","lower_performers"]{if let Some(rows)=value.get_mut(key).and_then(serde_json::Value::as_array_mut){rows.truncate(limit);}}print_json(&value,false)?; }
+        CommandKind::Stats { limit } => {
+            let refreshed=run_api("stats",json!({})).await?;
+            let all_rows=run_api("history",json!({"limit":500})).await?.as_array().cloned().unwrap_or_default();
+            let has_live=all_rows.iter().any(|row|row["youtube_id"].as_str().is_some_and(|id|!id.is_empty()));
+            let mut rows=all_rows.into_iter().filter(|row|!row["views"].is_null()).collect::<Vec<_>>();
+            rows.sort_by(|a,b|b["views"].as_i64().unwrap_or(0).cmp(&a["views"].as_i64().unwrap_or(0)));
+            if rows.is_empty(){println!("No stats yet.");if has_live&&refreshed["updated"].as_u64().unwrap_or(0)==0{anyhow::bail!("Upload some videos first, and set YOUTUBE_API_KEY or connect YouTube again with LEARN_FROM_STATS=true.");}return Ok(());}
+            println!("{:>9} {:>7} {:>5}  TITLE","VIEWS","LIKES","SCORE");
+            for row in rows.iter().take(limit.clamp(1,1000)){
+                let score=row["score"].as_i64().map(|v|v.to_string()).or_else(||row["score"].as_f64().map(|v|format!("{v:.0}"))).unwrap_or_else(||"-".into());
+                println!("{:>9} {:>7} {:>5}  {}",comma_number(row["views"].as_i64().unwrap_or(0)),comma_number(row["likes"].as_i64().unwrap_or(0)),score,row["title"].as_str().unwrap_or("(untitled)"));
+            }
+            let calibration=&refreshed["report"]["calibration"];
+            let correlation=calibration["score_vs_views"].as_f64().map(|v|format!("ρ = {v:.2}, ")).unwrap_or_default();
+            println!("\\nRetention score vs views: {}{} ({} scored video(s) public for 2+ days)",correlation,calibration["verdict"].as_str().unwrap_or("not enough mature data"),calibration["scored"].as_u64().unwrap_or(0));
+            if let Some(styles)=calibration["styles"].as_array(){if !styles.is_empty(){let summary=styles.iter().take(6).map(|item|format!("{} {} ({})",item["style"].as_str().unwrap_or("other"),comma_number(item["median_views"].as_u64().unwrap_or(0) as i64),item["videos"].as_u64().unwrap_or(0))).collect::<Vec<_>>().join(", ");println!("Median views by format: {summary}");}}
+            if let Some(hours)=calibration["hours"].as_array(){if !hours.is_empty(){let summary=hours.iter().take(5).map(|item|format!("{:02}:00 {}",item["hour"].as_u64().unwrap_or(0),comma_number(item["median_views"].as_u64().unwrap_or(0) as i64))).collect::<Vec<_>>().join(", ");println!("Best publish hours (local): {summary}");}}
+        }
         CommandKind::Auth => { let value=run_api("auth",json!({})).await?;println!("Open this URL to connect YouTube:\n{}",value["url"].as_str().unwrap_or("")); }
         CommandKind::Providers => { let value=run_api("providers",json!({})).await?;print_json(&value,false)?; }
         CommandKind::Voices { lang } => { let params=lang.map(|lang|json!({"lang":lang})).unwrap_or_else(||json!({}));let value=run_api("voices",params).await?;print_json(&value,false)?; }
