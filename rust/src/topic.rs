@@ -32,7 +32,7 @@ fn niche(c:&EngineConfig,h:&History)->TopicPick{let mut ns=c.list("NICHES");let 
 async fn get(c:&reqwest::Client,u:&str,q:&[(&str,&str)])->Result<String>{Ok(c.get(u).query(q).send().await?.error_for_status()?.text().await?)}
 async fn question_topics(cfg:&EngineConfig,h:&History,c:&reqwest::Client,niche:&str)->Result<Vec<String>>{
  let words=regex::Regex::new(r"[^\W\d_][\w'-]*").unwrap();
- let generic=["facts","fact","mind","blowing","strange","true","tips","stories","story","things","about","world","weird","famous","amazing","interesting","random","cool","fun","best","top","with","how","why","what","the","and","for"];
+ let generic=["facts","fact","mind","blowing","mind-blowing","strange","but","true","and","the","of","tips","stories","story","things","about","around","world","weird","famous","amazing","interesting","random","cool","fun","best","top","for","with","how","why","what"];
  let lower=niche.to_lowercase();
  let niche_words=words.find_iter(&lower).map(|m|m.as_str().to_owned()).filter(|w|w.len()>2&&!generic.contains(&w.as_str())).take(3).collect::<Vec<_>>();
  if niche_words.is_empty(){return Ok(Vec::new());}
