@@ -113,16 +113,18 @@ impl EngineConfig {
             .map(|a|a.iter().filter_map(Value::as_str).filter(|v|valid_language_code(v))
                 .map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
         settings.insert("LOCALIZE_METADATA".into(), json!(languages));
-        let rounds = number_setting(&settings,"SCRIPT_REVIEW_ROUNDS",1usize).clamp(1,4);
+        let rounds = signed_integer_setting(&settings,"SCRIPT_REVIEW_ROUNDS",1).clamp(1,4) as usize;
         settings.insert("SCRIPT_REVIEW_ROUNDS".into(),json!(rounds));
-        let score = number_setting(&settings,"SCRIPT_TARGET_SCORE",80usize).min(100);
+        let score = signed_integer_setting(&settings,"SCRIPT_TARGET_SCORE",80).clamp(0,100) as usize;
         settings.insert("SCRIPT_TARGET_SCORE".into(),json!(score));
-        let batch_size = number_setting(&settings,"BATCH_SIZE",1usize).max(1);
+        let batch_size = signed_integer_setting(&settings,"BATCH_SIZE",1).max(1) as usize;
         settings.insert("BATCH_SIZE".into(),json!(batch_size));
-        let batch_delay = number_setting(&settings,"BATCH_DELAY",60usize);
+        let batch_delay = signed_integer_setting(&settings,"BATCH_DELAY",60).max(0) as usize;
         settings.insert("BATCH_DELAY".into(),json!(batch_delay));
-        let caption_words = number_setting(&settings,"CAPTION_MAX_WORDS",4usize).max(1);
+        let caption_words = signed_integer_setting(&settings,"CAPTION_MAX_WORDS",4).max(1) as usize;
         settings.insert("CAPTION_MAX_WORDS".into(),json!(caption_words));
+        let fps = signed_integer_setting(&settings,"FPS",30).max(1) as usize;
+        settings.insert("FPS".into(),json!(fps));
         for key in ["MUSIC_VOLUME","SFX_VOLUME","TRANSITION_SECONDS","MAX_SHOT_SECONDS"] {
             if let Some(value) = settings.get(key).and_then(Value::as_f64) {
                 settings.insert(key.into(),json!(value.max(0.0)));
@@ -286,6 +288,9 @@ fn number_setting<T:std::str::FromStr+Copy>(m:&BTreeMap<String,Value>,key:&str,d
         .or_else(||m.get(key).and_then(Value::as_f64).and_then(|n|n.to_string().parse().ok())
             .or_else(||m.get(key).and_then(Value::as_f64).and_then(|n|n.trunc().to_string().parse().ok())))
         .unwrap_or(default)
+}
+fn signed_integer_setting(m:&BTreeMap<String,Value>,key:&str,default:i64)->i64{
+ m.get(key).and_then(|v|v.as_i64().or_else(||v.as_f64().filter(|n|n.is_finite()).map(|n|n.trunc() as i64))).unwrap_or(default)
 }
 fn env_number<T:std::str::FromStr+Copy>(key:&str,default:T)->Result<T> where T::Err:std::fmt::Display {
     match env::var(key) { Ok(v)=>v.parse().map_err(|e|anyhow::anyhow!("{key} must be a valid number: {e}")),Err(_)=>Ok(default) }
