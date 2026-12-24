@@ -24,11 +24,11 @@ enum CommandKind {
     Serve {
         #[arg(long, env = "PURFFLE_ENGINE_HOST", default_value = "127.0.0.1")]
         host: String,
-        #[arg(long, env = "PURFFLE_ENGINE_PORT", default_value_t = 8766)]
+        #[arg(long, env = "PURFFLE_ENGINE_PORT", default_value_t = 8765)]
         port: u16,
     },
     /// Start the Studio dashboard on the familiar default port.
-    Studio { #[arg(long, env = "PURFFLE_ENGINE_HOST", default_value = "127.0.0.1")] host:String, #[arg(long,default_value_t=8766)] port:u16 },
+    Studio { #[arg(long, env = "PURFFLE_ENGINE_HOST", default_value = "127.0.0.1")] host:String, #[arg(long,default_value_t=8765)] port:u16 },
     /// Diagnose runtime dependencies and configuration without exposing secrets.
     Doctor {
         /// Emit machine-readable JSON.
@@ -91,7 +91,7 @@ enum CommandKind {
     Voices { #[arg(long)] lang:Option<String> },
     /// Run an MCP stdio server; a local Studio service is started automatically when needed.
     Mcp {
-        #[arg(long, env = "PURFFLE_ENGINE_URL", default_value = "http://127.0.0.1:8766")]
+        #[arg(long, env = "PURFFLE_ENGINE_URL", default_value = "http://127.0.0.1:8765")]
         url: String,
         /// Optional Studio API token. Prefer PURFFLE_ENGINE_TOKEN in the environment.
         #[arg(long, env = "PURFFLE_ENGINE_TOKEN", default_value = "")]
@@ -102,7 +102,7 @@ enum CommandKind {
 }
 
 async fn run_api(name:&str,args:serde_json::Value)->Result<serde_json::Value>{
-    let url=std::env::var("PURFFLE_ENGINE_URL").unwrap_or_else(|_|"http://127.0.0.1:8766".into());
+    let url=std::env::var("PURFFLE_ENGINE_URL").unwrap_or_else(|_|"http://127.0.0.1:8765".into());
     let token=std::env::var("PURFFLE_ENGINE_TOKEN").unwrap_or_default();
     purffle_engine::mcp::run_tool(&url,&token,name,args).await
 }
