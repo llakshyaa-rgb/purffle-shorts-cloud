@@ -204,13 +204,13 @@ async fn main() -> Result<()> {
             let upload_requested=if no_upload{false}else if upload{true}else{configured_upload};
             for _ in 0..count.max(1){
                 let value=run_api("make_short",json!({"topic":topic,"url":url,"from_file":from_file,"script":script_value,
-                    "style":style,"language":language,"duration":duration,"aspect":aspect,"music":!no_music,
+                    "style":style,"language":language,"duration":duration,"aspect":aspect,"music":if no_music{Some(false)}else{None},
                     "no_review":no_review,"tts":tts,"voice":voice,"voice_b":voice_b,"grade":grade,
                     "caption_style":caption_style,"caption_position":caption_position,"transition":transition,"resolution":resolution,"fps":fps,
-                    "sound_effects":!no_sfx,"no_emoji":no_emoji,
+                    "sound_effects":if no_sfx{Some(false)}else{None},"no_emoji":no_emoji,
                     "upload":upload_requested,
-                    "clip_jump_cuts":!no_jump_cuts,"clip_zoom":!no_zoom,
-                    "ken_burns":!no_ken_burns,"progress_bar":!no_progress,"hook_overlay":!no_hook,"watermark":watermark,
+                    "clip_jump_cuts":if no_jump_cuts{Some(false)}else{None},"clip_zoom":if no_zoom{Some(false)}else{None},
+                    "ken_burns":if no_ken_burns{Some(false)}else{None},"progress_bar":if no_progress{Some(false)}else{None},"hook_overlay":if no_hook{Some(false)}else{None},"watermark":watermark,
                     "background_video":background_video,"background_layout":background_layout,"music_volume":music_volume,
                     "voice_volume":voice_volume,"sfx_volume":sfx_volume,"crf":crf,"provider":provider,"model":model,"visual_sources":visuals.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"encoder":encoder,"source":source,"niches":niche,"privacy":privacy,"publish_to":publish_to.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),
                     "also_languages":also_lang.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>()),"publish_times":publish_times.as_deref().map(|v|v.split(',').map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>())})).await?;
@@ -228,7 +228,7 @@ async fn main() -> Result<()> {
         }
         CommandKind::Clip { source, count, crop, prompt, no_jump_cuts, no_zoom, min_seconds, max_seconds, upload } => {
             let value=run_api("clip_video",json!({"source":source,"count":count,"crop":crop,"prompt":prompt,
-                "jump_cuts":!no_jump_cuts,"zoom":!no_zoom,"min_seconds":min_seconds,"max_seconds":max_seconds,"upload":upload})).await?;
+                "jump_cuts":if no_jump_cuts{Some(false)}else{None},"zoom":if no_zoom{Some(false)}else{None},"min_seconds":min_seconds,"max_seconds":max_seconds,"upload":upload})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Plan { count, niche } => {
