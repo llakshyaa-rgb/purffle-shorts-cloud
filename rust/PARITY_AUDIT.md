@@ -614,3 +614,4 @@ These are implementation-level parity improvements. They do not establish that e
 - Learning migration now falls back to nonempty Python metadata when the Rust-native learning keys exist but contain only empty defaults, so an empty Rust snapshot cannot mask earlier creator evidence or manual notes.
 - MCP list_videos now emits the same readable per-video text lines and empty-library message as Python, while draft_script returns pretty-printed script JSON rather than a compact wrapper. Regression coverage was added for the list output.
 - MCP plan_ideas and upload_video now format successful results as the same readable per-item/per-destination text expected by Python clients; plan, list, draft and upload response formatting has regression coverage.
+- MCP clip_video now preserves clip title/score/reason in job results and formats successful and failed clips with Python-style descriptions; regression coverage includes both paths.
