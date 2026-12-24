@@ -124,8 +124,10 @@ mod tests{
 
 pub async fn run_tool(base_url:&str,token:&str,name:&str,args:Value)->Result<Value>{
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
- ensure_studio(&client,base_url,token).await?;
- call_tool(&client,base_url,token,name,args).await
+ let config=crate::config::EngineConfig::from_env()?;
+ let effective_token=if token.is_empty(){config.string("STUDIO_TOKEN").unwrap_or("").to_owned()}else{token.to_owned()};
+ ensure_studio(&client,base_url,&effective_token).await?;
+ call_tool(&client,base_url,&effective_token,name,args).await
 }
 
 async fn studio_healthy(client:&Client,base:&str,token:&str)->bool{
@@ -164,6 +166,8 @@ async fn ensure_studio(client:&Client,base:&str,token:&str)->Result<()>{
 
 pub async fn serve(base_url:String,token:String)->Result<()> {
  let client=Client::builder().timeout(std::time::Duration::from_secs(1800)).build()?;
+ let config=crate::config::EngineConfig::from_env()?;
+ let token=if token.is_empty(){config.string("STUDIO_TOKEN").unwrap_or("").to_owned()}else{token};
  ensure_studio(&client,&base_url,&token).await?;
  let stdin=tokio::io::stdin();let mut lines=BufReader::new(stdin).lines();
  let mut stdout=tokio::io::stdout();
