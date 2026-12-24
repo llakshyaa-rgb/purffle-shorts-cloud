@@ -1290,7 +1290,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
   };
  }
  if style.is_empty(){style="hybrid".into();}
- let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(15,900) as u32;
+ let mcp_duration=body.get("_mcp_explicit_upload").and_then(Value::as_bool).unwrap_or(false);
+ let minimum=if mcp_duration{10}else{15};let maximum=if mcp_duration{170}else{900};
+ let seconds=body.get("duration").and_then(Value::as_u64).or_else(||body.get("duration").and_then(Value::as_str).and_then(|v|v.parse::<u64>().ok())).or_else(||state.config.number("TARGET_SECONDS").map(|v|v as u64)).unwrap_or(60).clamp(minimum,maximum) as u32;
  let kind=if body.get("draft_only").and_then(Value::as_bool).unwrap_or(false){"draft"}else{"make"};
  let (id,token)=state.jobs.create_with_input(kind,&topic,body.clone());
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let engine=state.generation.clone();let speech=state.speech.clone();let history=state.history.clone();let config=state.config.clone();let upload_state=state.clone();
