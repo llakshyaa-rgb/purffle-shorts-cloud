@@ -205,6 +205,22 @@ fn tool_result_text(name:&str,value:&Value)->String{
    }).collect::<Vec<_>>().join("\n")
   },
   "draft_script"=>serde_json::to_string_pretty(value.get("script").unwrap_or(value)).unwrap_or_else(|_|value.to_string()),
+  "upload_video"=>{
+   let id=value["video_id"].as_i64().unwrap_or(0);
+   let youtube_id=value["youtube_id"].as_str().filter(|id|!id.is_empty());
+   let posts=value["crosspost"].as_object();
+   let crosspost_ok=posts.is_some_and(|items|items.values().any(|post|matches!(post["status"].as_str(),Some("posted"|"scheduled"|"submitted"|"draft"))));
+   let status=if youtube_id.is_some(){"uploaded"}else if crosspost_ok{"crossposted"}else{"failed"};
+   let mut lines=vec![format!("Video #{id}: {status}")];
+   if let Some(id)=youtube_id{lines.push(format!("  https://youtube.com/shorts/{id}"));}
+   if let Some(error)=value["youtube_error"].as_str(){lines.push(format!("  youtube: failed ({error})"));}
+   if let Some(posts)=posts{for (platform,post) in posts{
+    let state=post["status"].as_str().unwrap_or("unknown");let url=post["url"].as_str().map(|url|format!(" {url}")).unwrap_or_default();
+    let error=post["error"].as_str().map(|error|format!(" ({error})")).unwrap_or_default();
+    lines.push(format!("  {platform}: {state}{url}{error}"));
+   }}
+   lines.join("\n")
+  },
   _=>value.to_string()
  }
 }
