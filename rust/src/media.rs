@@ -52,7 +52,7 @@ fn query_variants(query:&str)->Vec<String>{
   "communicate","communicates","communicating","communicated","video","footage","photo","picture",
   "image","images","illustration","beautiful","amazing","surprising","closeup"];
  let words=query.to_lowercase().split(|c:char|!c.is_alphanumeric())
-  .filter(|w|w.len()>1&&!stop.contains(w)).map(stem_media_word).collect::<Vec<_>>();
+  .filter(|w|w.len()>1&&!stop.contains(w)).map(str::to_owned).collect::<Vec<_>>();
  let mut out=Vec::new();
  if words.len()>=3{out.push(words.iter().take(6).cloned().collect::<Vec<_>>().join(" "));}
  if words.len()>=2{out.push(words.iter().take(4).cloned().collect::<Vec<_>>().join(" "));}
