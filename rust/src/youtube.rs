@@ -205,7 +205,7 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":made_for_kids,"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
- let language=row["language"].as_str().unwrap_or("en");
+ let language=row["language"].as_str().filter(|value|!value.trim().is_empty()).unwrap_or(config.string("LANGUAGE").unwrap_or("en"));
  let localizations=upload_localizations(script_value.as_ref(),language);
  let mut body=json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
   "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
