@@ -225,4 +225,16 @@ pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
  }
  #[test]fn spearman_detects_monotonic_order(){assert_eq!(spearman(&[1.0,2.0,3.0],&[10.0,20.0,30.0]),Some(1.0));}
  #[test]fn median_handles_even_and_odd(){assert_eq!(median(vec![1.0,3.0]),Some(2.0));assert_eq!(median(vec![1.0,2.0,3.0]),Some(2.0));}
+ #[test]fn reads_and_writes_python_learning_metadata_keys(){
+  let path=std::env::temp_dir().join(format!("purffle-learning-compat-{}.db",std::process::id()));
+  let history=History::open(&path).unwrap();
+  history.set_meta(PYTHON_META_KEY,Some(r#"{"notes":"older creator evidence"}"#)).unwrap();
+  history.set_meta(PYTHON_NOTES_KEY,Some("manual creator preference")).unwrap();
+  let loaded=read(&history);
+  assert!(loaded["prompt_notes"].as_str().unwrap().contains("older creator evidence"));
+  assert!(loaded["prompt_notes"].as_str().unwrap().contains("manual creator preference"));
+  save_manual(&history,"updated manual note").unwrap();
+  assert_eq!(history.get_meta(PYTHON_NOTES_KEY).unwrap().as_deref(),Some("updated manual note"));
+  drop(history);let _=std::fs::remove_file(&path);let _=std::fs::remove_file(path.with_extension("db-wal"));let _=std::fs::remove_file(path.with_extension("db-shm"));
+ }
 }
