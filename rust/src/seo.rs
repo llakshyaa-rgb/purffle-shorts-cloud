@@ -19,7 +19,7 @@ pub fn usable_phrase(s:&str)->bool{
  (2..=12).contains(&n)&&!off_topic().is_match(s)&&!adult().is_match(s)&&!sensitive().is_match(s)
 }
 
-const GENERIC:&[&str]=&["facts","fact","mind","blowing","mind-blowing","strange","but","true","and","the","of","tips","stories","story","things","about","around","world","weird","famous","amazing","interesting","random","cool","fun","best","top","for","with","how","why","what"];
+const GENERIC:&[&str]=&["facts","fact","space","mind","blowing","mind-blowing","strange","but","true","and","the","of","tips","stories","story","things","about","around","world","weird","famous","amazing","interesting","random","cool","fun","best","top","for","with","how","why","what"];
 fn stem_word(word:&str)->String{
  let mut w=word.to_lowercase();
  if w.chars().count()<=3{return w;}
@@ -40,7 +40,7 @@ pub fn subject_terms(text:&str)->std::collections::HashSet<String>{
   .map(stem_word).collect()
 }
 pub fn matches_subject(phrase:&str,subject:&std::collections::HashSet<String>,need:usize)->bool{
- subject_terms(phrase).intersection(subject).count()>=need
+ {let terms=subject_terms(phrase);let hits=terms.intersection(subject).count();hits>=need&&hits*2>=terms.len()}
 }
 pub fn relevance(phrase:&str,subject:&std::collections::HashSet<String>,main:&std::collections::HashSet<String>)->usize{
  let terms=subject_terms(phrase);
