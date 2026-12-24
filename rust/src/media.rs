@@ -471,7 +471,7 @@ mod tests{
   assert!(media_score(&make(0,12.0),&request)>media_score(&make(4,2.0),&request));
  }
  #[test]fn commons_relevance_requires_filename_and_uses_category_evidence(){
-  let base=MediaAsset{source:"commons".into(),id:"1".into(),title:"File:Octopus.jpg".into(),url:"https://example.com/a.jpg".into(),preview:String::new(),kind:"photo".into(),width:1600,height:900,duration:None,attribution:String::new(),rank:0,text:String::new(),description:"marine animal".into(),categories:"Octopus".into()};
+  let base=MediaAsset{source:"commons".into(),id:"1".into(),title:"File:Octopus.jpg".into(),url:"https://example.com/a.jpg".into(),preview:String::new(),kind:"photo".into(),width:1600,height:900,duration:None,attribution:String::new(),rank:0,text:String::new(),description:"marine animal".into(),categories:"Octopus marine animal".into()};
   assert!(media_relevance(&base,"octopus marine animal")>0.0);
   let mut unrelated=base.clone();unrelated.title="File:Ocean.jpg".into();
   assert_eq!(media_relevance(&unrelated,"octopus marine animal"),0.0);
