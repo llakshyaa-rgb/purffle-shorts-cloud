@@ -373,7 +373,7 @@ async fn refresh_all(State(state):State<AppState>)->Json<Value>{
    Err(error)=>(0,vec![format!("Live YouTube stats unavailable: {error:#}")])
   };
   if token.is_cancelled(){jobs.fail(id,"Cancelled".into());return;}
-  let (retention,retention_errors)=if errors.is_empty(){
+  let (retention,retention_errors)=if config.boolean("LEARN_FROM_STATS"){
    match youtube::sync_retention_detailed(&config,&history).await{
     Ok((count,issues))=>(count,issues),
     Err(error)=>(0,vec![format!("Retention analytics refresh failed: {error:#}")])
