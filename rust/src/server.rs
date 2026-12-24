@@ -1593,7 +1593,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
        voice_enhance:body.get("voice_enhance").and_then(Value::as_bool).unwrap_or(config.boolean("VOICE_ENHANCE")),
        music_ducking:config.boolean("MUSIC_DUCKING"),
        loudness_lufs:config.number("LOUDNESS_LUFS").unwrap_or(-14.0) as f32,
-       overlays,
+       overlays:overlays.clone(),
        background_path:body.get("background_video").and_then(Value::as_str).map(str::to_owned).filter(|p|!p.trim().is_empty()).or_else(||config.string("BACKGROUND_VIDEO").map(str::to_owned).filter(|p|!p.trim().is_empty())),
        background_layout:body.get("background_layout").and_then(Value::as_str).or_else(||config.string("BACKGROUND_LAYOUT")).unwrap_or("full").to_owned(),
        encoder:body.get("encoder").and_then(Value::as_str).or_else(||config.string("VIDEO_ENCODER")).unwrap_or("libx264").to_owned(),
@@ -1605,7 +1605,7 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let cover=generate_cover(&config,&result.output_path,output.parent().unwrap_or_else(||Path::new(".")),result.duration,(result.duration*0.4).min(2.8),&cover_avoid).await;
         let mut fields=serde_json::Map::new();
         fields.insert("subject".into(),json!(topic));fields.insert("topic".into(),json!(project.script.topic));
-        fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language));
+        fields.insert("style".into(),json!(style));fields.insert("language".into(),json!(language.clone()));
         fields.insert("title".into(),json!(final_title(&project.script.title,w<=h)));
         let source_url=body.get("url").and_then(Value::as_str).filter(|v|v.starts_with("http://")||v.starts_with("https://"));
         let mut extra=source_url.map(|url|format!("Source: {url}")).into_iter().collect::<Vec<_>>();
@@ -2123,7 +2123,8 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
      format!(",subtitles=filename='{}':force_style='FontName=Arial,FontSize=22,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=90'",escaped)
     }
    }else{String::new()};
-   let mut command=tokio::process::Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg")) ).kill_on_drop(true);
+   let ffmpeg_path=crate::process::ffmpeg_bin().unwrap_or_else(|_|std::path::PathBuf::from("ffmpeg"));
+   let mut command=tokio::process::Command::new(ffmpeg_path).kill_on_drop(true);
    command.args(["-hide_banner","-loglevel","error","-y","-ss"]).arg(format!("{start:.3}")).arg("-i").arg(&source_path);
    // Video-only sources still receive the silent soundtrack that Python builds for them.
    let audio_input=if source_probe.has_audio{0}else{
@@ -2541,7 +2542,8 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
  if missing>0{return Err((StatusCode::CONFLICT,Json(json!({"error":format!("{missing} source scene visuals are missing; translated variants require the original visual files")}))));}
  let provider=providers::resolve_provider(&state.config).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
  let llm=ProviderClient::new(state.config.http_timeout(),8).map_err(|e|(StatusCode::BAD_GATEWAY,Json(json!({"error":format!("{e:#}")}))))?;
- let (job_id,token)=state.jobs.create_with_input("translate",&format!("Translate video #{source_id} to {language}"),json!({"source_id":source_id,"language":language}));
+ let response_language=language.clone();
+ let (job_id,token)=state.jobs.create_with_input("translate",&format!("Translate video #{source_id} to {language}"),json!({"source_id":source_id,"language":language.clone()}));
  let jobs=state.jobs.clone();let slots=state.jobs.clone();let history=state.history.clone();let speech=state.speech.clone();let config=state.config.clone();
  tokio::spawn(async move{
   let permit=tokio::select!{_=token.cancelled()=>{jobs.fail(job_id,"Cancelled".into());return;},p=slots.acquire()=>p};
@@ -2689,7 +2691,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    watermark:config.string("WATERMARK").filter(|v|!v.trim().is_empty()).map(str::to_owned),
    end_cta:config.string("END_CTA").unwrap_or("").to_owned(),
    progress_bar:config.boolean("PROGRESS_BAR"),voice_volume:config.number("VOICE_VOLUME").unwrap_or(1.0) as f32,voice_enhance:config.boolean("VOICE_ENHANCE"),
-   music_ducking:config.boolean("MUSIC_DUCKING"),loudness_lufs:config.number("LOUDNESS_LUFS").unwrap_or(-14.0) as f32,overlays,
+   music_ducking:config.boolean("MUSIC_DUCKING"),loudness_lufs:config.number("LOUDNESS_LUFS").unwrap_or(-14.0) as f32,overlays:overlays.clone(),
    background_path:background_video.clone(),background_layout:config.string("BACKGROUND_LAYOUT").unwrap_or("full").into(),
    encoder:config.string("VIDEO_ENCODER").unwrap_or("libx264").into(),preset:config.string("PRESET").unwrap_or("veryfast").into()};
   jobs.update(job_id,"running",68,"rendering","Rendering localized video with the original visual sequence");
@@ -2738,7 +2740,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
    Err(e)=>jobs.fail(job_id,format!("Translated video render failed: {e:#}"))
   }
  });
- Ok(Json(json!({"job":job_id,"source_video_id":source_id,"target_language":language})))
+ Ok(Json(json!({"job":job_id,"source_video_id":source_id,"target_language":response_language})))
 }
 
 #[axum::debug_handler]
