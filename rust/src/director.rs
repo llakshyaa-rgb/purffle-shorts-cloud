@@ -13,7 +13,7 @@ fn character(text:&str,style:&str)->&'static str {
     else if w.iter().any(|x|["scientist","researcher","laboratory"].contains(&x.as_str())){"purffle_scientist"}
     else if w.iter().any(|x|["explorer","astronaut","adventurer"].contains(&x.as_str())){"purffle_explorer"}
     else if w.iter().any(|x|["ghost","monster","stranger","shadow","mysterious","creature"].contains(&x.as_str())){"purffle_mystery"}
-    else if ["story","reddit"].contains(&style)&&w.iter().any(|x|["narrator","hooded","purffle"].contains(&x.as_str())){"purffle_narrator"}
+    else if ["story","reddit"].contains(&style.as_str())&&w.iter().any(|x|["narrator","hooded","purffle"].contains(&x.as_str())){"purffle_narrator"}
     else{"none"}
 }
 fn abstract_beat(narration:&str,query:&str)->bool {
