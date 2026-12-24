@@ -367,8 +367,12 @@ def pick_topic(settings: Settings, history: History, explicit: str | None = None
             return Topic(subject, "idea", key=f'idea:{idea["id"]}', style=idea.get("style") or "",
                          idea_id=idea["id"])
         if source == "queue":
-            log.info("The idea queue is empty; using a niche topic")
-            return from_niche(settings, history)
+            log.info("The idea queue is empty; asking AI for a fresh topic")
+            try:
+                return from_ai(settings, history, llm)
+            except Exception as e:
+                log.warning("AI topic discovery failed (%s); using niche fallback", e)
+                return from_niche(settings, history)
     choices = [(source, 1.0)] if source else _weighted_sources(settings)
     names, weights = zip(*choices)
     name = random.choices(names, weights=weights, k=1)[0] if sum(weights) > 0 else "niche"
