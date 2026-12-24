@@ -19,7 +19,7 @@ pub fn usable_phrase(s:&str)->bool{
  (2..=12).contains(&n)&&!off_topic().is_match(s)&&!adult().is_match(s)&&!sensitive().is_match(s)
 }
 
-const GENERIC:&[&str]=&["facts","fact","mind","blowing","mind-blowing","strange","but","true","and","the","of","tips","stories","story","things","about","around","world","weird","famous","amazing","interesting","random","cool","fun","best","top","for","with","how","why","what"];
+const GENERIC:&[&str]=&["facts","fact","mind","blowing","mind-blowing","strange","but","true","and","the","of","tips","stories","story","things","about","around","world","weird","famous","amazing","interesting","random","cool","fun","best","top","for","with","how","why","what","are","in","is","was","were","popular","people","can","does","do"];
 fn stem_word(word:&str)->String{
  let mut w=word.to_lowercase();
  if w.chars().count()<=3{return w;}
