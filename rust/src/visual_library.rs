@@ -52,7 +52,7 @@ fn subject_kind(text:&str)->&'static str{
   (&["stairs","staircase"],"stairs"),(&["forest","tree"],"forest"),(&["mountain"],"mountain"),(&["ocean","sea","water"],"ocean"),
   (&["planet","moon","mars","earth","space"],"planet"),(&["brain"],"brain"),(&["heart"],"heart"),(&["fire","flame"],"fire"),
   (&["car"],"car"),(&["engine","machine","gear"],"gear"),(&["skull"],"skull"),(&["city","building","street"],"city"),
-  (&["laboratory","lab","science"],"lab"),(&["microscope"],"microscope"),(&["atom"],"atom"),(&["electricity","circuit"],"circuit"),
+  (&["laboratory","lab","science","microscope"],"lab"),(&["microscope"],"microscope"),(&["atom"],"atom"),(&["electricity","circuit"],"circuit"),
   (&["computer"],"computer"),(&["robot"],"robot"),(&["airplane","plane"],"airplane"),(&["train","railway"],"train"),
   (&["bridge"],"bridge"),(&["cave","tunnel"],"cave"),(&["storm","lightning","rain","cloud"],"storm"),
   (&["dog","cat","bird","wolf","fish","snake","dinosaur","insect"],"animal"),(&["dna"],"dna"),(&["cell","bacteria","virus"],"cell"),
