@@ -2675,7 +2675,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
   }
   let request=RenderRequest{scenes,audio_path:audio.audio_path.to_string_lossy().to_string(),output_path:out.display().to_string(),total_duration:Some(translation_total),width:w,height:h,
    fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:music_path.map(|p|p.display().to_string()),
-   music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:sfx_path.map(|p|p.display().to_string()),sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
+   music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path,sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
    overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
    language:language.clone(),caption_words:audio.words.clone(),
    caption_style:config.string("CAPTION_STYLE").unwrap_or("auto").into(),caption_position:config.string("CAPTION_POSITION").unwrap_or("center").into(),
