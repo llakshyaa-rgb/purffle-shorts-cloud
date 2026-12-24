@@ -478,6 +478,8 @@ mod schedule_tests{
   assert_eq!(token.scope,"scope.one scope.two");
   let rust_json=serde_json::to_vec(&token).unwrap();let round_trip=parse_saved_token(&rust_json).unwrap();
   assert_eq!(round_trip.access_token,"python-access");assert_eq!(round_trip.scope,"scope.one scope.two");
+  let refresh_only=parse_saved_token(br#"{"refresh_token":"python-refresh","expiry":"2026-12-24T12:00:00Z"}"#).unwrap();
+  assert!(refresh_only.access_token.is_empty());assert_eq!(refresh_only.refresh_token.as_deref(),Some("python-refresh"));
  }
  #[test]fn schedule_slots_are_future_rfc3339_and_skip_taken_slots(){
   let first=next_slot_in(chrono_tz::UTC,&[(23,59)],&[]).unwrap();
