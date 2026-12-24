@@ -3050,3 +3050,35 @@ mod clip_batch_limit_tests{
   assert_eq!(clip_batch_limits(3,120.0,30.0,99),(3,6));
  }
 }
+
+#[cfg(test)]
+mod studio_surface_regression_tests{
+ use super::*;
+ const UI:&str=include_str!("../web/app.js");
+ const CSS:&str=include_str!("../web/app.css");
+ const HTML:&str=include_str!("../web/index.html");
+ #[test]fn every_studio_static_api_used_by_the_browser_is_registered(){
+  for path in ["/api/info","/api/options","/api/channel","/api/stats","/api/refresh","/api/growth","/api/growth/refresh",
+   "/api/learning","/api/learning/notes","/api/learning/refresh","/api/youtube/auth","/api/jobs","/api/jobs/history",
+   "/api/events","/api/make","/api/draft","/api/make-next","/api/clip","/api/3d/plan","/api/plan","/api/assets",
+   "/api/voices","/api/doctor","/api/videos/page","/api/ideas","/api/tts/status"]{
+   assert!(UI.contains(path),"Studio JS calls {path}, but it is missing from the UI bundle");
+   assert!(include_str!("server.rs").contains(&format!(".route(\"{path}\"")),"Studio endpoint {path} is not registered");
+  }
+ }
+ #[test]fn studio_dynamic_routes_and_file_mounts_match_browser_actions(){
+  for path in ["/api/jobs/{id}","/api/jobs/{id}/cancel","/api/jobs/{id}/retry","/api/videos/{id}",
+   "/api/videos/{id}/translate","/api/videos/{id}/approval","/api/videos/{id}/schedule",
+   "/api/videos/{id}/delete","/api/upload/{id}","/api/ideas/{id}/delete"]{
+   assert!(include_str!("server.rs").contains(&format!(".route(\"{path}\"")),"Missing dynamic Studio route {path}");
+  }
+  assert!(include_str!("server.rs").contains(".nest_service(\"/files\""));
+  assert!(include_str!("server.rs").contains(".nest_service(\"/static\""));
+ }
+ #[test]fn studio_shell_keeps_mobile_viewport_and_responsive_layout(){
+  assert!(HTML.contains("name=\"viewport\""));
+  assert!(HTML.contains("/static/app.css")&&HTML.contains("/static/app.js"));
+  assert!(CSS.contains("@media (max-width: 520px)")||CSS.contains("@media(max-width:520px)"));
+  assert!(CSS.contains("@media(max-width:760px)")||CSS.contains("@media (max-width: 760px)"));
+ }
+}
