@@ -74,7 +74,7 @@ pub fn retime_words(words:&[TimedWord],keep:&[(f64,f64)])->Vec<TimedWord>{
 /// Toggle a restrained punch-in at sentence boundaries, never more often than two seconds.
 pub fn sentence_zoom_plan(words:&[TimedWord],duration:f64,zoom:f64,min_seconds:f64)->Vec<(f64,f64)>{
  let zoom=if zoom.is_finite(){zoom.clamp(1.0,1.2)}else{1.12};
- let mut plan=vec![(0.0,1.0)];let mut level=1.0;let mut last=0.0;
+ let mut plan=vec![(0.0_f64,1.0_f64)];let mut level: f64=1.0;let mut last: f64=0.0;
  for pair in words.windows(2){
   let previous=&pair[0];let word=&pair[1];
   let punctuation=previous.text.trim_end().chars().last().is_some_and(|c|".!?".contains(c));
