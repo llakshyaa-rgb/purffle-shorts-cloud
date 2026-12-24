@@ -144,13 +144,11 @@ async fn access_token(config:&crate::config::EngineConfig)->Result<String>{
  let mut token=load_token(config).await?;
  if token.expires_at>Utc::now().timestamp()+90{return Ok(token.access_token);}
  let refresh=token.refresh_token.clone().context("YouTube refresh token is missing; reconnect YouTube")?;
- let client=match client_details(config){
-  Ok(client)=>client,
-  Err(error)=>{
-   let (Some(client_id),Some(client_secret))=(token.client_id.clone(),token.client_secret.clone())else{return Err(error)};
-   ClientDetails{client_id,client_secret,auth_uri:None,token_uri:token.token_uri.clone(),redirect_uris:None}
-  }
- };
+ let client=if let (Some(client_id),Some(client_secret))=(token.client_id.clone(),token.client_secret.clone()){
+  // google-auth refreshes with the client credentials embedded in token.json;
+  // prefer those over a possibly replaced credentials.json.
+  ClientDetails{client_id,client_secret,auth_uri:None,token_uri:token.token_uri.clone(),redirect_uris:None}
+ }else{client_details(config)?};
  let response=Client::new().post(client.token_uri.as_deref().unwrap_or(TOKEN_URL))
   .form(&[("client_id",client.client_id.as_str()),("client_secret",client.client_secret.as_str()),("refresh_token",refresh.as_str()),("grant_type","refresh_token")]).send().await?;
  let status=response.status();let body=response.text().await?;
