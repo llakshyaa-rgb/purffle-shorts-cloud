@@ -302,7 +302,7 @@ fn caption_ass_preset(style:&str)->(&'static str,&'static str,&'static str,&'sta
  }
 }
 fn ass_text(input:&str)->String{
- input.replace('\\',r"\\").replace('{',r"\\{").replace('}',r"\\}").replace('\n',r"\\N")
+ input.replace('\\',r"\\").replace('{',r"\{").replace('}',r"\}").replace('\n',r"\N")
 }
 fn ass_clock(seconds:f64)->String{
  let centis=(seconds.max(0.0)*100.0).round() as u64;
