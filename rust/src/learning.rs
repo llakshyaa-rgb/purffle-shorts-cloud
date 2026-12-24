@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 const META_KEY:&str="learning_report";
 const NOTES_KEY:&str="learning_notes";
+const PYTHON_META_KEY:&str="creator_learning_v1";
+const PYTHON_NOTES_KEY:&str="creator_manual_notes_v1";
 
 fn num(v:&Value,k:&str)->f64{v.get(k).and_then(Value::as_f64).or_else(||v.get(k).and_then(Value::as_i64).map(|n|n as f64)).unwrap_or(0.0)}
 fn text(v:&Value,k:&str)->String{v.get(k).and_then(Value::as_str).unwrap_or("").to_owned()}
@@ -164,11 +166,13 @@ pub fn refresh_with_stats(history:&History,timezone:&str,stats_updated:usize)->V
   "mature_videos":mature.len(),"videos_with_stats":with_stats,"videos_with_retention":with_retention,
   "score_vs_views":score_views,"score_vs_retention":score_retention,"verdict":verdict,"styles":style_rows,"topics":topic_rows,
   "hours":hour_rows,"calibration":calibration,"higher_performers":examples(best),"lower_performers":examples(low),"creative_notes":creative_notes,"prompt_insights":prompt_insights,"notes":notes});
- let _=history.set_meta(META_KEY,Some(&payload.to_string()));payload
+ let serialized=payload.to_string();
+ let _=history.set_meta(META_KEY,Some(&serialized));
+ let _=history.set_meta(PYTHON_META_KEY,Some(&serialized));payload
 }
 pub fn read(history:&History)->Value{
- let report=history.get_meta(META_KEY).ok().flatten().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({}));
- let manual=history.get_meta(NOTES_KEY).ok().flatten().unwrap_or_default();
+ let report=history.get_meta(META_KEY).ok().flatten().or_else(||history.get_meta(PYTHON_META_KEY).ok().flatten()).and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or_else(||json!({}));
+ let manual=history.get_meta(NOTES_KEY).ok().flatten().or_else(||history.get_meta(PYTHON_NOTES_KEY).ok().flatten()).unwrap_or_default();
  let mut evidence=report.get("notes").and_then(Value::as_str).unwrap_or("").to_owned();
  if let Some(insights)=report.get("prompt_insights").and_then(Value::as_str).filter(|v|!v.is_empty()){
   if !evidence.contains(insights){evidence.push_str("\n\n");evidence.push_str(insights);}
@@ -205,7 +209,9 @@ pub fn read(history:&History)->Value{
   "manual_notes":manual,"prompt_notes":prompt_notes})
 }
 pub fn save_manual(history:&History,notes:&str)->anyhow::Result<Value>{
- history.set_meta(NOTES_KEY,Some(&notes.chars().take(5000).collect::<String>()))?;Ok(read(history))
+ let value=notes.trim().chars().take(5000).collect::<String>();
+ history.set_meta(NOTES_KEY,Some(&value))?;
+ history.set_meta(PYTHON_NOTES_KEY,Some(&value))?;Ok(read(history))
 }
 
 #[cfg(test)]mod tests{
