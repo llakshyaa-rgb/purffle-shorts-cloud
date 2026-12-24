@@ -647,7 +647,6 @@ function drawForm() {
     </div>
     <button class="btn rec" id="make-btn" type="button"><span class="dot"></span>Create video<kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} ↵</kbd></button>
   </div>`;
-  paintAutoVisibilityToggle();
   bindForm();
   loadVoices();
 }
