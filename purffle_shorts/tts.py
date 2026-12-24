@@ -102,7 +102,7 @@ def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], s
 
     # Prefer sentence boundaries; split exceptionally long sentences at word boundaries.
     import re
-    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\\s+", text.strip()) if x.strip()]
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x.strip()]
     chunks = []
     current = ""
     for sentence in sentences or [text.strip()]:
