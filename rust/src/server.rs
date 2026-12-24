@@ -289,17 +289,32 @@ async fn save_learning(State(state):State<AppState>,Json(v):Json<Value>)->Result
       Err(e)=>Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))}
 }
 async fn channel(State(state):State<AppState>)->Json<Value>{
-    let rows=state.history.all_videos().unwrap_or_default();
-    let report=crate::analytics::report_with_timezone(&rows,state.config.string("TIMEZONE").unwrap_or(""));
-    let mut videos=rows.iter().filter(|v|v.get("youtube_id").and_then(Value::as_str).is_some_and(|s|!s.is_empty())).cloned().collect::<Vec<_>>();
-    videos.sort_by(|a,b|b.get("views").and_then(Value::as_i64).unwrap_or(0).cmp(&a.get("views").and_then(Value::as_i64).unwrap_or(0)));
-    let by_style=report.get("styles").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().map(|v|json!({
-        "style":v.get("style").cloned().unwrap_or(json!("auto")),
-        "avg_views":v.get("average_views").cloned().unwrap_or(json!(0))
+    // Match Python Studio.channel(): recent 1,000 records with synced view counts
+    // feed the display lists, while mature calibration uses the complete results set.
+    let rows=state.history.recent(1000).unwrap_or_default().into_iter().filter(|row|!row["views"].is_null()).collect::<Vec<_>>();
+    let mut ranked=rows.clone();
+    ranked.sort_by(|a,b|b["views"].as_i64().unwrap_or(0).cmp(&a["views"].as_i64().unwrap_or(0)));
+    ranked.truncate(100);
+    let videos=ranked.iter().map(|row|json!({
+        "id":row["id"],"title":row["title"],"views":row["views"],"likes":row["likes"],
+        "comments":row["comments"],"score":row["score"],"style":row["style"],"youtube_id":row["youtube_id"]
     })).collect::<Vec<_>>();
+    let mut grouped=std::collections::BTreeMap::<String,Vec<f64>>::new();
+    for row in &rows{
+        let style=row["style"].as_str().filter(|value|!value.is_empty()).unwrap_or("other").to_owned();
+        grouped.entry(style).or_default().push(row["views"].as_i64().unwrap_or(0) as f64);
+    }
+    let mut by_style=grouped.into_iter().map(|(style,values)|{
+        let average=values.iter().sum::<f64>()/values.len().max(1) as f64;
+        json!({"style":style,"videos":values.len(),"avg_views":average.round_ties_even() as i64})
+    }).collect::<Vec<_>>();
+    by_style.sort_by(|a,b|b["avg_views"].as_i64().unwrap_or(0).cmp(&a["avg_views"].as_i64().unwrap_or(0)));
+    let synced=rows.iter().filter_map(|row|row["stats_at"].as_str()).max();
+    let mature=state.history.results(48).unwrap_or_default();
+    let calibration=crate::analytics::calibration(&mature,state.config.string("TIMEZONE").unwrap_or(""));
     let connected=youtube::status(&state.config).await.connected;
-    Json(json!({"connected":connected,"synced":rows.iter().filter_map(|v|v.get("stats_at").and_then(Value::as_str)).max(),"engine":"rust","videos":videos,"by_style":by_style,
-        "calibration":report,"message":if connected{"YouTube is connected. Refresh stats to sync live channel performance."}else{"Connect YouTube in Studio to publish and sync live channel performance."}}))
+    Json(json!({"connected":connected,"synced":synced,"engine":"rust","videos":videos,"by_style":by_style,
+        "calibration":calibration,"message":if connected{"YouTube is connected. Refresh stats to sync live channel performance."}else{"Connect YouTube in Studio to publish and sync live channel performance."}}))
 }
 
 async fn growth_refresh(State(state):State<AppState>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
