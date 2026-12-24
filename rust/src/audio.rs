@@ -485,7 +485,7 @@ impl SpeechEngine {
             anyhow::ensure!(!bytes.is_empty(),"{engine} local inference endpoint returned empty audio");
             let wav=path.with_extension("local.wav");
             fs::write(&wav,&bytes).await.context("could not save local TTS response")?;
-            let encoded=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(||PathBuf::from("ffmpeg")))
+            let encoded=Command::new(crate::process::ffmpeg_bin().unwrap_or_else(|_|PathBuf::from("ffmpeg")))
                 .kill_on_drop(true).args(["-y","-i"]).arg(&wav)
                 .args(["-codec:a","libmp3lame","-q:a","3"]).arg(path)
                 .stdout(Stdio::null()).stderr(Stdio::piped()).status().await
@@ -600,7 +600,7 @@ impl SpeechEngine {
     }
 
     async fn openai(&self, text: &str, voice: &str, path: &Path) -> Result<()> {
-        let key = std::env::var("OPENAI_API_KEY").or_else(|_|self.config.string("OPENAI_API_KEY").map(str::to_owned))
+        let key = std::env::var("OPENAI_API_KEY").ok().or_else(||self.config.string("OPENAI_API_KEY").map(str::to_owned))
             .context("OPENAI_API_KEY is required for OpenAI TTS")?;
         let model = self.config.string("TTS_MODEL").filter(|v|!v.is_empty()).unwrap_or("gpt-4o-mini-tts");
         let voice = if voice.is_empty() {"onyx"} else {voice};
