@@ -559,7 +559,10 @@ pre.code { margin: 0; background: var(--well); border: 1px solid var(--rule); bo
 .queue-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
 .queue-tools .hint{margin:0}
 .job-history-list{display:flex;flex-direction:column;gap:8px;max-height:68vh;overflow:auto;padding:2px}
-.history-job{border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--sheet);padding:10px 12px}
+.history-job-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start}
+.history-job{min-width:0;border:1px solid var(--rule);border-radius:var(--r-sm);background:var(--sheet);padding:10px 12px}
+.history-delete{align-self:start;min-height:38px;padding:0 12px;color:var(--bad);border-color:var(--rule)}
+.history-delete:disabled{opacity:.4;cursor:not-allowed}
 .history-job summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;cursor:pointer;list-style:none}
 .history-job summary::-webkit-details-marker{display:none}
 .history-job summary b{overflow-wrap:anywhere}
