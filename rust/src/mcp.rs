@@ -137,7 +137,7 @@ fn local_server_target(base:&str)->Option<(String,u16)>{
  let (host,port)=authority.rsplit_once(':')?;
  let port=port.parse::<u16>().ok()?;
  let host=host.trim_matches(['[',']']);
- match host{"localhost"=>Some(("127.0.0.1".into(),port)),"127.0.0.1"|"::1"=>Some((host.into(),port)),_=>None}
+ match host{"localhost"|"127.0.0.1"=>Some(("127.0.0.1".into(),port)),"::1"=>Some(("[::1]".into(),port)),_=>None}
 }
 async fn ensure_studio(client:&Client,base:&str,token:&str)->Result<()>{
  if studio_healthy(client,base,token).await{return Ok(());}
