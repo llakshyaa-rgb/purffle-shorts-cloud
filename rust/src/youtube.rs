@@ -302,7 +302,7 @@ pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::hist
  // Match Python: a configured public-data API key avoids requiring OAuth for video statistics.
  let api_key=config.string("YOUTUBE_API_KEY").filter(|value|!value.trim().is_empty()).map(str::to_owned);
  let bearer=if api_key.is_none(){Some(access_token(config).await?)}else{None};
- let client=Client::new();let mut updated=0;
+ let client=Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;let mut updated=0;
  for batch in ids.chunks(50){
   let mut request=client.get(format!("{API}/videos"))
    .query(&[("part","statistics"),("id",&batch.join(",")),("maxResults","50")]);
