@@ -87,6 +87,18 @@ fn strip_metadata_emoji(value:&str)->String{
    &&!(0x2B00..=0x2BFF).contains(&n)
  }).collect()
 }
+fn canonical_language_tag(value:&str)->Option<String>{
+ let mut parts=value.trim().split('-');
+ let base=parts.next()?;
+ if !(2..=3).contains(&base.len())||!base.bytes().all(|b|b.is_ascii_alphabetic()){return None;}
+ let mut result=base.to_ascii_lowercase();
+ if let Some(region)=parts.next(){
+  if !(2..=4).contains(&region.len())||!region.bytes().all(|b|b.is_ascii_alphanumeric())||parts.next().is_some(){return None;}
+  let normalized=if region.len()==2&&region.bytes().all(|b|b.is_ascii_alphabetic()){region.to_ascii_uppercase()}else{region.to_ascii_lowercase()};
+  result.push('-');result.push_str(&normalized);
+ }
+ Some(result)
+}
 fn clean_localized_title(value:&str)->String{
  let plain=strip_metadata_emoji(value);
  plain.split_whitespace().filter(|word|!word.starts_with('#')).collect::<Vec<_>>().join(" ")
@@ -308,13 +320,11 @@ impl GenerationEngine {
         let final_lint=crate::script_doctor::attach_lint(&mut script,seconds);
         if !final_lint.is_empty(){script.extra.insert("script_lint".into(),json!(final_lint));}
         let mut localize=Vec::<String>::new();
+        let source_language=canonical_language_tag(&script.language).unwrap_or_else(||script.language.trim().to_ascii_lowercase());
         for language in self.config.list("LOCALIZE_METADATA"){
-            let code=language.trim().to_owned();
-            if code.is_empty()||code==script.language||localize.contains(&code){continue;}
-            let mut parts=code.split('-');let base=parts.next().unwrap_or("");
-            let valid=(2..=3).contains(&base.len())&&base.bytes().all(|b|b.is_ascii_lowercase())
-                &&parts.next().map_or(true,|region|(2..=4).contains(&region.len())&&region.bytes().all(|b|b.is_ascii_alphanumeric())&&parts.next().is_none());
-            if valid{localize.push(code);}
+            let Some(code)=canonical_language_tag(language) else{continue;};
+            if code.eq_ignore_ascii_case(&source_language)||localize.iter().any(|v|v.eq_ignore_ascii_case(&code)){continue;}
+            localize.push(code);
         }
         if !localize.is_empty(){
             let prompt=format!("Translate only this YouTube title and description into these language codes: {}. Return ONLY JSON {{\"items\":[{{\"language\":\"code\",\"title\":\"translated title\",\"description\":\"translated description\"}}]}}. Preserve names, numbers and factual meaning. Input: {{\"title\":{},\"description\":{}}}",
@@ -1287,6 +1297,12 @@ fn decode_cloudflare_image(bytes: &[u8]) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn language_tags_are_canonicalized_and_invalid_tags_rejected(){
+        assert_eq!(canonical_language_tag(" hi-in "),Some("hi-IN".into()));
+        assert_eq!(canonical_language_tag("pt-br"),Some("pt-BR".into()));
+        assert_eq!(canonical_language_tag("en-US-extra"),None);
+        assert_eq!(canonical_language_tag("e1-US"),None);
+    }
     #[test] fn python_rounding_uses_ties_to_even(){assert_eq!(python_round_usize(12.5),12);assert_eq!(python_round_usize(13.5),14);}
     #[test] fn spoken_unit_count_matches_python_cjk_heuristic(){
         assert_eq!(spoken_units("你好世界","zh"),2);
