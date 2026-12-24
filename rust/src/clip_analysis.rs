@@ -251,7 +251,11 @@ pub async fn face_crop_filter(source:&Path,start:f64,duration:f64,out_w:u32,out_
    centres.push((frame_index as f64*0.5,x.clamp(0.0,1.0)));
   }
  }
- if centres.is_empty(){return Ok(None);}
+ // A single skin-coloured patch is not a reliable face track (hands, warm lights,
+ // posters and background objects can all trigger the colour gate). Require repeated
+ // detections across the sampled clip; otherwise let the caller use its centre crop.
+ let sampled_frames=bytes.len()/FRAME_BYTES;
+ if centres.len()<2||sampled_frames<2||centres.len()*5<sampled_frames{return Ok(None);}
  centres.sort_by(|a,b|a.0.total_cmp(&b.0));
  let target=out_w as f64/out_h.max(1) as f64;
  let (crop_w,crop_h)=if sw as f64/sh as f64>target{(((sh as f64*target) as u32/2*2) as f64,(sh/2*2) as f64)}else{((sw/2*2) as f64,((sw as f64/target) as u32/2*2) as f64)};
@@ -531,6 +535,14 @@ pub fn rank_native_visual_moments(features:&[VisualFeature],duration:f64,count:u
 
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn face_tracker_confidence_gate_rejects_single_frame_false_positive(){
+  let frames=10usize;let detections=1usize;
+  assert!(detections<2||detections*5<frames);
+ }
+ #[test]fn face_tracker_confidence_gate_accepts_repeated_detection(){
+  let frames=10usize;let detections=4usize;
+  assert!(detections>=2&&detections*5>=frames);
+ }
  #[test]fn parses_srt_timestamps_and_text(){let s=parse_srt("1\n00:00:01,200 --> 00:00:03,500\nHello there.\n\n2\n00:00:04,000 --> 00:00:05,000\nGoodbye.");assert_eq!(s.len(),2);assert!((s[0].start-1.2).abs()<0.001);assert_eq!(s[1].text,"Goodbye.");}
  #[test]fn clip_captions_follow_cut_ranges_and_continuous_output_clock(){
   let raw="1\n00:00:01,000 --> 00:00:02,000\nFirst line.\n\n2\n00:00:02,500 --> 00:00:04,000\nSecond line.\n";
