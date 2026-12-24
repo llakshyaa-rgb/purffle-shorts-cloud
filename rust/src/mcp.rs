@@ -205,6 +205,11 @@ fn tool_result_text(name:&str,value:&Value)->String{
    }).collect::<Vec<_>>().join("\n")
   },
   "draft_script"=>serde_json::to_string_pretty(value.get("script").unwrap_or(value)).unwrap_or_else(|_|value.to_string()),
+  "plan_ideas"=>{
+   let Some(items)=value["ideas"].as_array()else{return value.to_string();};
+   if items.is_empty(){return "No new ideas.".into();}
+   items.iter().map(|item|format!("#{} [{}] {} — {}",item["id"].as_i64().unwrap_or(0),item["style"].as_str().filter(|v|!v.is_empty()).unwrap_or("auto"),item["subject"].as_str().unwrap_or("Untitled"),item["notes"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n")
+  },
   "upload_video"=>{
    let id=value["video_id"].as_i64().unwrap_or(0);
    let youtube_id=value["youtube_id"].as_str().filter(|id|!id.is_empty());
