@@ -92,9 +92,14 @@ def get_credentials(settings: Settings, interactive: bool = True, extra_scopes: 
                         timestamp /= 1000
                     token_info["expiry"] = datetime.fromtimestamp(
                         timestamp, timezone.utc
-                    ).isoformat()
+                    ).strftime("%Y-%m-%dT%H:%M:%S")
                 else:
-                    token_info["expiry"] = str(expires_at).replace("Z", "+00:00")
+                    parsed_expiry = datetime.fromisoformat(
+                        str(expires_at).replace("Z", "+00:00")
+                    )
+                    if parsed_expiry.tzinfo is not None:
+                        parsed_expiry = parsed_expiry.astimezone(timezone.utc).replace(tzinfo=None)
+                    token_info["expiry"] = parsed_expiry.strftime("%Y-%m-%dT%H:%M:%S")
             creds = Credentials.from_authorized_user_info(token_info)
         except (ValueError, TypeError, KeyError) as e:
             log.warning("Could not read saved YouTube token.json: %s", e)
