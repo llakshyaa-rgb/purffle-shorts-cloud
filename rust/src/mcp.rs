@@ -259,7 +259,7 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
  else if method!="DELETE"{req=req.json(&body);}
  let response=req.send().await?;let status=response.status();let data:Value=response.json().await.unwrap_or_else(|_|json!({}));
  anyhow::ensure!(status.is_success(),"Studio API returned HTTP {status}: {}",data["error"].as_str().unwrap_or("unknown error"));
- if method=="GET"||method=="DELETE"||matches!(name,"auth"|"stats"|"upload_pending"|"approve_video"|"schedule_video"|"cancel_job"|"add_idea"|"clear_ideas"|"save_learning_notes"|"search_media"|"download_media"|"synthesize_audio"|"direct_visual_plan"){return Ok(data);}
+ if method=="GET"||method=="DELETE"||matches!(name,"auth"|"upload_pending"|"approve_video"|"schedule_video"|"cancel_job"|"add_idea"|"clear_ideas"|"save_learning_notes"|"search_media"|"download_media"|"synthesize_audio"|"direct_visual_plan"){return Ok(data);}
  let job=data["job"].as_u64().context("Studio did not return a job ID")?;
  let deadline=tokio::time::Instant::now()+std::time::Duration::from_secs(1800);
  loop{
