@@ -28,7 +28,7 @@ fn abstract_beat(narration:&str,query:&str)->bool {
     if bridges.iter().any(|p|n.contains(p)) { return true; }
     let filler=["it","this","that","they","we","you","something","everything","nothing","the idea","the concept","the process","the result","it matters"];
     let short=n.split_whitespace().count()<=7;
-    short && (filler.iter().any(|term|n.trim()==*term) || q.trim().is_empty())
+    short && filler.iter().any(|term|n.trim()==*term || n.starts_with(&format!("{term} ")))
 }
 fn format_grammar(style:&str)->(&'static str,&'static str) {
     match style {
