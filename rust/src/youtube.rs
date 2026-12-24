@@ -199,10 +199,12 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
   row.get("title").and_then(Value::as_str).unwrap_or(""),
   row.get("description").and_then(Value::as_str).unwrap_or(""),script_value.as_ref()
  ).unwrap_or_else(||config.boolean("MADE_FOR_KIDS"));
- let category=match script_value.as_ref().and_then(|v|v["category"].as_str()).unwrap_or("education"){
-  "science"=>"28","entertainment"=>"24","people"=>"22","howto"=>"26","news"=>"25","gaming"=>"20",
-  "autos"=>"2","sports"=>"17","travel"=>"19","comedy"=>"23","film"=>"1","music"=>"10","pets"=>"15",_=>"27"
- };
+ let category=script_value.as_ref().and_then(|v|v.get("category_id").and_then(Value::as_str).map(str::to_owned)
+  .or_else(||v.get("category_id").and_then(Value::as_i64).map(|id|id.to_string())))
+  .unwrap_or_else(||match script_value.as_ref().and_then(|v|v["category"].as_str()).unwrap_or("education"){
+   "science"=>"28","entertainment"=>"24","people"=>"22","howto"=>"26","news"=>"25","gaming"=>"20",
+   "autos"=>"2","sports"=>"17","travel"=>"19","comedy"=>"23","film"=>"1","music"=>"10","pets"=>"15",_=>"27"
+  }.to_owned());
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":made_for_kids,"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
