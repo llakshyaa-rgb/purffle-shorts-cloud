@@ -1119,6 +1119,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
             if let Some(key)=key.as_deref(){request.bearer_auth(key)}else{request}
         },"Pollinations image").await?;
         let bytes=response.bytes().await?;
+        anyhow::ensure!(bytes.len()<=30*1024*1024,"Pollinations image exceeded the 30 MB download limit");
         anyhow::ensure!(!bytes.is_empty(),"Pollinations returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
         let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":"pollinations:flux","prompt":prompt,"width":w,"height":h}))).await;
