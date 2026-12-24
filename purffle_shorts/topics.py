@@ -1,10 +1,11 @@
 """Where video ideas come from. Mix sources with TOPIC_SOURCES, optionally weighted:
-TOPIC_SOURCES=niche:4,trending:1,wikipedia:1
+TOPIC_SOURCES=ai
 
-  niche      the AI picks a fresh, specific topic inside one of your NICHES (default)
+  ai         the configured AI creates/selects topics using live trend and YouTube search signals (default)
+  niche      choose a configured niche without AI topic discovery
   trending   today's Google Trends searches for TRENDS_GEO (tragedies and elections are skipped)
   wikipedia  "On this day" historical events
-  reddit     r/todayilearned top posts of the day
+  reddit     optional r/todayilearned source; never used by default
   file       your own list: one topic per line in topics.txt (each used once)
   rss        the newest unused item from your RSS_FEEDS (blogs, news sites, podcasts)
   search     questions people type into YouTube's search box about one of your NICHES
