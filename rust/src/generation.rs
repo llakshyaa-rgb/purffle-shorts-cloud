@@ -5,6 +5,7 @@ use anyhow::{Context, Result};
 use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+static POLLINATIONS_LOCK:tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
 use crate::{cache::ContentCache, config::EngineConfig, image_router, media::{MediaClient,MediaSearch}, providers::{ChatMessage, ProviderClient, resolve_provider}, story::ScriptDocument};
 
@@ -1101,8 +1102,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
     }
 
     async fn generate_pollinations_image(&self,prompt:&str,scene:usize)->Result<VisualAsset>{
-        let key=self.config.string("POLLINATIONS_API_KEY").filter(|v|!v.trim().is_empty())
-            .context("Pollinations anonymous requests are heavily rate-limited; configure POLLINATIONS_API_KEY or choose another image source")?;
+        let key=self.config.string("POLLINATIONS_API_KEY").filter(|v|!v.trim().is_empty());
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
         let scale=(896.0_f64/(width.max(height).max(1) as f64)).min(1.0);
         let w=(((width as f64*scale/64.0).round() as u32)*64).max(512);
@@ -1113,7 +1113,11 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
         if let Some(path)=self.cache.get(&cache_key,"png").await?{
             return Ok(VisualAsset{scene,part:0,model:"pollinations:flux".into(),path:path.display().to_string(),cached:true,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()});
         }
-        let response=self.send_image_with_retry(||self.http.get(url.clone()).bearer_auth(key).timeout(Duration::from_secs(180)),"Pollinations image").await?;
+        let _guard=POLLINATIONS_LOCK.lock().await;
+        let response=self.send_image_with_retry(||{
+            let request=self.http.get(url.clone()).timeout(Duration::from_secs(180));
+            if let Some(key)=key.as_deref(){request.bearer_auth(key)}else{request}
+        },"Pollinations image").await?;
         let bytes=response.bytes().await?;
         anyhow::ensure!(!bytes.is_empty(),"Pollinations returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
