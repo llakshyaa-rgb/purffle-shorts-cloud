@@ -94,8 +94,8 @@ mod tests{
   }
  }
  #[test]fn null_duration_alias_falls_through_to_the_other_name(){
-  assert_eq!(arg_duration(&json!({\"duration_seconds\":null,\"duration\":42})),json!(42));
-  assert_eq!(normalize_make_next(&json!({\"duration\":null,\"duration_seconds\":55}))[ \"duration\" ],json!(55));
+  assert_eq!(arg_duration(&json!({"duration_seconds":null,"duration":42})),json!(42));
+  assert_eq!(normalize_make_next(&json!({"duration":null,"duration_seconds":55}))["duration"],json!(55));
  }
  #[test]fn cli_and_mcp_duration_names_are_both_accepted(){
   assert_eq!(arg_duration(&json!({"duration":45})),json!(45));
