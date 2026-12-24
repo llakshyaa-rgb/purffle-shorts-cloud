@@ -564,7 +564,6 @@ impl GenerationEngine {
                         .map_err(|remote_error|anyhow::anyhow!("local artwork failed ({local_error:#}); remote visual fallback failed ({remote_error:#})"))}
                 }else if local_requested{
                     let remote_result=remote.await;
-                    drop(remote);
                     match remote_result{Ok(asset)=>Ok(asset),Err(remote_error)=>{
                         match self.generate_local_media(&scene.search_query,index+1,avoid_media_ids,&mut used_media_in_job).await{
                             Ok(asset)=>Ok(asset),
@@ -1112,7 +1111,7 @@ impl GenerationEngine {
             else{anyhow::bail!("OpenAI image response contained neither b64_json nor url")};
         anyhow::ensure!(!bytes.is_empty(),"OpenAI returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
-        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height,"reference_image":reference.map(|p|p.display().to_string())}))).await;
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height,"reference_image":reference.map(|p|p.display().to_string())}))?).await;
         Ok(VisualAsset{scene,part:0,model:format!("openai:{model}"),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
@@ -1137,7 +1136,7 @@ impl GenerationEngine {
         anyhow::ensure!(bytes.len()<=30*1024*1024,"Pollinations image exceeded the 30 MB download limit");
         anyhow::ensure!(!bytes.is_empty(),"Pollinations returned an empty image");
         let path=self.cache.put_bytes(&cache_key,"png",&bytes).await?;
-        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":"pollinations:flux","prompt":prompt,"width":w,"height":h}))).await;
+        let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&json!({"scene":scene,"model":"pollinations:flux","prompt":prompt,"width":w,"height":h}))?).await;
         Ok(VisualAsset{scene,part:0,model:"pollinations:flux".into(),path:path.display().to_string(),cached:false,is_image:true,media_key:String::new(),prompt:prompt.to_owned(),credit:String::new()})
     }
 
