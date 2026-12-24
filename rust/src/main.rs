@@ -1,3 +1,5 @@
+#![recursion_limit = "512"]
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use purffle_engine::{config::EngineConfig, history::History, server, VERSION};
