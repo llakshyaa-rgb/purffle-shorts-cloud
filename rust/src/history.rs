@@ -62,6 +62,7 @@ impl History {
   let mut cols=Vec::new();let mut vals=Vec::new();
   for (k,v) in fields {anyhow::ensure!(VIDEO_COLUMNS.contains(&k.as_str()),"unknown video field: {k}");cols.push(k.clone());vals.push(v.clone());}
   if !fields.contains_key("created_at"){cols.push("created_at".into());vals.push(json!(now_iso()));}
+  if !fields.contains_key("status"){cols.push("status".into());vals.push(json!("rendered"));}
   let marks=vec!["?";cols.len()].join(",");
   let sql=format!("INSERT INTO videos({}) VALUES({marks})",cols.join(","));
   let db=self.lock()?;let mut q=db.prepare(&sql)?;
