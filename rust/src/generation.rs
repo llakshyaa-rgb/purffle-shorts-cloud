@@ -1154,7 +1154,7 @@ fn strong_stock_match(item:&crate::media::MediaAsset,query:&str,directed:&str,pr
     async fn generate_cloudflare_model(&self,prompt:&str,scene:usize,model:&str)->Result<VisualAsset>{
         let (account,token)=self.config.cloudflare_credentials()?;
         let (width,height)=crate::config::parse_resolution(self.config.string("RESOLUTION").unwrap_or("1080x1920"));
-        let key=ContentCache::key(&[model.as_bytes(),prompt.trim().as_bytes(),width.to_string().as_bytes(),height.to_string().as_bytes()]);
+        let key=ContentCache::key(&[model.as_bytes(),prompt.as_bytes(),width.to_string().as_bytes(),height.to_string().as_bytes()]);
         if let Some(path)=self.cache.get(&key,"png").await?{
             let manifest=json!({"scene":scene,"model":model,"prompt":prompt,"width":width,"height":height});
             let _=tokio::fs::write(path.with_extension("json"),serde_json::to_vec(&manifest)?).await;
