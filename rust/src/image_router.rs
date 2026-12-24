@@ -48,6 +48,7 @@ mod tests {
     use super::*;
     #[test] fn routes_hero_to_dev() { assert_eq!(choose_model("cinematic hero shot", "auto").model, DEV); }
     #[test] fn routes_diagram_to_schnell() { assert_eq!(choose_model("clean educational diagram", "auto").model, SCHNELL); }
+    #[test] fn routes_symbolic_visual_metaphors_to_schnell() { assert_eq!(choose_model("symbolic visual metaphor: a light in darkness", "auto").model, SCHNELL); }
     #[test] fn routes_normal_scene_to_klein() { assert_eq!(choose_model("a forest village at dawn", "auto").model, KLEIN_4B); }
     #[test] fn respects_explicit_override() { assert_eq!(choose_model("hero shot", SCHNELL).model, SCHNELL); }
 }
