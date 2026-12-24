@@ -156,7 +156,7 @@ pub(crate) fn calibration(rows:&[Value],timezone:&str)->Value{
   if !topic.trim().is_empty(){topics.entry(topic.to_lowercase()).or_default().push(row);}
   if let Some(hour)=local_hour(row,timezone){hours.entry(hour).or_default().push(n(row,"views"));}
  }
- let style_rows=styles.into_iter().map(|(style,items)|{
+ let mut style_rows=styles.into_iter().map(|(style,items)|{
   let mut views=items.iter().map(|r|n(r,"views")).collect::<Vec<_>>();
   let mut engagement=items.iter().filter_map(|r|{
    let v=n(r,"views");if v<=0.0{None}else{Some(100.0*(n(r,"likes")+n(r,"comments"))/v)}
