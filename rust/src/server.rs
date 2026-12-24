@@ -2741,6 +2741,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
  Ok(Json(json!({"job":job_id,"source_video_id":source_id,"target_language":language})))
 }
 
+#[axum::debug_handler]
 async fn synthesize(State(state):State<AppState>,Json(request):Json<SpeechRequest>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let output_dir=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("audio");
  let alternate=state.config.string("TTS_VOICE_B");
