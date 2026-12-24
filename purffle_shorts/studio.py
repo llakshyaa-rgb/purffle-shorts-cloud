@@ -450,7 +450,7 @@ class StudioServer:
                         # selected format and duration (especially longform + 6 minutes).
                         # Auto Creator uses the visibility selected beside its button.
                         # The user's global upload setting remains the master safety switch.
-                        p["upload"] = bool(self.settings.upload)
+                        p["upload"] = bool(p.get("upload")) and bool(self.settings.upload)
                         p["privacy"] = _choice(p.get("privacy"), ("private", "public"), "private")
                         s = replace(s, privacy=p["privacy"])
                         # Auto Creator must try to improve weak drafts, not merely score them.
@@ -1103,7 +1103,7 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                 payload = {key: body[key] for key in allowed if key in body}
                 payload.update({
                     "auto_creator": True,
-                    "upload": bool(app.settings.upload),
+                    "upload": bool(body.get("upload")) and bool(app.settings.upload),
                     "privacy": _choice(body.get("privacy"), ("private", "public"), "private"),
                     "source": None,
                     "topic": None,
