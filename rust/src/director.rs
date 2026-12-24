@@ -255,7 +255,7 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
 mod tests{
     use super::*;
     #[test]fn short_concrete_beats_do_not_become_gradients(){
-        let s=ScriptDocument::from_json(r#"{\"style\":\"facts\",\"scenes\":[{\"narration\":\"The octopus changes color.\",\"search_query\":\"\"}]}"#).unwrap();
+        let s=ScriptDocument::from_json(r#"{"style":"facts","scenes":[{"narration":"The octopus changes color.","search_query":""}]}"#).unwrap();
         assert_ne!(direct(&s)[0][\"visual_mode\"],\"gradient\");
     }
     #[test]fn abstract_beats_use_gradients(){
