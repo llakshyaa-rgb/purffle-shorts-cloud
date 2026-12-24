@@ -19,7 +19,7 @@ fn caption(row:&Value,platform:&str)->String{
  let title_raw=row["title"].as_str().unwrap_or("Purffle video");
  let description_raw=row["description"].as_str().unwrap_or("");
  let title_re=regex::Regex::new(r"(?i)\s*#shorts\b").unwrap();
- let description_re=regex::Regex::new(r"(?i)(^|[^A-Za-z0-9_])#shorts\b[ \t]*").unwrap();
+ let description_re=regex::Regex::new(r"(?i)(^|[^\w])#shorts\b[ \t]*").unwrap();
  let title=title_re.replace_all(title_raw,"").trim().to_owned();
  let description=description_re.replace_all(description_raw,"$1").trim().to_owned();
  let full=if description.is_empty(){title}else{format!("{}\n\n{}",title,description)};
