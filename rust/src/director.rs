@@ -216,8 +216,8 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
         let is_abstract=abstract_beat(&scene.narration,&scene.search_query);
         let mode=if is_abstract&&style!="fantasy"&&style!="gaming"{"gradient"}
             else if style=="fantasy"||style=="gaming"{"footage"}
-            else if has(&text,&diagram_words)&&!["story","reddit","chat"].contains(&style.as_str())&&i%3!=2{"diagram"}
-            else if ["story","reddit","chat"].contains(&style)||(!["facts","explainer","news","quiz","myth"].contains(&style.as_str())&&has(&text,&story_words)){"illustration"}
+            else if has(&text,&diagram_words)&&!["story","reddit","chat"].iter().any(|s|*s==style)&&i%3!=2{"diagram"}
+            else if ["story","reddit","chat"].iter().any(|s|*s==style)||(!["facts","explainer","news","quiz","myth"].iter().any(|s|*s==style)&&has(&text,&story_words)){"illustration"}
             else{"footage"};
         let mut camera=cameras[i%cameras.len()];
         let reveal=["reveal","realize","suddenly","impossible","finally","truth"];
