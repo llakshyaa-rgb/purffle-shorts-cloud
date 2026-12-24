@@ -42,9 +42,20 @@ def synth(req):
         tts=models.get(key)
         if tts is None:
             tts=TTS(model_name=model); models[key]=tts
-        # Python's Coqui adapter deliberately uses the model's default speaker;
-        # unlike Kokoro, it does not pass TTS_VOICE through.
         kwargs={"text":text,"file_path":out}
+        # Honour TTS_VOICE for multi-speaker Coqui models, but never pass a
+        # speaker argument to single-speaker models (which reject that option).
+        speakers=getattr(tts,"speakers",None) or []
+        if voice and speakers:
+            if voice not in speakers:
+                raise RuntimeError("TTS_VOICE is not a speaker in the selected Coqui model; available speakers: "+", ".join(speakers[:30]))
+            kwargs["speaker"]=voice
+        # Multi-lingual Coqui models require an explicit supported language.
+        languages=getattr(tts,"languages",None) or []
+        if languages and lang in languages:
+            kwargs["language"]=lang
+        elif getattr(tts,"is_multi_lingual",False) and languages:
+            raise RuntimeError("language '"+lang+"' is not supported by the selected Coqui model; available languages: "+", ".join(languages[:30]))
         tts.tts_to_file(**kwargs)
     else: raise RuntimeError("unsupported local engine: "+engine)
 for raw in sys.stdin:
