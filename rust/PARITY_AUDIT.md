@@ -588,3 +588,4 @@ These are implementation-level parity improvements. They do not establish that e
 - The Rust make --count command no longer imposes a Rust-only 20-video cap. These are source-level changes; no Cargo build, test suite, or live Android/Termux integration run is claimed.
 
 - Configuration numeric handling now preserves signed parsed values long enough to apply Python-equivalent clamps for Script Doctor target score, review rounds, FPS and caption word count; batch controls are normalized consistently. Regression coverage was added for negative inputs. This remains source-level until the Rust tests are run.
+- Creator-learning evidence now reads legacy Python video folder script.json and metadata.json files before falling back to Rust history metadata, preserving opening, ending, visual-coverage, asset-source and prompt evidence for existing Python-generated videos. A folder-artifact compatibility regression test was added.
