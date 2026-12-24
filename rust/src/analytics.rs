@@ -244,6 +244,9 @@ pub fn report_with_timezone(rows:&[Value],timezone:&str)->Value{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn python_round_uses_ties_to_even(){
+  assert_eq!(python_round(2.5,0),2.0);assert_eq!(python_round(3.5,0),4.0);assert_eq!(python_round(-2.5,0),-2.0);
+ }
  #[test]fn prompt_insights_uses_recent_ten_and_reports_best_worst_and_repeated_topics(){
   let rows=vec![
    json!({"id":1,"title":"v1","topic":"space","style":"hybrid","views":10,"likes":0,"comments":0}),
