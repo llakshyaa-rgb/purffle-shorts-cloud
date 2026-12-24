@@ -53,11 +53,7 @@ purffle-engine run --count 3
 
 ## MCP server (Claude Desktop, Claude Code, Cursor)
 
-Start Studio first, then launch the stdio bridge as a separate MCP process:
-
-```sh
-cargo run --release -- serve --host 127.0.0.1 --port 8766
-```
+Launch the stdio bridge directly. It starts a local Studio service automatically if the configured loopback endpoint is not already healthy; remote Studio endpoints must be running separately.
 
 MCP client configuration (adjust the binary path and set the token in the client environment if Studio uses `STUDIO_TOKEN`):
 
@@ -73,7 +69,7 @@ MCP client configuration (adjust the binary path and set the token in the client
 }
 ```
 
-The MCP bridge exposes `make_short`, `draft_script`, `clip_video`, `plan_ideas`, `list_videos` and `upload_video`. The bridge uses the Studio API and polls long-running generation jobs; keep the Studio process running. Publishing is a separate tool and is never triggered by `make_short`.
+The MCP bridge exposes `make_short`, `draft_script`, `clip_video`, `plan_ideas`, `list_videos` and `upload_video`. The bridge uses the Studio API and polls long-running generation jobs. For a local endpoint, Studio is managed by the MCP process; publishing is a separate tool and is never triggered by `make_short`.
 
 ## Rust CLI
 
