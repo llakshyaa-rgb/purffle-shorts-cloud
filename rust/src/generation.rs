@@ -102,7 +102,7 @@ fn canonical_language_tag(value:&str)->Option<String>{
 fn clean_localized_title(value:&str)->String{
  let plain=strip_metadata_emoji(value);
  plain.split_whitespace().filter(|word|!word.starts_with('#')).collect::<Vec<_>>().join(" ")
-  .trim_matches(|ch:char|matches!(ch,' '|'-'|':'|'\\''|'"'|'“'|'”')).chars().take(90).collect()
+  .trim_matches(|ch:char|matches!(ch,' '|'-'|':'|'"'|'“'|'”')||ch==char::from(39)).chars().take(90).collect()
 }
 fn clean_localized_description(value:&str)->String{
  let plain=strip_metadata_emoji(value);let mut out=String::new();let mut skip_tag=false;
