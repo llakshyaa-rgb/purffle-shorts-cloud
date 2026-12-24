@@ -70,7 +70,7 @@ enum CommandKind {
     /// Draft a script without rendering.
     Draft { #[arg(long)] topic:Option<String>, #[arg(long)] url:Option<String>, #[arg(long)] from_file:Option<String>, #[arg(long,default_value="auto")] style:String, #[arg(long,visible_alias="lang",default_value="en")] language:String, #[arg(long,default_value_t=40)] duration:u32 },
     /// Clip a local or remote source video.
-    Clip { source:String, #[arg(long,default_value_t=3)] count:usize, #[arg(long,default_value="center")] crop:String, #[arg(long)] prompt:Option<String>, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long,default_value_t=20)] min_seconds:u32, #[arg(long,default_value_t=58)] max_seconds:u32, #[arg(long)] upload:bool },
+    Clip { source:String, #[arg(long)] count:Option<usize>, #[arg(long)] crop:Option<String>, #[arg(long)] prompt:Option<String>, #[arg(long)] no_jump_cuts:bool, #[arg(long)] no_zoom:bool, #[arg(long)] min_seconds:Option<u32>, #[arg(long)] max_seconds:Option<u32>, #[arg(long)] upload:bool, #[arg(long)] no_upload:bool },
     /// Plan ideas into the Studio queue.
     Plan { #[arg(long,default_value_t=10)] count:usize, #[arg(long)] niche:Vec<String> },
     /// Upload a rendered video by history ID.
@@ -231,9 +231,16 @@ async fn main() -> Result<()> {
             let value=run_api("draft_script",json!({"topic":topic,"url":url,"from_file":from_file,"style":style,"language":language,"duration":duration})).await?;
             print_json(&value,false)?;
         }
-        CommandKind::Clip { source, count, crop, prompt, no_jump_cuts, no_zoom, min_seconds, max_seconds, upload } => {
-            let value=run_api("clip_video",json!({"source":source,"count":count,"crop":crop,"prompt":prompt,
-                "jump_cuts":if no_jump_cuts{Some(false)}else{None},"zoom":if no_zoom{Some(false)}else{None},"min_seconds":min_seconds,"max_seconds":max_seconds,"upload":upload})).await?;
+        CommandKind::Clip { source, count, crop, prompt, no_jump_cuts, no_zoom, min_seconds, max_seconds, upload, no_upload } => {
+            let info=run_api("info",json!({})).await?;
+            let configured_upload=info.pointer("/settings/UPLOAD").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let upload_requested=if no_upload{false}else if upload{true}else{configured_upload};
+            let configured_count=info.pointer("/settings/CLIP_COUNT").and_then(serde_json::Value::as_u64).unwrap_or(3) as usize;
+            let configured_crop=info.pointer("/settings/CLIP_CROP").and_then(serde_json::Value::as_str).unwrap_or("center").to_owned();
+            let min_seconds=min_seconds.unwrap_or_else(||info.pointer("/settings/CLIP_MIN_SECONDS").and_then(serde_json::Value::as_u64).unwrap_or(20) as u32);
+            let max_seconds=max_seconds.unwrap_or_else(||info.pointer("/settings/CLIP_MAX_SECONDS").and_then(serde_json::Value::as_u64).unwrap_or(58) as u32);
+            let value=run_api("clip_video",json!({"source":source,"count":count.unwrap_or(configured_count),"crop":crop.unwrap_or(configured_crop),"prompt":prompt,
+                "jump_cuts":if no_jump_cuts{Some(false)}else{None},"zoom":if no_zoom{Some(false)}else{None},"min_seconds":min_seconds,"max_seconds":max_seconds,"upload":upload_requested})).await?;
             print_json(&value,false)?;
         }
         CommandKind::Plan { count, niche } => {
