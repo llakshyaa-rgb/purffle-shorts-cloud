@@ -166,9 +166,11 @@ fn decorate_video(mut v:Value)->Value{
   let video_path=o.get("video_path").and_then(Value::as_str).unwrap_or("");
   let name=Path::new(video_path).file_name().and_then(|x|x.to_str()).unwrap_or("video.mp4");
   o.insert("video".into(),json!(name));o.insert("has_cover".into(),json!(false));
-  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("");
-  o.insert("has_srt".into(),json!(!folder.is_empty()&&Path::new(folder).join("captions.srt").is_file()));
-  o.insert("has_clip_ideas".into(),json!(!folder.is_empty()&&Path::new(folder).join("clip_ideas.json").is_file()));
+  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("").to_owned();
+  let has_srt=!folder.is_empty()&&Path::new(&folder).join("captions.srt").is_file();
+  let has_clip_ideas=!folder.is_empty()&&Path::new(&folder).join("clip_ideas.json").is_file();
+  o.insert("has_srt".into(),json!(has_srt));
+  o.insert("has_clip_ideas".into(),json!(has_clip_ideas));
  }
  v
 }
@@ -1647,9 +1649,9 @@ async fn enqueue_make(State(state):State<AppState>,Json(mut body):Json<Value>)->
         let privacy=body.get("privacy").and_then(Value::as_str).filter(|v|["public","unlisted","private"].contains(v)).unwrap_or(config.string("PRIVACY").or_else(||config.string("YT_PRIVACY")).unwrap_or("private"));
         fields.insert("privacy".into(),json!(privacy));
         let publish_to=body.get("publish_to").and_then(Value::as_array).cloned().unwrap_or_else(||config.list("PUBLISH_TO").into_iter().map(Value::String).collect());
-        fields.insert("publish_to".into(),publish_to);
+        fields.insert("publish_to".into(),Value::Array(publish_to));
         let publish_times=body.get("publish_times").and_then(Value::as_array).cloned().unwrap_or_else(||config.list("PUBLISH_TIMES").into_iter().map(Value::String).collect());
-        fields.insert("publish_times".into(),publish_times);
+        fields.insert("publish_times".into(),Value::Array(publish_times));
         let mature=body.get("mature_tone").and_then(Value::as_bool).unwrap_or(false)||config.boolean("MATURE_TONE");
         let offline_demo=body.get("offline_demo").and_then(Value::as_bool).unwrap_or(false)||config.boolean("OFFLINE");
         fields.insert("mature_tone".into(),json!(mature));
@@ -2671,7 +2673,7 @@ async fn translate_video(State(state):State<AppState>,axum::extract::Path(source
     start:0.0,duration:translation_total.max(1.0),position:"center".into(),accent:"#5268D8".into(),animation:"slide_left".into(),
     messages,message_speakers,message_times,emoji_image:None});}
   }
-  let request=RenderRequest{scenes,audio_path:audio.audio_path,output_path:out.clone(),total_duration:Some(translation_total),width:w,height:h,
+  let request=RenderRequest{scenes,audio_path:audio.audio_path.to_string_lossy().to_string(),output_path:out.display().to_string(),total_duration:Some(translation_total),width:w,height:h,
    fps:config.number("FPS").unwrap_or(30.0) as u32,crf:config.number("CRF").unwrap_or(21.0) as u32,subtitles,subtitle_fonts_dir,music_path:music_path.map(|p|p.display().to_string()),
    music_volume:config.number("MUSIC_VOLUME").unwrap_or(0.12) as f32,sfx_path:sfx_path.map(|p|p.display().to_string()),sfx_volume:config.number("SFX_VOLUME").unwrap_or(0.65) as f32,
    overlay_text:None,overlay_start:0.0,overlay_duration:0.0,overlay_position:"center".into(),
