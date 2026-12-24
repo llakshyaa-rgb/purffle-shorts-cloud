@@ -167,6 +167,19 @@ pub async fn status(config:&crate::config::EngineConfig)->AuthStatus{
  }
 }
 fn auth(value:&str)->HeaderValue{HeaderValue::from_str(&format!("Bearer {value}")).unwrap_or(HeaderValue::from_static("Bearer"))}
+fn upload_localizations(script:Option<&Value>,language:&str)->Value{
+ let mut out=serde_json::Map::new();
+ if let Some(items)=script.and_then(|value|value.get("localizations")).and_then(Value::as_array){
+  for item in items{
+   let Some(lang)=item["language"].as_str()else{continue;};
+   let Some(title)=item["title"].as_str().filter(|title|!title.is_empty())else{continue;};
+   if lang==language{continue;}
+   let description=item["description"].as_str().unwrap_or("");
+   out.insert(lang.to_owned(),json!({"title":title.chars().take(100).collect::<String>(),"description":description.chars().take(4900).collect::<String>()}));
+  }
+ }
+ Value::Object(out)
+}
 fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::history::History)->Value{
  let tags=match row.get("tags"){
   Some(Value::Array(values))=>values.clone(),
@@ -191,17 +204,7 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
  let language=row["language"].as_str().unwrap_or("en");
- let localizations=script_value.as_ref().and_then(|script|script.get("localizations").cloned())
-  .and_then(|items|items.as_array().cloned()).map(|items|{
-   let mut out=serde_json::Map::new();
-   for item in items{
-    let Some(lang)=item["language"].as_str()else{continue;};
-    let Some(title)=item["title"].as_str().filter(|title|!title.is_empty())else{continue;};
-    if lang==language{continue;}
-    let description=item["description"].as_str().unwrap_or("");
-    out.insert(lang.to_owned(),json!({"title":title.chars().take(100).collect::<String>(),"description":description.chars().take(4900).collect::<String>()}));
-   }Value::Object(out)
-  }).unwrap_or_else(||json!({}));
+ let localizations=upload_localizations(script_value.as_ref(),language);
  let mut body=json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
   "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
   "tags":tags,"categoryId":category,"defaultLanguage":language,"defaultAudioLanguage":language},"status":status});
