@@ -322,7 +322,7 @@ impl GenerationEngine {
         let mut localize=Vec::<String>::new();
         let source_language=canonical_language_tag(&script.language).unwrap_or_else(||script.language.trim().to_ascii_lowercase());
         for language in self.config.list("LOCALIZE_METADATA"){
-            let Some(code)=canonical_language_tag(language) else{continue;};
+            let Some(code)=canonical_language_tag(&language) else{continue;};
             if code.eq_ignore_ascii_case(&source_language)||localize.iter().any(|v|v.eq_ignore_ascii_case(&code)){continue;}
             localize.push(code);
         }
