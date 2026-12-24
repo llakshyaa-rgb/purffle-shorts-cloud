@@ -205,6 +205,17 @@ fn tool_result_text(name:&str,value:&Value)->String{
    }).collect::<Vec<_>>().join("\n")
   },
   "draft_script"=>serde_json::to_string_pretty(value.get("script").unwrap_or(value)).unwrap_or_else(|_|value.to_string()),
+  "clip_video"=>{
+   let Some(items)=value["clips"].as_array()else{return value.to_string();};
+   if items.is_empty(){return "No clips were made.".into();}
+   items.iter().map(|clip|{
+    if clip["ok"].as_bool().unwrap_or(false){
+     let mut lines=vec![format!("✔ {}",clip["title"].as_str().unwrap_or("Clip")),format!("  id: {}",clip["id"].as_i64().unwrap_or(0)),format!("  status: {}",if clip["upload_blocked"].as_bool().unwrap_or(false){"private"}else{"rendered"}),format!("  file: {}",clip["path"].as_str().unwrap_or(""))];
+     if let Some(score)=clip["score"].as_i64(){let reason=clip["reason"].as_str().unwrap_or("");lines.push(format!("  {} score: {score}/100{}",if reason.is_empty(){"retention"}else{"virality"},if reason.is_empty(){String::new()}else{format!(" ({reason})")}));}
+     lines.join("\n")
+    }else{format!("✘ clip {} failed: {}",clip["index"].as_i64().unwrap_or(0),clip["error"].as_str().unwrap_or("unknown error"))}
+   }).collect::<Vec<_>>().join("\n\n")
+  },
   "plan_ideas"=>{
    let Some(items)=value.get("items").or_else(||value.get("ideas")).and_then(Value::as_array)else{return value.to_string();};
    if items.is_empty(){return "No new ideas.".into();}
