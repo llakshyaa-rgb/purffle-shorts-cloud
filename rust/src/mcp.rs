@@ -290,6 +290,12 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn mcp_duration_overrides_match_python_clamps(){
+  assert_eq!(arg_duration(&json!({"duration_seconds":5})),json!(10));
+  assert_eq!(arg_duration(&json!({"duration_seconds":180})),json!(170));
+  assert_eq!(arg_duration(&json!({"duration_seconds":42})),json!(42));
+  assert_eq!(arg_duration(&json!({})),Value::Null);
+ }
  #[test]fn local_mcp_target_accepts_only_loopback_http_endpoints(){
   assert_eq!(local_server_target("http://127.0.0.1:8766"),Some(("127.0.0.1".into(),8766)));
   assert_eq!(local_server_target("http://localhost:9000/studio"),Some(("127.0.0.1".into(),9000)));
