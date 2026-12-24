@@ -575,7 +575,7 @@ impl GenerationEngine {
                 }else if local_assets&&!character_film{
                     match remote().await{Ok(asset)=>Ok(asset),Err(remote_error)=>local().await
                         .map_err(|local_error|anyhow::anyhow!("remote visual failed ({remote_error:#}); local artwork fallback failed ({local_error:#})"))}
-                }else{remote().await}
+                }else{remote().await};
                 match visual {
                     Ok(asset)=>visuals.push(asset),
                     Err(error)=>warnings.push(format!("Scene {} visual: {error:#}",index+1)),
