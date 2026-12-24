@@ -20,7 +20,6 @@ fn abstract_beat(narration:&str,query:&str)->bool {
     let n=narration.to_lowercase();let q=query.to_lowercase();
     let bridges=["which means","the real question","here is the catch","here's the catch","that is why","that's why","in other words","the answer is","so what does that mean","the takeaway is","what this tells us"];
     if bridges.iter().any(|p|n.contains(p)){return true;}
-    let generic=q.trim().is_empty()||["abstract","transition","background","gradient"].contains(&q.trim());
     let concrete=["octopus","planet","saturn","earth","moon","heart","brain","person","human","animal","scientist","experiment","study","researcher","city","ocean","volcano","door","car","machine","cell","blood","water","fire","ice","camera","phone","satellite","evidence"];
     generic&&n.split_whitespace().count()<=6&&!has(&n,&concrete)
 }
@@ -203,11 +202,9 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
     let cameras=["push_in","pan_left","push_in","pan_right","pull_out","static"];
     let story_words=["door","room","shadow","dark","heard","knock","footsteps","ran","screamed","blood","monster","stranger","alone","silhouette"];
     let diagram_words=["process","flowchart","cause and effect","mechanism","cross-section","cutaway","step by step","orbit around","gravity pulls","energy transfer"];
-    let abstract_words=["which means","the real question","here is the catch","here's the catch","that is why","that's why","in other words","the answer is","so what does that mean"];
     for (i,scene) in script.scenes.iter().enumerate(){
         let n=scene.narration.to_lowercase();let q=scene.search_query.to_lowercase();
         let text=format!("{} {} {}",n,q,scene.visual_prompt.to_lowercase());
-        let generic=q.trim().is_empty()||["abstract","transition","background","gradient"].contains(&q.trim());
         let is_abstract=abstract_beat(&scene.narration,&scene.search_query);
         let mode=if is_abstract&&style!="fantasy"&&style!="gaming"{"gradient"}
             else if style=="fantasy"||style=="gaming"{"footage"}
