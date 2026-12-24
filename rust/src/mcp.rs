@@ -198,7 +198,7 @@ fn tool_result_text(name:&str,value:&Value)->String{
    rows.iter().map(|row|{
     let id=row["id"].as_i64().unwrap_or(0);
     let status=row["status"].as_str().unwrap_or("unknown");
-    let score=row["score"].as_i64().map(|score|format!(" score {score}")).unwrap_or_default();
+    let score=row["score"].as_i64().map(|score|format!(" score {score}")).or_else(||row["score"].as_f64().map(|score|format!(" score {:.0}",score))).unwrap_or_default();
     let title=row["title"].as_str().unwrap_or("Untitled");
     let link=row["youtube_id"].as_str().filter(|id|!id.is_empty()).map(|id|format!(" https://youtube.com/shorts/{id}")).unwrap_or_default();
     format!("#{id} {status}{score}: {title}{link}")
