@@ -1,5 +1,8 @@
 //! Fast, allocation-conscious narration timing and caption layout primitives.
 use serde::{Deserialize, Serialize};
+
+/// Languages whose writing systems do not separate words with spaces.
+pub const NO_SPACE_LANGS: &[&str] = &["zh", "ja", "th", "lo", "km", "my"];
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Word { pub text: String, pub start: f64, pub end: f64, pub speaker: String }
 impl Word {
