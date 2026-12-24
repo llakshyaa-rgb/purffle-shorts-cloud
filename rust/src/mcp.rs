@@ -294,6 +294,7 @@ mod mcp_parity_tests{
   assert_eq!(arg_duration(&json!({"duration_seconds":5})),json!(10));
   assert_eq!(arg_duration(&json!({"duration_seconds":180})),json!(170));
   assert_eq!(arg_duration(&json!({"duration_seconds":42})),json!(42));
+  assert_eq!(arg_duration(&json!({"duration_seconds":0})),Value::Null);
   assert_eq!(arg_duration(&json!({})),Value::Null);
  }
  #[test]fn local_mcp_target_accepts_only_loopback_http_endpoints(){
