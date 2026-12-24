@@ -1879,6 +1879,14 @@ async fn three_d_plan(State(state):State<AppState>,Json(body):Json<Value>)->Resu
  Ok(Json(json!({"plan":plan,"model":provider.model,"provider":provider.name})))
 }
 
+fn clip_batch_limits(requested_count:usize,duration:f64,clip_len:f64,requested_ideas:usize)->(usize,usize){
+ let count=requested_count.clamp(1,10);
+ let actual=count.min((duration/5.0).floor().max(1.0) as usize);
+ let ideas=requested_ideas.clamp(count,10);
+ let possible=(duration/(clip_len*0.65).max(1.0)).floor().max(actual as f64) as usize;
+ (actual,ideas.min(possible.max(actual)))
+}
+
 async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let source=body.get("source").and_then(Value::as_str).unwrap_or("").trim().to_owned();
  if source.is_empty(){return Err((StatusCode::BAD_REQUEST,Json(json!({"error":"source video path or HTTPS URL is required"}))));}
@@ -1930,13 +1938,12 @@ async fn clip_video(State(state):State<AppState>,Json(body):Json<Value>)->Result
   if !source_probe.has_video{jobs.fail(id,"Source file does not contain a video stream".into());return;}
   let duration=source_probe.duration;
   if !duration.is_finite()||duration<5.0{jobs.fail(id,"Source video must be at least five seconds long".into());return;}
-  let actual=count.min((duration/5.0).floor().max(1.0) as usize);
   let min_seconds=body.get("min_seconds").and_then(Value::as_f64).unwrap_or(20.0).clamp(5.0,170.0);
   let max_seconds=body.get("max_seconds").and_then(Value::as_f64).unwrap_or(58.0).clamp(min_seconds,170.0);
-  let clip_len=(duration/actual as f64).clamp(min_seconds,max_seconds).min(duration);
-  let requested_ideas=body.get("idea_count").and_then(Value::as_u64).unwrap_or(10).clamp(count as u64,10) as usize;
-  let possible_ideas=(duration/(clip_len*0.65).max(1.0)).floor().max(actual as f64) as usize;
-  let candidate_count=requested_ideas.min(possible_ideas.max(actual));
+  let planned_count=count.min((duration/5.0).floor().max(1.0) as usize);
+  let clip_len=(duration/planned_count as f64).clamp(min_seconds,max_seconds).min(duration);
+  let requested_ideas=body.get("idea_count").and_then(Value::as_u64).unwrap_or(10) as usize;
+  let (actual,candidate_count)=clip_batch_limits(count,duration,clip_len,requested_ideas);
   jobs.update(id,"running",18,"analyse_scenes","Finding scene-change boundaries");
   let scan=tokio::select!{
    _=token.cancelled()=>{jobs.fail(id,"Cancelled".into());return;},
@@ -3029,4 +3036,17 @@ mod caption_format_tests {
   assert_eq!(text.matches("repeated article paragraph").count(),1);
  }
 
+}
+
+#[cfg(test)]
+mod clip_batch_limit_tests{
+ use super::*;
+ #[test]fn batch_count_never_exceeds_requested_or_video_capacity(){
+  assert_eq!(clip_batch_limits(5,30.0,20.0,10),(5,2));
+  assert_eq!(clip_batch_limits(10,9.0,9.0,10),(1,1));
+ }
+ #[test]fn idea_count_is_at_least_output_count_and_at_most_ten(){
+  assert_eq!(clip_batch_limits(3,120.0,30.0,1),(3,3));
+  assert_eq!(clip_batch_limits(3,120.0,30.0,99),(3,6));
+ }
 }
