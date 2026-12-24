@@ -190,17 +190,23 @@ fn upload_body(row:&Value,config:&crate::config::EngineConfig,history:&crate::hi
  let mut status=json!({"privacyStatus":privacy,"selfDeclaredMadeForKids":made_for_kids,"embeddable":true});
  if config.boolean("SYNTHETIC_MEDIA"){status["containsSyntheticMedia"]=json!(true);}
  if let Some(at)=scheduled.as_deref(){status["publishAt"]=json!(at);}
+ let language=row["language"].as_str().unwrap_or("en");
  let localizations=script_value.as_ref().and_then(|script|script.get("localizations").cloned())
   .and_then(|items|items.as_array().cloned()).map(|items|{
    let mut out=serde_json::Map::new();
-   for item in items{if let (Some(lang),Some(title),Some(description))=(item["language"].as_str(),item["title"].as_str(),item["description"].as_str()){
-    out.insert(lang.to_owned(),json!({"title":title,"description":description}));
-   }}Value::Object(out)
+   for item in items{
+    let Some(lang)=item["language"].as_str()else{continue;};
+    let Some(title)=item["title"].as_str().filter(|title|!title.is_empty())else{continue;};
+    if lang==language{continue;}
+    let description=item["description"].as_str().unwrap_or("");
+    out.insert(lang.to_owned(),json!({"title":title.chars().take(100).collect::<String>(),"description":description.chars().take(4900).collect::<String>()}));
+   }Value::Object(out)
   }).unwrap_or_else(||json!({}));
- json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
+ let mut body=json!({"snippet":{"title":row["title"].as_str().unwrap_or("Purffle video").chars().take(100).collect::<String>(),
   "description":row["description"].as_str().unwrap_or("").chars().take(4900).collect::<String>(),
-  "tags":tags,"categoryId":category,"defaultLanguage":row["language"].as_str().unwrap_or("en"),"defaultAudioLanguage":row["language"].as_str().unwrap_or("en")},
-  "status":status,"localizations":localizations})
+  "tags":tags,"categoryId":category,"defaultLanguage":language,"defaultAudioLanguage":language},"status":status});
+ if localizations.as_object().is_some_and(|items|!items.is_empty()){body["localizations"]=localizations;}
+ body
 }
 pub fn quota_day_start()->String{
  let now=Utc::now().with_timezone(&chrono_tz::America::Los_Angeles);
@@ -224,7 +230,8 @@ pub async fn upload(config:&crate::config::EngineConfig,row:&Value,history:&crat
  let size=fs::metadata(path).await?.len();anyhow::ensure!(size>0,"video file is empty");
  let bearer=access_token(config).await?;let client=Client::builder().timeout(std::time::Duration::from_secs(180)).build()?;
  let body=upload_body(row,config,history);
- let start=client.post(format!("{API}/videos?uploadType=resumable&part=snippet,status,localizations"))
+ let parts=if body.get("localizations").and_then(Value::as_object).is_some_and(|items|!items.is_empty()){"snippet,status,localizations"}else{"snippet,status"};
+ let start=client.post(format!("{API}/videos?uploadType=resumable&part={parts}"))
   .header(AUTHORIZATION,auth(&bearer)).header(CONTENT_TYPE,"application/json; charset=UTF-8")
   .header("X-Upload-Content-Type","video/mp4").header("X-Upload-Content-Length",size.to_string()).json(&body).send().await?;
  let status=start.status();let location=start.headers().get("location").and_then(|v|v.to_str().ok()).map(str::to_owned);
