@@ -603,3 +603,4 @@ These are implementation-level parity improvements. They do not establish that e
 - YPP 365-day and 90-day analytics windows now use the device’s local calendar date, matching Python date.today() rather than UTC near midnight.
 - YouTube upload payloads now honor the saved script category_id and the explicit MADE_FOR_KIDS setting, rather than overriding those Python-configured values with Rust-only inferred defaults.
 - Legacy creative-learning evidence now prefers the exact Python metadata.json visual_sources list and preserves its original order, falling back to Rust visuals[].source only for Rust-native metadata.
+- Mature analytics now excludes records without view counts, matching Python History.results() and preventing unpublished/unsynced records from distorting format, topic and publish-hour calibration. Added a regression fixture for a mature-looking record with no views.
