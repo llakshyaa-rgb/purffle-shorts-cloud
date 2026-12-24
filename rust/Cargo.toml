@@ -11,7 +11,7 @@ name = "purffle-engine"
 path = "src/main.rs"
 
 [features]
-default = ["native-kokoro"]
+default = []
 native-kokoro = ["dep:kokoro-en"]
 
 [dependencies]
