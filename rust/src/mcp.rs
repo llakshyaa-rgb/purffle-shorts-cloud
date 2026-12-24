@@ -204,7 +204,7 @@ fn tool_result_text(name:&str,value:&Value)->String{
     format!("#{id} {status}{score}: {title}{link}")
    }).collect::<Vec<_>>().join("\n")
   },
-  "draft_script"=>serde_json::to_string_pretty(value).unwrap_or_else(|_|value.to_string()),
+  "draft_script"=>serde_json::to_string_pretty(value.get("script").unwrap_or(value)).unwrap_or_else(|_|value.to_string()),
   _=>value.to_string()
  }
 }
