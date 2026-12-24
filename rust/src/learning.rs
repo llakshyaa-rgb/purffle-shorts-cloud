@@ -62,9 +62,9 @@ fn creative(row:&Value,history:&History)->Value{
  let narration=scenes.iter().filter_map(|scene|scene.as_object().map(|_|scene.get("narration").and_then(Value::as_str).unwrap_or("").trim())).collect::<Vec<_>>();
  let hook=narration.first().copied().unwrap_or("");
  let ending=narration.last().copied().unwrap_or("");
- let sources=metadata.get("visual_sources").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
-  .chain(metadata.get("visuals").and_then(Value::as_array).into_iter().flatten().filter_map(|v|v.get("source").and_then(Value::as_str)))
-  .collect::<std::collections::BTreeSet<_>>();
+ let sources=metadata.get("visual_sources").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>())
+  .unwrap_or_else(||metadata.get("visuals").and_then(Value::as_array).into_iter().flatten()
+   .filter_map(|v|v.get("source").and_then(Value::as_str).map(str::to_owned)).collect::<Vec<_>>());
  let queries=scenes.iter().filter_map(|s|s.get("search_query").and_then(Value::as_str)).map(str::trim).filter(|v|!v.is_empty()).take(4).map(|v|v.chars().take(100).collect::<String>()).collect::<Vec<_>>();
  let prompts=scenes.iter().filter_map(|s|s.get("image_prompt").and_then(Value::as_str)).map(str::trim).filter(|v|!v.is_empty()).take(2).map(|v|v.chars().take(130).collect::<String>()).collect::<Vec<_>>();
  json!({"hook":hook.chars().take(220).collect::<String>(),"ending":ending.chars().take(220).collect::<String>(),
