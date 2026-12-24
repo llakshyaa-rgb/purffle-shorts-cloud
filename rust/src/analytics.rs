@@ -28,6 +28,13 @@ fn gaussian(seed:&mut u64)->f64{
  let u1=uniform(seed).max(f64::MIN_POSITIVE);let u2=uniform(seed);
  (-2.0*u1.ln()).sqrt()*(std::f64::consts::TAU*u2).cos()
 }
+/// Match Python analytics.choose_style: sample standard deviation with a 0.35 floor.
+fn prior_standard_deviation(values:&[f64])->f64{
+ if values.is_empty(){return 0.35;}
+ let mean=values.iter().sum::<f64>()/values.len() as f64;
+ let denominator=values.len().saturating_sub(1).max(1) as f64;
+ (values.iter().map(|value|(value-mean).powi(2)).sum::<f64>()/denominator).sqrt().max(0.35)
+}
 /// Thompson-sample the next creative style from mature channel results.
 pub fn choose_style_with_seed(history:&History,candidates:&[String],seed:u64)->Option<String>{
  if candidates.is_empty(){return None;}
@@ -35,8 +42,7 @@ pub fn choose_style_with_seed(history:&History,candidates:&[String],seed:u64)->O
  if rows.len()<MIN_STYLE_RESULTS{return None;}
  let values=rows.iter().map(score).collect::<Vec<_>>();
  let mean0=values.iter().sum::<f64>()/values.len() as f64;
- let variance=values.iter().map(|value|(value-mean0).powi(2)).sum::<f64>()/(values.len().saturating_sub(1).max(1) as f64);
- let sd0=variance.sqrt().max(0.35);let mut random=seed;
+ let sd0=prior_standard_deviation(&values);let mut random=seed;
  let mut best:Option<String>=None;let mut best_draw=f64::NEG_INFINITY;
  for style in candidates{
   let samples=rows.iter().filter(|row|row.get("style").and_then(Value::as_str)==Some(style.as_str())).map(score).collect::<Vec<_>>();
@@ -278,6 +284,10 @@ mod tests{
 #[cfg(test)]
 mod style_sampling_tests{
  use super::*;
+ #[test]fn prior_deviation_matches_python_sample_stddev_and_floor(){
+  assert!((prior_standard_deviation(&[0.0,1.0])-0.5_f64.sqrt()).abs()<1e-12);
+  assert_eq!(prior_standard_deviation(&[1.0,1.1]),0.35);
+ }
  use serde_json::Map;
  #[test]fn style_sampling_waits_for_eight_mature_original_results(){
   let path=std::env::temp_dir().join(format!("purffle-style-sampling-{}.db",std::process::id()));
