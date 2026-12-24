@@ -276,10 +276,16 @@ async fn upload_captions(client:&Client,bearer:&str,path:&Path,language:&str,vid
 }
 pub async fn sync_stats(config:&crate::config::EngineConfig,history:&crate::history::History)->Result<usize>{
  let ids=history.live_video_ids(5000)?;if ids.is_empty(){return Ok(0);}
- let bearer=access_token(config).await?;let client=Client::new();let mut updated=0;
+ // Match Python: a configured public-data API key avoids requiring OAuth for video statistics.
+ let api_key=config.string("YOUTUBE_API_KEY").filter(|value|!value.trim().is_empty()).map(str::to_owned);
+ let bearer=if api_key.is_none(){Some(access_token(config).await?)}else{None};
+ let client=Client::new();let mut updated=0;
  for batch in ids.chunks(50){
-  let response=client.get(format!("{API}/videos")).header(AUTHORIZATION,auth(&bearer))
-   .query(&[("part","statistics"),("id",&batch.join(",")),("maxResults","50")]).send().await?.error_for_status()?;
+  let mut request=client.get(format!("{API}/videos"))
+   .query(&[("part","statistics"),("id",&batch.join(",")),("maxResults","50")]);
+  if let Some(key)=api_key.as_deref(){request=request.query(&[("key",key)]);}
+  else if let Some(token)=bearer.as_ref(){request=request.header(AUTHORIZATION,auth(token));}
+  let response=request.send().await?.error_for_status()?;
   let body:Value=response.json().await?;
   for item in body["items"].as_array().into_iter().flatten(){
    let id=item["id"].as_str().unwrap_or("");
