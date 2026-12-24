@@ -11,7 +11,7 @@ use crate::{config::EngineConfig,providers::{self,ProviderClient,ChatMessage}};
 #[derive(Clone,Debug)]
 struct Segment{start:f64,end:f64,text:String}
 fn timestamp(s:&str)->Option<f64>{
- let value=s.trim().replace(',','.');
+ let value=s.trim().replace(',', ".");
  let mut p=value.split(':');
  let h=p.next()?.parse::<f64>().ok()?;let m=p.next()?.parse::<f64>().ok()?;let sec=p.next()?.parse::<f64>().ok()?;
  Some(h*3600.0+m*60.0+sec)
