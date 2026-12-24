@@ -249,7 +249,7 @@ pub fn direct(script:&ScriptDocument)->Vec<Value>{
         let reason=format!("Use {mode} to make the narrated beat immediately legible; {} keeps the shot alive without distracting from the words.",camera.replace('_'," "));
         plan.push(json!({"scene":i+1,"purpose":purpose,"visual_mode":mode,"visual_prompt":prompt.chars().take(1800).collect::<String>(),
             "camera":camera,"transition":transition,"sound":sound,"reason":reason,"character":character(&text,&style),
-            "framing":framing,"angle":angle,"lens":lens,"lighting":if ["story","fantasy","reddit","chat"].contains(&style){"hard directional cinematic light with motivated practical sources"}else{"clear documentary lighting with readable subject separation"},
+            "framing":framing,"angle":angle,"lens":lens,"lighting":if ["story","fantasy","reddit","chat"].contains(&style.as_str()){"hard directional cinematic light with motivated practical sources"}else{"clear documentary lighting with readable subject separation"},
             "emotion":if has(&text,&["fear","danger","mystery","threat","reveal"]){"tension and anticipation"}else{"curiosity and discovery"},
             "continuity_anchor":query.chars().take(180).collect::<String>(),"visual_treatment":treatment,"format_grammar":grammar}));
     }
