@@ -90,57 +90,112 @@ def _rate_multiplier(rate: str) -> float:
 
 # ------------------------------------------------------------------------------------------ engines
 def _edge(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], str]:
+    """Synthesize in short recoverable pieces while keeping one narrator and native word timings."""
     try:
         import edge_tts
     except ImportError as e:
         raise PermanentError("edge-tts is not installed:  pip install edge-tts") from e
     voice = _pick_voice(settings, EDGE_VOICES.get(settings.language, EDGE_VOICES["en"]))
     path = out / "voice.mp3"
-    partial = out / "voice.part.mp3"
+    chunks_dir = out / "edge_chunks"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
 
-    def _do():
-        import asyncio
-        words: list[Word] = []
-        # Edge's websocket can stall briefly on mobile networks. Give it a little
-        # more room than the old 35s hard cutoff, while still bounding each attempt.
-        comm = edge_tts.Communicate(text, voice, rate=settings.tts_rate, boundary="WordBoundary",
-                                    receive_timeout=25)
+    # Prefer sentence boundaries; split exceptionally long sentences at word boundaries.
+    import re
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\\s+", text.strip()) if x.strip()]
+    chunks = []
+    current = ""
+    for sentence in sentences or [text.strip()]:
+        pieces = []
+        if len(sentence) <= 850:
+            pieces = [sentence]
+        else:
+            piece = ""
+            for word in sentence.split():
+                candidate = (piece + " " + word).strip()
+                if piece and len(candidate) > 800:
+                    pieces.append(piece)
+                    piece = word
+                else:
+                    piece = candidate
+            if piece:
+                pieces.append(piece)
+        for piece in pieces:
+            candidate = (current + " " + piece).strip()
+            if current and len(candidate) > 850:
+                chunks.append(current)
+                current = piece
+            else:
+                current = candidate
+    if current:
+        chunks.append(current)
+    if not chunks:
+        raise RuntimeError("Edge TTS received empty narration")
 
-        async def stream():
-            with open(partial, "wb") as f:
-                async for chunk in comm.stream():
-                    from .utils import CANCEL
-                    if CANCEL.is_set():
-                        raise Cancelled("edge-tts")
-                    if chunk["type"] == "audio":
-                        f.write(chunk["data"])
-                    elif chunk["type"] == "WordBoundary":
-                        start = chunk["offset"] / 1e7
-                        words.append(Word(chunk["text"], start, start + chunk["duration"] / 1e7))
-
+    all_words = []
+    chunk_paths = []
+    elapsed = 0.0
+    for index, chunk_text in enumerate(chunks, 1):
         from .utils import CANCEL
-        try:
-            if CANCEL.is_set():
-                raise Cancelled("edge-tts")
-            # receive_timeout handles stalled reads; wait_for also bounds the whole request.
-            asyncio.run(asyncio.wait_for(stream(), timeout=55))
-            if CANCEL.is_set():
-                raise Cancelled("edge-tts")
-            if not partial.exists() or partial.stat().st_size == 0:
-                raise RuntimeError("edge-tts returned no audio")
-            os.replace(partial, path)
-            return words
-        except BaseException:
-            partial.unlink(missing_ok=True)
-            raise
+        if CANCEL.is_set():
+            raise Cancelled("edge-tts")
+        chunk_path = chunks_dir / ("part-%04d.mp3" % index)
+        partial = chunks_dir / ("part-%04d.part.mp3" % index)
 
-    try:
-        # Retry the same voice once before the pipeline switches to its alternate.
-        # This recovers transient websocket/network stalls without changing the voice.
-        words = with_retries(_do, attempts=2, base_delay=2.0, label=f"edge-tts {voice}")
-    except TimeoutError as exc:
-        raise RuntimeError("Edge TTS timed out after 55 seconds on both attempts while waiting for audio.") from exc
-    return path, words, voice
+        def _do():
+            import asyncio
+            words = []
+            comm = edge_tts.Communicate(chunk_text, voice, rate=settings.tts_rate,
+                                        boundary="WordBoundary", receive_timeout=25)
+
+            async def stream():
+                with open(partial, "wb") as f:
+                    async for item in comm.stream():
+                        if CANCEL.is_set():
+                            raise Cancelled("edge-tts")
+                        if item["type"] == "audio":
+                            f.write(item["data"])
+                        elif item["type"] == "WordBoundary":
+                            begin = item["offset"] / 1e7
+                            words.append(Word(item["text"], begin, begin + item["duration"] / 1e7))
+
+            try:
+                asyncio.run(asyncio.wait_for(stream(), timeout=55))
+                if CANCEL.is_set():
+                    raise Cancelled("edge-tts")
+                if not partial.exists() or partial.stat().st_size == 0:
+                    raise RuntimeError("Edge TTS returned no audio for this chunk")
+                os.replace(partial, chunk_path)
+                return words
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
+
+        try:
+            words = with_retries(_do, attempts=2, base_delay=1.5,
+                                 label="Edge TTS chunk %d/%d" % (index, len(chunks)))
+        except TimeoutError as exc:
+            raise RuntimeError("Edge TTS chunk %d/%d timed out after two attempts" %
+                               (index, len(chunks))) from exc
+        duration = ffmpeg.duration(chunk_path)
+        if duration <= 0:
+            raise RuntimeError("Edge TTS produced unreadable audio for chunk %d" % index)
+        all_words.extend(Word(w.text, w.start + elapsed, w.end + elapsed) for w in words)
+        elapsed += duration
+        chunk_paths.append(chunk_path)
+        log.info("Voice: Edge chunk %d/%d complete (%.1fs)", index, len(chunks), duration)
+
+    if len(chunk_paths) == 1:
+        shutil.copy2(chunk_paths[0], path)
+    else:
+        listing = chunks_dir / "concat.txt"
+        listing.write_text("".join("file '%s'\\n" % str(p.resolve()).replace("'", "'\\''")
+                                   for p in chunk_paths), encoding="utf-8")
+        ffmpeg.run(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(path)],
+                   label="join Edge TTS narration chunks", timeout=180)
+    if not path.exists() or path.stat().st_size == 0:
+        raise RuntimeError("Edge TTS chunk assembly produced no audio")
+    return path, all_words, voice
 
 
 def _openai(text: str, out: Path, settings: Settings) -> tuple[Path, list[Word], str]:
