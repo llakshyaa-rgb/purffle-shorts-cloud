@@ -1271,19 +1271,46 @@ async function openJobHistory() {
     const jobs = await get("/api/jobs/history");
     const list = $("#job-history-list", panel);
     if (!list) return;
-    list.innerHTML = jobs.length ? jobs.map(j => {
-      const r = j.result || {};
-      return `<details class="history-job">
-        <summary><span class="status-pill ${esc(j.status)}">${esc(j.status)}</span><b>#${String(j.id).padStart(3,"0")} · ${esc(r.title || j.label || j.kind)}</b><small>${esc(j.kind)} · ${j.created ? esc(new Date(j.created*1000).toLocaleString()) : "time unavailable"}</small></summary>
-        ${r.error ? `<p class="err">${esc(r.error)}</p>` : ""}
-        <pre class="log history-log">${esc((j.log || []).join("\n")) || "No log was saved for this run."}</pre>
-      </details>`;
-    }).join("") : empty("NO HISTORY", "No saved jobs yet", "Future runs will appear here.");
+    list.innerHTML = renderJobHistory(jobs);
   } catch (error) {
     const list = $("#job-history-list", panel);
     if (list) list.innerHTML = `<div class="empty">${esc(error.message || "Could not load job history.")}</div>`;
   }
 }
+
+function renderJobHistory(jobs) {
+  return jobs.length ? jobs.map(j => {
+    const r = j.result || {};
+    const active = j.status === "queued" || j.status === "running";
+    return `<div class="history-job-row">
+      <details class="history-job">
+        <summary><span class="status-pill ${esc(j.status)}">${esc(j.status)}</span><b>#${String(j.id).padStart(3,"0")} · ${esc(r.title || j.label || j.kind)}</b><small>${esc(j.kind)} · ${j.created ? esc(new Date(j.created*1000).toLocaleString()) : "time unavailable"}</small></summary>
+        ${r.error ? `<p class="err">${esc(r.error)}</p>` : ""}
+        <pre class="log history-log">${esc((j.log || []).join("\n")) || "No log was saved for this run."}</pre>
+      </details>
+      <button class="btn ghost history-delete" type="button" data-delete-job="${j.id}" ${active ? "disabled title=\"Active runs cannot be deleted\"" : ""}>Remove</button>
+    </div>`;
+  }).join("") : empty("NO HISTORY", "No saved jobs yet", "Future runs will appear here.");
+}
+
+document.addEventListener("click", async e => {
+  const button = e.target.closest("[data-delete-job]");
+  if (!button || button.disabled) return;
+  const id = Number(button.dataset.deleteJob);
+  if (!Number.isInteger(id) || id <= 0) return;
+  if (!window.confirm(`Remove run #${String(id).padStart(3,"0")} from history? This does not delete its video from the Library.`)) return;
+  button.disabled = true;
+  try {
+    await post(`/api/jobs/${id}/delete`, {});
+    const list = $("#job-history-list");
+    if (list) list.innerHTML = renderJobHistory(await get("/api/jobs/history"));
+    toast(`Run #${String(id).padStart(3,"0")} removed from history.`, "ok");
+    tick();
+  } catch (error) {
+    button.disabled = false;
+    toast(esc(error.message || "Could not remove this run."), "bad");
+  }
+});
 
 // ------------------------------------------------------------------ QUEUE
 const openLogs = new Set();
