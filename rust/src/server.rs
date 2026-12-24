@@ -165,16 +165,16 @@ fn decorate_video(mut v:Value)->Value{
  if let Some(o)=v.as_object_mut(){
   if let Some(created)=o.get("created_at").cloned(){o.insert("created".into(),created);}
   let video_path=o.get("video_path").and_then(Value::as_str).unwrap_or("");
-  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("");
+  let folder=o.get("folder").and_then(Value::as_str).unwrap_or("").to_owned();
   let video_file=if !video_path.is_empty()&&Path::new(video_path).is_file(){
    Path::new(video_path).file_name().and_then(|x|x.to_str()).map(str::to_owned)
   }else{None};
-  let has_cover=(!folder.is_empty()&&Path::new(folder).join("cover.jpg").is_file())
+  let has_cover=(!folder.is_empty()&&Path::new(&folder).join("cover.jpg").is_file())
    ||o.get("cover_path").and_then(Value::as_str).is_some_and(|p|Path::new(p).is_file());
+  let has_srt=!folder.is_empty()&&Path::new(&folder).join("captions.srt").is_file();
+  let has_clip_ideas=!folder.is_empty()&&Path::new(&folder).join("clip_ideas.json").is_file();
   o.insert("video".into(),video_file.map(Value::String).unwrap_or(Value::Null));
   o.insert("has_cover".into(),json!(has_cover));
-  let has_srt=!folder.is_empty()&&Path::new(folder).join("captions.srt").is_file();
-  let has_clip_ideas=!folder.is_empty()&&Path::new(folder).join("clip_ideas.json").is_file();
   o.insert("has_srt".into(),json!(has_srt));
   o.insert("has_clip_ideas".into(),json!(has_clip_ideas));
  }
