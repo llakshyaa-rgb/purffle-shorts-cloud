@@ -330,6 +330,11 @@ async fn call_tool(client:&Client,base:&str,token:&str,name:&str,args:Value)->Re
 #[cfg(test)]
 mod mcp_parity_tests{
  use super::*;
+ #[test]fn mcp_plan_ideas_formats_saved_items_like_python(){
+  let result=json!({"items":[{"id":12,"style":"facts","subject":"Why octopuses change colour","notes":"A surprising camouflage angle"}]});
+  assert_eq!(tool_result_text("plan_ideas",&result),"#12 [facts] Why octopuses change colour — A surprising camouflage angle");
+  assert_eq!(tool_result_text("plan_ideas",&json!({"items":[]})),"No new ideas.");
+ }
  #[test]fn mcp_upload_results_include_destination_statuses(){
   let result=json!({"video_id":9,"youtube_id":"yt123","crosspost":{"instagram":{"status":"posted","url":"https://example.test/post"}}});
   let text=tool_result_text("upload_video",&result);
