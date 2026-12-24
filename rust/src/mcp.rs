@@ -35,7 +35,7 @@ const TOOLS:&str=r#"[
  {"name":"delete_idea","description":"Remove an idea from the Studio queue.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}},
  {"name":"clear_ideas","description":"Clear pending ideas from the Studio queue.","inputSchema":{"type":"object","properties":{}}},
  {"name":"save_learning_notes","description":"Save creator-learning notes used by future script generation.","inputSchema":{"type":"object","properties":{"notes":{"type":"string"}},"required":["notes"]}},
- {"name":"growth_report","description":"Read the latest channel growth and analytics report.","inputSchema":{"type":"object","properties":{}}},
+ {"name":"growth_report","description":"Get the cached channel/YPP planning metrics snapshot. Use growth refresh to fetch fresh estimates; YouTube Studio Earn remains authoritative.","inputSchema":{"type":"object","properties":{}}},
  {"name":"doctor","description":"Run Studio diagnostics and configuration checks.","inputSchema":{"type":"object","properties":{}}},
  {"name":"effects","description":"List available render effect presets.","inputSchema":{"type":"object","properties":{}}},
  {"name":"search_media","description":"Search configured stock visual providers for scene media.","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"kind":{"type":"string","enum":["video","photo","image","any"]},"orientation":{"type":"string","enum":["portrait","landscape","square"]},"sources":{"type":"array","items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":30}},"required":["query"]}},
