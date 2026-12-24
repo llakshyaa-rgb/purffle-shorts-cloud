@@ -622,3 +622,10 @@ These are implementation-level parity improvements. They do not establish that e
 - Cloudflare image cache keys now use the exact prompt bytes (not a trimmed prompt), so only exact prompt/model/size matches are reused as in Python.
 - Pollinations image generation again supports anonymous requests when no API key is configured, matching Python’s optional bearer-token behavior; a process-wide async mutex serializes requests to avoid parallel rate-limit collisions.
 - YouTube question-topic discovery now uses Python’s six QUESTION_STARTS and four shuffled/rotated seeds per niche word, with the same generic-term exclusions; this removes extra Rust-only autocomplete queries that could skew topic ranking.
+
+## Final focused parity fixes — 2026-12-24
+
+- **Creative direction:** deterministic scene planning now calls the same concrete-subject-aware abstract-beat classifier as the Python director. Short narration about a real subject (for example, an octopus changing colour) no longer becomes a decorative gradient solely because the search query is empty; connective narration and genuinely abstract beats still can. Added a regression fixture.
+- **MCP defaults:** duration alias resolution now ignores explicit JSON null values before falling back from `duration_seconds` to `duration`; `make_next` also copies the seconds alias when the primary duration key is present but null. Added regression coverage.
+- **CLI/config defaults:** `make` and `clip` no longer send positive booleans merely because their negative switches were not supplied. Music, SFX, jump cuts, zoom, Ken Burns, progress bar, hook overlay and clip effects now inherit the configured Studio defaults unless the user explicitly disables them.
+- These are source changes committed directly to `rust-rewrite`. The Rust toolchain is unavailable in this editing environment, so Cargo formatting, compilation and tests have not been run; they are not marked as verified.
