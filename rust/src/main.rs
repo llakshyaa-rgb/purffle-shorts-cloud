@@ -344,7 +344,7 @@ async fn main() -> Result<()> {
             }
             let calibration=&refreshed["report"]["calibration"];
             let correlation=calibration["score_vs_views"].as_f64().map(|v|format!("ρ = {v:.2}, ")).unwrap_or_default();
-            println!("\\nRetention score vs views: {}{} ({} scored video(s) public for 2+ days)",correlation,calibration["verdict"].as_str().unwrap_or("not enough mature data"),calibration["scored"].as_u64().unwrap_or(0));
+            println!("\nRetention score vs views: {}{} ({} scored video(s) public for 2+ days)",correlation,calibration["verdict"].as_str().unwrap_or("not enough mature data"),calibration["scored"].as_u64().unwrap_or(0));
             if let Some(styles)=calibration["styles"].as_array(){if !styles.is_empty(){let summary=styles.iter().take(6).map(|item|format!("{} {} ({})",item["style"].as_str().unwrap_or("other"),comma_number(item["median_views"].as_u64().unwrap_or(0) as i64),item["videos"].as_u64().unwrap_or(0))).collect::<Vec<_>>().join(", ");println!("Median views by format: {summary}");}}
             if let Some(hours)=calibration["hours"].as_array(){if !hours.is_empty(){let summary=hours.iter().take(5).map(|item|format!("{:02}:00 {}",item["hour"].as_u64().unwrap_or(0),comma_number(item["median_views"].as_u64().unwrap_or(0) as i64))).collect::<Vec<_>>().join(", ");println!("Best publish hours (local): {summary}");}}
         }
