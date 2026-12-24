@@ -284,6 +284,14 @@ async fn serve_video_file(State(state):State<AppState>,axum::extract::Path((id,n
  if file.parent()!=Some(root.as_path())||!file.is_file(){return Err(StatusCode::NOT_FOUND);}
  stream_local_file(file,request).await
 }
+async fn serve_output_asset(State(state):State<AppState>,axum::extract::Path(name):axum::extract::Path<String>,request:Request<Body>)->Result<Response,StatusCode>{
+ if name.is_empty()||name.contains('/')||name.contains('\\\\')||name=="."||name==".."{return Err(StatusCode::NOT_FOUND);}
+ let root=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos")).join("assets");
+ let canonical_root=tokio::fs::canonicalize(&root).await.map_err(|_|StatusCode::NOT_FOUND)?;
+ let file=tokio::fs::canonicalize(canonical_root.join(&name)).await.map_err(|_|StatusCode::NOT_FOUND)?;
+ if file.parent()!=Some(canonical_root.as_path())||!file.is_file(){return Err(StatusCode::NOT_FOUND);}
+ stream_local_file(file,request).await
+}
 async fn delete_video(State(state):State<AppState>,axum::extract::Path(id):axum::extract::Path<i64>)->Result<Json<Value>,(StatusCode,Json<Value>)>{
  let row=match state.history.get_video(id){Ok(Some(v))=>v,Ok(None)=>return Err((StatusCode::NOT_FOUND,Json(json!({"error":"video not found"})))),Err(e)=>return Err((StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":e.to_string()}))))};
  let root=Path::new(state.config.string("OUTPUT_DIR").unwrap_or("output_videos"));
@@ -2985,6 +2993,7 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .route("/api/videos/page",get(list_videos_page))
         .route("/api/videos/{id}",get(get_video).delete(delete_video))
         .route("/files/{id}/{name}",get(serve_video_file))
+        .route("/files/assets/{name}",get(serve_output_asset))
         .route("/api/videos/{id}/translate",post(translate_video))
         .route("/api/videos/{id}/delete",post(delete_video))
         .route("/api/videos/{id}/approval",post(set_approval))
@@ -3008,7 +3017,6 @@ pub async fn serve(host:&str,port:u16,config:EngineConfig)->anyhow::Result<()>{
         .nest_service("/assets", ServeDir::new(asset_dir))
         .nest_service("/character-assets", ServeDir::new(character_asset_dir.clone()))
         .nest_service("/library-assets", ServeDir::new(character_asset_dir))
-        .nest_service("/files", ServeDir::new(output_dir))
         .route_layer(middleware::from_fn(require_studio_token))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
@@ -3149,7 +3157,8 @@ mod studio_surface_regression_tests{
    "/api/videos/{id}/delete","/api/upload/{id}","/api/ideas/{id}/delete"]{
    assert!(include_str!("server.rs").contains(&format!(".route(\"{path}\"")),"Missing dynamic Studio route {path}");
   }
-  assert!(include_str!("server.rs").contains(".nest_service(\"/files\""));
+  assert!(include_str!("server.rs").contains(".route(\"/files/{id}/{name}\""));
+  assert!(include_str!("server.rs").contains(".route(\"/files/assets/{name}\""));
   assert!(include_str!("server.rs").contains(".nest_service(\"/static\""));
  }
  #[test]fn studio_shell_keeps_mobile_viewport_and_responsive_layout(){
