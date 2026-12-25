@@ -145,6 +145,13 @@ def test_auto_style_requires_connected_story_fact_hybrid():
     assert "visuals aligned with the spoken line" in user
 
 
+def test_shorts_prompt_builds_a_two_beat_first_five_seconds():
+    _, user = build_prompt("Kolmanskop", "auto", Settings(target_seconds=40), [])
+    assert "FIRST-FIVE-SECONDS RETENTION" in user
+    assert "seconds 3–5" in user
+    assert "second, NEW concrete beat" in user
+
+
 def test_script_prompt_sets_strong_runtime_length_target():
     settings = Settings.from_env()
     settings.target_seconds = 25
