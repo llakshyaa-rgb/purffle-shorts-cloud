@@ -484,7 +484,7 @@ class StudioServer:
                         )
                         # Studio.draft loads saved channel notes and current local creative
                         # evidence once. Do not copy the same report into creative_brief too.
-                        job.label = "Auto Creator · " + str(learning.get("tracked_videos", 0)) + " videos analysed"
+                        job.label = "Auto Creator · Creating video"
                         self._persist_jobs()
                         self.changed()
                     studio = Studio(s, progress=self._progress(job))
