@@ -1767,8 +1767,8 @@ async function viewLearning() {
   drawLearning(data);
 }
 function learningReport(notes) {
-  return String(notes || "").split(/\\n\\s*\\n/).map(part => part.trim()).filter(Boolean).map(part => {
-    const match = part.match(/^([^:\\n]{2,64}):\\s*([\\s\\S]*)$/);
+  return String(notes || "").split(/\n\s*\n/).map(part => part.trim()).filter(Boolean).map(part => {
+    const match = part.match(/^([^:\n]{2,64}):\s*([\s\S]*)$/);
     if (match) return `<section class="learning-note"><h3>${esc(match[1])}</h3><p>${esc(match[2])}</p></section>`;
     return `<p>${esc(part)}</p>`;
   }).join("");
