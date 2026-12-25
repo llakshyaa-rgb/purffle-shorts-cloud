@@ -1135,7 +1135,7 @@ def _handler(app: StudioServer, bound_host: str, password: str | None = None):
                     "source": None,
                     "topic": None,
                 })
-                return self._json({"job": app.submit("make", payload, "Auto Creator · choose topic from learning").id})
+                return self._json({"job": app.submit("make", payload, "Auto Creator · Creating video").id})
             if path == "/api/ideas":
                 subject = str(body.get("subject") or "").strip()
                 if not subject:
