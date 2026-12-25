@@ -1738,11 +1738,7 @@ function drawGrowth(data) {
     </section>
     <section class="card">
       ${sh("03", "Purffle's publishing strategy")}
-      <div class="grid2">
-        <div class="metric-row"><b>Shorts</b><span>1–2 strong uploads/day</span><small>Discovery, testing hooks and finding topics that earn subscribers.</small></div>
-        <div class="metric-row"><b>Long-form</b><span>1 original video/week</span><small>Start with 6–10 minutes; expand proven ideas into complete stories, not stretched Shorts.</small></div>
-      </div>
-      <p class="hint">Do not scale upload volume just to hit a number. Review retention, returning viewers, subscribers gained and watch time weekly.</p>
+      <p class="muted">Use Shorts to test subjects and openings, then look for patterns across several uploads rather than reacting to one result. When a topic earns noticeably stronger attention or brings in subscribers, it may be worth developing into a complete long-form story. Keep the pace sustainable; the channel's own results should guide upload volume.</p>
     </section>
     <section class="card">
       ${sh("04", "Next steps")}
@@ -1770,6 +1766,13 @@ async function viewLearning() {
   if (S.view !== "learning") return;
   drawLearning(data);
 }
+function learningReport(notes) {
+  return String(notes || "").split(/\\n\\s*\\n/).map(part => part.trim()).filter(Boolean).map(part => {
+    const match = part.match(/^([^:\\n]{2,64}):\\s*([\\s\\S]*)$/);
+    if (match) return `<section class="learning-note"><h3>${esc(match[1])}</h3><p>${esc(match[2])}</p></section>`;
+    return `<p>${esc(part)}</p>`;
+  }).join("");
+}
 function drawLearning(data) {
   const root = $("#learning-body");
   if (!root) return;
@@ -1789,7 +1792,7 @@ function drawLearning(data) {
     <section class="card">
       ${sh("02", "Purffle's performance notes")}
       <p class="hint">Generated from recorded channel data. The notes are saved locally in Purffle's history database and included in Auto Creator's next-video brief.</p>
-      <pre class="learning-notes">${esc(data.notes || "No performance notes saved yet. Refresh performance to create the first report.")}</pre>
+      <div class="learning-notes">${learningReport(data.notes || "No performance notes saved yet. Refresh performance to create the first report.")}</div>
     </section>
     <section class="card">
       ${sh("03", "Your instructions for future videos")}
