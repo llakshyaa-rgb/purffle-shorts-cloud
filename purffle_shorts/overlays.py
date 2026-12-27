@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
 from . import ffmpeg
 from .config import Settings
 from .timing import NO_SPACE_LANGS, Chunk
-from .utils import download, emphasis_key, http
+from .utils import download, emphasis_key, http, truncate_words
 
 log = logging.getLogger("purffle")
 
@@ -544,7 +544,7 @@ def write_ass(settings: Settings, style: CapStyle, family: str, chunks: list[Chu
             lines.append(f"Dialogue: 1,{_ass_time(start)},{_ass_time(end)},Cap,,0,0,0,,"
                          f"{{\\pos({W // 2},{cy})}}{blur}{pop}{joiner.join(parts)}")
     if hook:
-        lines.append(f"Dialogue: 2,{_ass_time(0)},{_ass_time(hook_until)},Hook,,0,0,0,,{{\\fad(150,300)}}"
+        lines.append(f"Dialogue: 2,{_ass_time(0)},{_ass_time(hook_until)},Hook,,0,0,0,,{{\\fad(0,300)}}"
                      f"{_ass_escape(hook.upper())}")
     if cta:
         lines.append(f"Dialogue: 2,{_ass_time(cta_from)},{_ass_time(total)},Cta,,0,0,0,,{{\\fad(250,0)}}"
@@ -1072,7 +1072,9 @@ def build_overlays(settings: Settings, chunks: list[Chunk], total: float, hook_t
         style = replace(style, font="sans")
     font_path, family = resolve_font(settings, style.font)
     card = card if card and card_until > 0 else None
-    hook_until = min(2.8, total * 0.4) if settings.hook_overlay and hook_text and not card else 0.0
+    hook_until = min(2.0, total * 0.4) if settings.hook_overlay and hook_text and not card else 0.0
+    # Keep the opening overlay punchy: a short phrase, visible on frame one, without fading in from black.
+    hook_text = truncate_words(hook_text, 5) if hook_until else hook_text
     cta_text = settings.end_cta.strip()
     # Keep the CTA as an ending beat, not an interruption in the middle of a story.
     # Keep the CTA brief (about 1.6 seconds) so it never replaces the actual ending.
