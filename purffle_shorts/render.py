@@ -480,7 +480,7 @@ def compose(settings: Settings, segments: list[Path], lengths: list[float], voic
             png, y = plan.hook
             u = plan.hook_until
             still(png, u)
-            f.append(f"[{idx}:v]format=yuva420p,fade=t=in:st=0:d=0.15:alpha=1,"
+            f.append(f"[{idx}:v]format=yuva420p,"
                      f"fade=t=out:st={max(0.0, u - 0.3):.3f}:d=0.3:alpha=1[hook]")
             overlay("hook", f"x=(W-w)/2:y={y}:eof_action=pass", "vhook")
             idx += 1
